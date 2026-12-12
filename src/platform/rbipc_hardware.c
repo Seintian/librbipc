@@ -119,29 +119,36 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
 }
 
 /**
- * @brief Detect the microarchitectural spin budget (PAUSE iterations).
- * @details On Skylake/Ice Lake where PAUSE takes ~140 cycles, 16 pauses is
- *          ~2240 cycles (~700 ns); other x86 and non-x86 use a 48-iteration
- *          default.
+ * @brief Dynamically calibrate the microarchitectural PAUSE spin budget.
+ * @details Measures actual PAUSE instruction latency against CLOCK_MONOTONIC
+ *          over 256 iterations and computes the iteration count targeting
+ *          ~700 ns of micro-spin, clamped to [8, 64]. Automatically adapts to
+ *          Skylake (~140 cyc PAUSE), Alder Lake (~40 cyc), Zen, and ARM64
+ *          without brittle CPUID model tables.
  */
 static uint32_t rbipc_detect_spin_count(void) {
-    uint32_t spin = RBIPC_SPIN_COUNT_DEFAULT;
-#if defined(__x86_64__) || defined(_M_X64)
-    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    unsigned int family = 0, model = 0;
-    if (__get_cpuid(1, &eax, &ebx, &ecx, &edx)) {
-        family = ((eax >> 8U) & 0x0FU) + ((eax >> 20U) & 0xFFU);
-        model = ((eax >> 4U) & 0x0FU) | ((eax >> 12U) & 0xF0U);
-        if (family == 6 && (model == RBIPC_CPU_MODEL_SKYLAKE_MOBILE ||
-                            model == RBIPC_CPU_MODEL_SKYLAKE_DESKTOP ||
-                            model == RBIPC_CPU_MODEL_KABYLAKE_MOBILE ||
-                            model == RBIPC_CPU_MODEL_KABYLAKE_DESKTOP ||
-                            model == RBIPC_CPU_MODEL_SKYLAKE_X)) {
-            spin = RBIPC_SPIN_COUNT_SKYLAKE;
-        }
+    const uint32_t probe_iters = 256U;
+    const uint64_t target_spin_ns = 700ULL;
+    uint64_t t0 = rbipc_clock_monotonic_ns();
+    for (uint32_t i = 0; i < probe_iters; ++i) {
+        rbipc_cpu_pause();
     }
-#endif
-    return spin;
+    uint64_t t1 = rbipc_clock_monotonic_ns();
+    if (t1 > t0) {
+        uint64_t elapsed_ns = t1 - t0;
+        /* spin = round(target_spin_ns * probe_iters / elapsed_ns) */
+        uint64_t computed =
+            (target_spin_ns * (uint64_t)probe_iters + (elapsed_ns / 2ULL)) /
+            elapsed_ns;
+        if (computed < 8ULL) {
+            return 8U;
+        }
+        if (computed > 64ULL) {
+            return 64U;
+        }
+        return (uint32_t)computed;
+    }
+    return RBIPC_SPIN_COUNT_DEFAULT;
 }
 
 /**

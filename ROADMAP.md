@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `33ac065` (Phase 2.3) → landing `2.4` (Phase 2 complete!)
+- **Last Landed Commit**: `9ab23f8` (Phase 2.4) → landing `3.1`
 - **Active Phase**: Phase 3 — Benchmarked Performance & Documentation Sync
-- **Next Uncompleted Iteration**: `3.1`
+- **Next Uncompleted Iteration**: `3.2`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -137,7 +137,7 @@
     - Add `rbipc_sub_validate()` / `rbipc_sub_read_copy()` for tear-free verification (export in `scripts/librbipc.sym`).
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make valgrind` (via Docker), `make clang-tidy`.
 
-- [x] **2.4** `fix(platform,memory): fix /proc/meminfo hugepage parse, fractional TSC, stream align, and overflows` — Commit: `_landing_`
+- [x] **2.4** `fix(platform,memory): fix /proc/meminfo hugepage parse, fractional TSC, stream align, and overflows` — Commit: `9ab23f8`
   - **Bugs**: `B20`, `B21`, `B24`, `B25`, `B26`, `B27`, `B29`
   - **Pre-Turn**: Add tests for `/proc/meminfo` `"kB\n"`, ARM64 24 MHz timer math, `RBIPC_SIMULATE_L3_CACHE_SIZE=0` unaligned stream copy, `2 * data_size` overflow, negative env strings, and `RBIPC_CACHE_LINE=128`.
   - **Implementation**:
@@ -152,7 +152,7 @@
 
 ### Phase 3 — Benchmarked Performance, Architectural Refinements & Documentation Sync
 
-- [ ] **3.1** `perf(sync,io): dynamic PAUSE calibration and contention-aware prefetching` — Commit: `_pending_`
+- [x] **3.1** `perf(sync,io): dynamic PAUSE calibration and contention-aware prefetching` — Commit: `_landing_` (4P-4C MPMC +44.8%: 10.57 → 15.31 Mops/s; skipped `active_producers` prefetch gate after empirical benchmark showed cold cache-line penalty)
   - **Opts**: `O3`, `O5`
   - **Pre-Turn**: Capture baseline `bench_librbipc_isolated` (1P-1C, 4P-4C) on WSL2 (+ SLURM compute nodes 8P-8C / 16P-16C if available).
   - **Implementation**: Measure actual `PAUSE` latency at startup in `rbipc_hardware.c`, wire `rbipc_sync_spin_count()` into `io`/`batch`/`pubsub`, and gate `PREFETCHW` on `active_producers <= 1`.

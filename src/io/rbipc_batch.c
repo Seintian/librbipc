@@ -376,8 +376,8 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 }
             }
             if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-                for (uint32_t spin = 0; spin < RBIPC_SPIN_COUNT_DEFAULT;
-                     ++spin) {
+                uint32_t spin_budget = rbipc_sync_spin_count();
+                for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                     rbipc_cpu_pause();
                     avail = rbipc_simd_scan_vacant_slots_ex(
                         slots, ring->cached_capacity_mask, t, count,
@@ -544,8 +544,8 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 }
             }
             if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-                for (uint32_t spin = 0; spin < RBIPC_SPIN_COUNT_DEFAULT;
-                     ++spin) {
+                uint32_t spin_budget = rbipc_sync_spin_count();
+                for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                     rbipc_cpu_pause();
                     avail = rbipc_simd_scan_ready_slots_ex(
                         slots, ring->cached_capacity_mask, t, count,

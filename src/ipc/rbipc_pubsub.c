@@ -459,7 +459,8 @@ int rbipc_sub_read(rbipc_sub_t *sub, uint64_t timeout_ns, const void **out_buf,
 
         /* Phase 1: Micro-spin if adaptive wait policy is configured */
         if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-            for (uint32_t spin = 0; spin < RBIPC_SPIN_COUNT_DEFAULT; ++spin) {
+            uint32_t spin_budget = rbipc_sync_spin_count();
+            for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                 rbipc_cpu_pause();
                 rc = rbipc_sub_poll(sub, out_buf, out_len, out_seq);
                 if (rc == RBIPC_OK || rc == RBIPC_ERR_POISONED ||

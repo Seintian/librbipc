@@ -172,7 +172,8 @@ static bool rbipc_io_pred_slot_ready(void *arg) {
  * @brief Executes adaptive user-space spin-wait loop.
  */
 RBIPC_INLINE bool rbipc_io_spin_wait(rbipc_spin_pred_t pred, void *ctx) {
-    for (uint32_t spin = 0; spin < RBIPC_SPIN_COUNT_DEFAULT; ++spin) {
+    uint32_t budget = rbipc_sync_spin_count();
+    for (uint32_t spin = 0; spin < budget; ++spin) {
         rbipc_cpu_pause();
         if (pred(ctx)) {
             return true;
