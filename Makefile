@@ -31,8 +31,8 @@ CFLAGS ?= $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) -flto -fPIC
 # -lm is retained for the latency benchmarks/tests that use sqrt().
 LDFLAGS ?= -flto -pthread -lm
 
-VERSION_MAJOR ?= 1
-VERSION_MINOR ?= 2
+VERSION_MAJOR ?= 2
+VERSION_MINOR ?= 0
 VERSION_PATCH ?= 0
 VERSION ?= $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_PATCH)
 

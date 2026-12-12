@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-12
+
+### [2.0.0] - Breaking Changes (ABI v2 / SONAME `librbipc.so.2`)
+
+- Bumped shared-memory protocol version `RBIPC_VERSION` from `1` to `2` and
+  ELF symbol version from `LIBRBIPC_1.0` to `LIBRBIPC_2.0` (`SONAME`
+  `librbipc.so.2`).
+- Reorganized `rbipc_shm_header_t`: separated hot `write_ticket` and
+  `read_ticket` by `2 * RBIPC_CACHE_LINE` (128 B on x86-64/ARM64) to prevent
+  L2 spatial-prefetcher false sharing, and compacted the 5 cold/read-mostly
+  lifecycle fields (`shutdown_flag`, `active_producers`, `active_consumers`,
+  `eventfd_waiters`, `lease_timeout_ns`) onto a single cache line (improving
+  B-Queue batch-32 throughput to 89.59 Mops/s / 11.16 ns/op).
+
+### [2.0.0] - Added
+
+- Opt-in Data-Oriented Structure-of-Arrays mode (`RBIPC_FLAG_SOA` /
+  `RBIPC_MODE_SOA`, `rbipc_ring_is_soa()`): allocates a contiguous 8-byte
+  `_Atomic uint64_t` sequence array (8 sequences per 64 B cache line) for
+  single-instruction AVX2 (`_mm256_loadu_si256`), AVX-512
+  (`_mm512_loadu_si512`), and ARM64 NEON (`vld1q_u64`) batch scanning.
+- `rbipc_uring_create_ex()` and `rbipc_uring_ring_info_t` exposing kernel
+  SQ/CQ mmap offsets for real `io_uring` submission/completion ring mapping.
+
 ## [1.2.0] - 2026-12-12
 
 ### [1.2.0] - Added

@@ -1,4 +1,4 @@
-LIBRBIPC_1.0 {
+LIBRBIPC_2.0 {
     global:
         rbipc_abort_write;
         rbipc_attach;
@@ -63,6 +63,7 @@ LIBRBIPC_1.0 {
         rbipc_ring_is_hugetlb;
         rbipc_ring_is_isolated;
         rbipc_ring_is_packed;
+        rbipc_ring_is_soa;
         rbipc_ring_is_trusted;
         rbipc_ring_is_wait_free;
         rbipc_send_fd;
@@ -82,9 +83,12 @@ LIBRBIPC_1.0 {
         rbipc_sub_poll;
         rbipc_sub_poll_batch;
         rbipc_sub_read;
+        rbipc_sub_read_copy;
+        rbipc_sub_validate;
         rbipc_uintr_available;
         rbipc_uring_available;
         rbipc_uring_create;
+        rbipc_uring_create_ex;
         rbipc_uring_destroy;
         rbipc_uring_register_ring;
         rbipc_write;
@@ -98,9 +102,3 @@ LIBRBIPC_1.0 {
     local:
         *;
 };
-
-LIBRBIPC_1.2 {
-    global:
-        rbipc_sub_read_copy;
-        rbipc_sub_validate;
-} LIBRBIPC_1.0;

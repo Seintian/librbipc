@@ -52,17 +52,17 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 +-------------------------------------------------------------------------+
 ```
 
-### 2.1 The Control Header (`rbipc_shm_header_t`)
+### 2.1 The Control Header (`rbipc_shm_header_t`, ABI v2)
 
-The control header occupies **13 cache lines** (`13 * RBIPC_CACHE_LINE`, i.e., 832 bytes on 64-byte x86-64/ARM64 hosts or 1,664 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
+In ABI v2 (`RBIPC_VERSION = 2`), the control header occupies **11 cache lines** (`11 * RBIPC_CACHE_LINE`, i.e., 704 bytes on 64-byte x86-64/ARM64 hosts or 1,408 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
 
-- **Cache Line 0 (Static Metadata & Verification)**: Contains the 64-bit magic identifier (`RBIPC_MAGIC = 0x5242495043323032ULL`, ASCII `'RBIPC202'`), ABI version, mode flags, capacity (power of two), capacity mask, aligned slot data size, layout offsets, and hardware CRC32C checksum over immutable geometry fields.
-- **Cache Lines 1–2 (Isolated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1) and `read_ticket` (line 2) reside on strictly separate cache lines to prevent producer/consumer false sharing. In steady-state streaming, handles additionally maintain local **FastForward shadow bounds** (`cached_read_ticket`, `cached_write_ticket`) to avoid reading the remote peer's ticket cache line on every message.
-- **Cache Lines 3–6 (Isolated Futex Notification Subsystem)**: `futex_seq` (line 3), `futex_waiters` (line 4), `write_futex_seq` (line 5), and `write_waiters` (line 6) are each cache-line isolated.
-- **Cache Lines 7–11 (Lifecycle & Configuration State)**: `active_producers` (line 7), `active_consumers` (line 8), `shutdown_flag` (line 9), `eventfd_waiters` (line 10), and `lease_timeout_ns` (line 11).
-- **Cache Line 12 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
+- **Cache Line 0 (Static Metadata & Verification)**: Magic (`RBIPC_MAGIC`), ABI version (`2`), mode flags (including `RBIPC_FLAG_SOA`), capacity, mask, aligned slot size, offsets, and hardware CRC32C.
+- **Cache Lines 1–4 (2×-Line-Separated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1 + spatial guard line 2) and `read_ticket` (line 3 + spatial guard line 4) are separated by `2 * RBIPC_CACHE_LINE` (128 B on x86-64/ARM64) to eliminate Intel L2 adjacent-cache-line spatial prefetcher false sharing. Handles additionally maintain local **FastForward shadow bounds** (`cached_read_ticket`, `cached_write_ticket`).
+- **Cache Lines 5–8 (Isolated Futex Notification Subsystem)**: `futex_seq`, `futex_waiters`, `write_futex_seq`, and `write_waiters` each occupy a dedicated cache line.
+- **Cache Line 9 (Compacted Cold Lifecycle & Configuration)**: Consolidates 5 rarely-mutated fields (`shutdown_flag`, `active_producers`, `active_consumers`, `eventfd_waiters`, `lease_timeout_ns`) onto a single cache line.
+- **Cache Line 10 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
 
-Separating write tickets, read tickets, producer waiters, and consumer waiters into distinct cache lines ensures that producer updates do not invalidate consumer cache lines, completely avoiding cross-core cache-line ping-pong during steady-state streaming.
+When `RBIPC_FLAG_SOA` is enabled, a contiguous cache-line-aligned `_Atomic uint64_t soa_seqs[capacity]` array (8 sequences per 64 B cache line) is appended to the metadata region, enabling single-instruction `_mm256_loadu_si256` / `_mm512_loadu_si512` / `vld1q_u64` SIMD batch scanning.
 
 ### 2.2 Slot Descriptor Layout (`rbipc_slot_t`)
 
