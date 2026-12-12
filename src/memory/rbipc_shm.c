@@ -142,11 +142,16 @@ RBIPC_INLINE int rbipc_shm_calc_metadata_geometry_ex(
             : 0;
     size_t soa_bytes = 0;
     if (flags & RBIPC_FLAG_SOA) {
-        if (sizeof(uint64_t) > (SIZE_MAX - RBIPC_CACHE_LINE) / capacity) {
+        size_t per_slot_soa = sizeof(uint64_t) + sizeof(uint32_t);
+        if (per_slot_soa >
+            (SIZE_MAX - (2UL * (size_t)RBIPC_CACHE_LINE)) / capacity) {
             return RBIPC_ERR_OVERFLOW;
         }
-        soa_bytes = rbipc_align_up((size_t)capacity * sizeof(uint64_t),
-                                   RBIPC_CACHE_LINE);
+        size_t seq_bytes = rbipc_align_up((size_t)capacity * sizeof(uint64_t),
+                                          RBIPC_CACHE_LINE);
+        size_t len_bytes = rbipc_align_up((size_t)capacity * sizeof(uint32_t),
+                                          RBIPC_CACHE_LINE);
+        soa_bytes = seq_bytes + len_bytes;
     }
     size_t base_meta =
         sizeof(rbipc_shm_header_t) + ((size_t)capacity * sizeof(rbipc_slot_t));

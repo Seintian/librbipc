@@ -83,6 +83,8 @@ struct rbipc_ring {
     bool is_soa; /**< True if ring uses ABI v2 SoA contiguous sequence array. */
     _Atomic uint64_t *soa_seqs; /**< Contiguous 8B sequence array (when
                                    is_soa). */
+    _Atomic uint32_t *soa_lens; /**< Contiguous 4B length array (when
+                                   is_soa). */
     int data_pkey; /**< Hardware protection key for data payload buffer (-1 if
                       unused). */
     int ctrl_pkey; /**< Hardware protection key for control metadata (-1 if
@@ -141,6 +143,13 @@ RBIPC_INLINE _Atomic uint64_t *rbipc_ring_seq_ptr(
     return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
                ? &ring->soa_seqs[idx]
                : &ring->slots[idx].sequence;
+}
+
+RBIPC_INLINE _Atomic uint32_t *rbipc_ring_len_ptr(
+    const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {
+    return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
+               ? &ring->soa_lens[idx]
+               : &ring->slots[idx].len;
 }
 
 /**

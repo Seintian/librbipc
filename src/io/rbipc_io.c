@@ -82,9 +82,12 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
     *out_ticket = ticket;
 
     if (ring->is_trusted) {
-        uint32_t len = ring->is_packed ? rbipc_slot_unpack_len(seq)
-                                       : atomic_load_explicit(
-                                             &slot->len, memory_order_acquire);
+        uint32_t idx =
+            (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+        uint32_t len = ring->is_packed
+                           ? rbipc_slot_unpack_len(seq)
+                           : atomic_load_explicit(rbipc_ring_len_ptr(ring, idx),
+                                                  memory_order_acquire);
         rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
@@ -516,7 +519,7 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
                 rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED);
             atomic_store_explicit(seq_ptr, packed, memory_order_release);
         } else {
-            atomic_store_explicit(&slot->len, written_len,
+            atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), written_len,
                                   memory_order_relaxed);
             atomic_store_explicit(seq_ptr, ticket + 1, memory_order_release);
         }
@@ -537,6 +540,9 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
+            rbipc_clwb(&ring->soa_lens[idx]);
+        }
         rbipc_clwb(seq_ptr);
         rbipc_clwb_fence();
     }
@@ -580,7 +586,8 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                 ? rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED)
                 : (ticket + 1);
         if (!ring->is_packed) {
-            atomic_store_explicit(&slot->len, 0, memory_order_relaxed);
+            atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), 0,
+                                  memory_order_relaxed);
             atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
                                   memory_order_relaxed);
         }
@@ -810,6 +817,9 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
+            rbipc_clwb(&ring->soa_lens[idx]);
+        }
         rbipc_clwb(seq_ptr);
         rbipc_clwb_fence();
     }

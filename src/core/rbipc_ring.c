@@ -212,12 +212,17 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->is_cxl = (hdr_flags & RBIPC_FLAG_CXL) != 0;
     ring->is_soa = (hdr_flags & RBIPC_FLAG_SOA) != 0;
     ring->soa_seqs = NULL;
+    ring->soa_lens = NULL;
     if (ring->is_soa && ring->hdr && ring->slots) {
         size_t soa_off = (size_t)ring->cached_capacity * sizeof(rbipc_slot_t);
         if (ring->is_wait_free) {
             soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
         }
+        size_t seq_bytes = rbipc_align_up(
+            (size_t)ring->cached_capacity * sizeof(uint64_t), RBIPC_CACHE_LINE);
         ring->soa_seqs = (_Atomic uint64_t *)((char *)ring->slots + soa_off);
+        ring->soa_lens =
+            (_Atomic uint32_t *)((char *)ring->soa_seqs + seq_bytes);
     }
     ring->data_pkey = -1;
     ring->ctrl_pkey = -1;
@@ -325,14 +330,19 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
         if (flags & RBIPC_FLAG_WAIT_FREE) {
             soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
         }
+        size_t seq_bytes =
+            rbipc_align_up((size_t)cap * sizeof(uint64_t), RBIPC_CACHE_LINE);
         _Atomic uint64_t *soa_seqs =
             (_Atomic uint64_t *)((char *)slots + soa_off);
+        _Atomic uint32_t *soa_lens =
+            (_Atomic uint32_t *)((char *)soa_seqs + seq_bytes);
         bool is_packed = (flags & RBIPC_FLAG_PACKED) != 0;
         for (uint32_t i = 0; i < cap; ++i) {
             uint64_t init_seq = is_packed
                                     ? rbipc_slot_pack(i, 0, RBIPC_SLOT_EMPTY)
                                     : (uint64_t)i;
             atomic_init(&soa_seqs[i], init_seq);
+            atomic_init(&soa_lens[i], 0);
         }
     }
 
