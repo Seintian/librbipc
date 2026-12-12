@@ -174,8 +174,9 @@ int rbipc_uring_register_ring(const rbipc_ring_t *ring, int uring_fd) {
  * @brief Creates an optimized io_uring instance pre-bound to the ring's fixed
  * memory buffers.
  */
-int rbipc_uring_create(const rbipc_ring_t *ring, unsigned int entries,
-                       uint32_t flags, int *out_uring_fd) {
+int rbipc_uring_create_ex(const rbipc_ring_t *ring, unsigned int entries,
+                          uint32_t flags, int *out_uring_fd,
+                          rbipc_uring_ring_info_t *out_info) {
 #ifdef SYS_io_uring_setup
     if (RBIPC_UNLIKELY(!out_uring_fd || entries == 0)) {
         return RBIPC_ERR_INVAL;
@@ -205,6 +206,23 @@ int rbipc_uring_create(const rbipc_ring_t *ring, unsigned int entries,
         }
     }
 
+    if (out_info) {
+        out_info->sq_entries = p.sq_entries;
+        out_info->cq_entries = p.cq_entries;
+        out_info->flags = p.flags;
+        out_info->features = p.features;
+        out_info->sq_off_head = p.sq_off.head;
+        out_info->sq_off_tail = p.sq_off.tail;
+        out_info->sq_off_ring_mask = p.sq_off.ring_mask;
+        out_info->sq_off_ring_entries = p.sq_off.ring_entries;
+        out_info->sq_off_array = p.sq_off.array;
+        out_info->cq_off_head = p.cq_off.head;
+        out_info->cq_off_tail = p.cq_off.tail;
+        out_info->cq_off_ring_mask = p.cq_off.ring_mask;
+        out_info->cq_off_ring_entries = p.cq_off.ring_entries;
+        out_info->cq_off_cqes = p.cq_off.cqes;
+    }
+
     *out_uring_fd = uring_fd;
     return RBIPC_OK;
 #else
@@ -212,8 +230,14 @@ int rbipc_uring_create(const rbipc_ring_t *ring, unsigned int entries,
     (void)entries;
     (void)flags;
     (void)out_uring_fd;
+    (void)out_info;
     return RBIPC_ERR_NOTSUP;
 #endif
+}
+
+int rbipc_uring_create(const rbipc_ring_t *ring, unsigned int entries,
+                       uint32_t flags, int *out_uring_fd) {
+    return rbipc_uring_create_ex(ring, entries, flags, out_uring_fd, NULL);
 }
 
 /**

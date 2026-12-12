@@ -2220,6 +2220,35 @@ RBIPC_API RBIPC_NODISCARD int rbipc_uring_register_ring(
  * @param[out] out_uring_fd Pointer receiving created io_uring file descriptor.
  * @return @ref RBIPC_OK on success, error code otherwise.
  */
+/**
+ * @struct rbipc_uring_ring_info_t
+ * @brief Kernel-returned io_uring SQ/CQ geometry and mmap offsets.
+ */
+typedef struct {
+    uint32_t sq_entries;
+    uint32_t cq_entries;
+    uint32_t flags;
+    uint32_t features;
+    uint32_t sq_off_head;
+    uint32_t sq_off_tail;
+    uint32_t sq_off_ring_mask;
+    uint32_t sq_off_ring_entries;
+    uint32_t sq_off_array;
+    uint32_t cq_off_head;
+    uint32_t cq_off_tail;
+    uint32_t cq_off_ring_mask;
+    uint32_t cq_off_ring_entries;
+    uint32_t cq_off_cqes;
+} rbipc_uring_ring_info_t;
+
+/**
+ * @brief Creates an io_uring instance pre-bound to the ring's fixed buffers
+ *        and optionally returns SQ/CQ mmap geometry offsets.
+ */
+RBIPC_API RBIPC_NODISCARD int rbipc_uring_create_ex(
+    const rbipc_ring_t *ring, unsigned int entries, uint32_t flags,
+    int *out_uring_fd, rbipc_uring_ring_info_t *out_info);
+
 RBIPC_API RBIPC_NODISCARD int rbipc_uring_create(const rbipc_ring_t *ring,
                                                  unsigned int entries,
                                                  uint32_t flags,
