@@ -67,12 +67,25 @@ bool rbipc_ring_is_cxl(const rbipc_ring_t *ring) {
  */
 int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
                      uint32_t flags, rbipc_ring_t **out_ring) {
-    if (RBIPC_UNLIKELY(!out_ring || capacity == 0 || slot_size == 0)) {
+    if (RBIPC_UNLIKELY(!out_ring || capacity == 0 || slot_size == 0 ||
+                       slot_size > RBIPC_MAX_SLOT_SIZE)) {
         return RBIPC_ERR_INVAL;
     }
     if (RBIPC_UNLIKELY(!rbipc_is_power_of_two(capacity) ||
                        capacity < RBIPC_MIN_CAPACITY ||
                        capacity > RBIPC_MAX_CAPACITY)) {
+        return RBIPC_ERR_INVAL;
+    }
+    uint32_t known_flags =
+        RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
+        RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |
+        RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |
+        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL;
+    if (RBIPC_UNLIKELY((flags & ~known_flags) != 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+    if (RBIPC_UNLIKELY((flags & RBIPC_FLAG_PACKED) &&
+                       slot_size > RBIPC_PACKED_MAX_LEN)) {
         return RBIPC_ERR_INVAL;
     }
 
@@ -121,12 +134,15 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
         }
     }
 
-    rc = rbipc_ring_init_and_format_fd(fd, path, capacity, (uint32_t)slot_size,
+    /* Pass NULL as POSIX shm name so error cleanup never calls shm_unlink() on
+     * a DAX/filesystem path, and do not double-close fd on failure (owned by
+     * rbipc_ring_init_and_format_fd). */
+    rc = rbipc_ring_init_and_format_fd(fd, NULL, capacity, (uint32_t)slot_size,
                                        flags, roles, page_sz, out_ring);
     if (rc != RBIPC_OK) {
-        close(fd);
         return rc;
     }
+    rbipc_str_copy((*out_ring)->name, sizeof((*out_ring)->name), path);
 
     return RBIPC_OK;
 }

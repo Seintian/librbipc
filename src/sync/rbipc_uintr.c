@@ -22,20 +22,21 @@
 
 #if defined(__x86_64__)
 #include <cpuid.h>
+#include <errno.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 /**
- * @brief Checks if host CPU and OS kernel support Intel User Interrupts (UINTR
+ * @brief Checks if host CPU AND OS kernel support Intel User Interrupts (UINTR
  * / SENDUIPI).
+ * @details CPUID.(EAX=7,ECX=0):EDX[5] alone is insufficient: executing SENDUIPI
+ *          without kernel CR4.UINTR enablement and UITT registration raises #UD
+ *          or #GP (SIGILL/SIGSEGV). Probe kernel syscall availability before
+ *          reporting support.
  */
 bool rbipc_uintr_available(void) {
 #if defined(__x86_64__)
-    /*
-     * Cached capability probe. _Atomic since rbipc_uintr_available() may be
-     * invoked concurrently by multiple threads; the write is idempotent (always
-     * converges to 1 or 0) so relaxed ordering is sufficient. The cache is
-     * never reset after the first probe.
-     */
     static _Atomic int cached = -1;
     const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
     if (cd != -1) {
@@ -47,12 +48,15 @@ bool rbipc_uintr_available(void) {
     if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) {
         /* EDX bit 5: UINTR (User Interrupts) */
         if (edx & RBIPC_CPUID_EDX_UINTR_BIT) {
-            supported = true;
+#if defined(__NR_uintr_register_sender)
+            long rc = syscall(__NR_uintr_register_sender, -1, 0);
+            if (rc >= 0 || (errno != ENOSYS && errno != EOPNOTSUPP)) {
+                supported = true;
+            }
+#endif
         }
     }
 
-    /* Only the first thread to probe publishes the result; others may probe
-     * once more but converge on the same value (idempotent write). */
     atomic_store_explicit(&cached, supported ? 1 : 0, memory_order_relaxed);
     return supported;
 #else

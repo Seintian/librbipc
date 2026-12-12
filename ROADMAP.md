@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `ca39772` (Phase 1.3) → landing `1.4`
+- **Last Landed Commit**: `625b9a5` (Phase 1.4) → landing `1.5`
 - **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.5`
+- **Next Uncompleted Iteration**: `1.6`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -73,7 +73,7 @@
     - Clean up `data_pkey` and preserve `is_sealed` accurately on partial `mseal` failure.
   - **Post-Turn Gate**: `make asan`, `make clang-tidy`, `test_unit_mpk_mseal` on host and `qemu-x86_64 -cpu SapphireRapids` (PKU enabled).
 
-- [x] **1.4** `fix(dma): align Intel DSA descriptor layout, ENQCMD dispatch, init state, and completion polling` — Commit: `_landing_`
+- [x] **1.4** `fix(dma): align Intel DSA descriptor layout, ENQCMD dispatch, init state, and completion polling` — Commit: `625b9a5`
   - **Bugs**: `B01`, `B02`, `B03`
   - **Pre-Turn**: Add `static_assert`s verifying Intel DSA spec v1.2 offsets (`offsetof(rbipc_dma_desc_t, op) == 7`, `alignof(rbipc_dma_completion_t) == 32`) and multi-thread `rbipc_write_dma` test in `tests/io/test_unit_dma.c`.
   - **Implementation**:
@@ -83,7 +83,7 @@
     - Move completion record to stack-local `_Alignas(32)` struct with `_Atomic uint8_t status` polled via `atomic_load_explicit(..., memory_order_acquire)` + `rbipc_cpu_pause()`.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `qemu-x86_64 -cpu SapphireRapids` (`MOVDIR64B`/`ENQCMD` CPUID probe).
 
-- [ ] **1.5** `fix(cxl,uintr): add CLWB sfence, fix CXL creation cleanup, and gate UINTR on kernel support` — Commit: `_pending_`
+- [x] **1.5** `fix(cxl,uintr): add CLWB sfence, fix CXL creation cleanup, and gate UINTR on kernel support` — Commit: `_landing_`
   - **Bugs**: `B04`, `B05`, `B22`
   - **Pre-Turn**: Add CXL error-path FD-safety test (`test_unit_cxl.c`) and UINTR safety test (`test_unit_uintr.c`).
   - **Implementation**:

@@ -271,17 +271,20 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
                                   uint32_t roles, size_t page_size,
                                   rbipc_ring_t **out_ring) {
     if (RBIPC_UNLIKELY(!out_ring || capacity == 0 || slot_size == 0)) {
+        rbipc_ring_abort_create(fd, name, NULL, 0, NULL, 0);
         return RBIPC_ERR_INVAL;
     }
     uint32_t cap = 0;
     int rc = rbipc_ring_validate_create_params(capacity, slot_size, &cap);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        rbipc_ring_abort_create(fd, name, NULL, 0, NULL, 0);
         return rc;
     }
 
     rbipc_layout_t layout;
     rc = rbipc_shm_calc_layout_ex(cap, slot_size, page_size, flags, &layout);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        rbipc_ring_abort_create(fd, name, NULL, 0, NULL, 0);
         return rc;
     }
 
@@ -313,6 +316,7 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
              off += RBIPC_CACHE_LINE) {
             rbipc_clwb(p + off);
         }
+        rbipc_clwb_fence();
     }
 
     rbipc_ring_t *ring = rbipc_ring_alloc_handle(fd, name, hdr, slots, ctrl_map,
@@ -329,6 +333,7 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
                           memory_order_release);
     if (flags & RBIPC_FLAG_CXL) {
         rbipc_clwb(&hdr->magic);
+        rbipc_clwb_fence();
     }
 
     *out_ring = ring;

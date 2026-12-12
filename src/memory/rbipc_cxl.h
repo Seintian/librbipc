@@ -134,6 +134,20 @@ static inline void rbipc_clwb(const void *addr) {
 #endif
 }
 
+/**
+ * @brief Order and drain all preceding CLWB / CLFLUSHOPT / DC CVAC writebacks
+ *        to the CXL memory controller / persistence domain.
+ */
+static inline void rbipc_clwb_fence(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    __asm__ volatile("sfence" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    atomic_thread_fence(memory_order_seq_cst);
+#endif
+}
+
 #ifdef __cplusplus
 }
 #endif

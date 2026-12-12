@@ -206,6 +206,7 @@ static void rbipc_batch_commit_slots(
         for (uint32_t i = 0; i < count; ++i) {
             rbipc_clwb(&slots[tickets[i] & mask].sequence);
         }
+        rbipc_clwb_fence();
     }
 }
 
@@ -290,6 +291,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
         for (uint32_t i = 0; i < count; ++i) {
             rbipc_clwb(&slots[tickets[i] & mask].sequence);
         }
+        rbipc_clwb_fence();
     }
 
     return rc;

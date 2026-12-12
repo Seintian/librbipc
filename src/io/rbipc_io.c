@@ -525,6 +525,7 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         rbipc_clwb(&slot->sequence);
+        rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_isolated)) {
         rbipc_mpk_deny_write(ring);
@@ -563,6 +564,7 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     if (ring->is_cxl) {
         rbipc_clwb(&slot->sequence);
+        rbipc_clwb_fence();
     }
     if (ring->is_isolated) {
         rbipc_mpk_deny_write(ring);
@@ -751,6 +753,7 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         rbipc_clwb(&slot->sequence);
+        rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_wait_free)) {
         rbipc_waitfree_cooperative_help(ring);
