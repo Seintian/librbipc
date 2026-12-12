@@ -43,6 +43,7 @@ enum rbipc_help_state {
     RBIPC_HELP_IN_PROGRESS = 2,
     RBIPC_HELP_COMPLETED = 3,
     RBIPC_HELP_FAILED = 4,
+    RBIPC_HELP_PREPARING = 5,
 };
 
 enum rbipc_help_op {

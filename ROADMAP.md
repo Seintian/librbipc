@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `625b9a5` (Phase 1.4) → landing `1.5`
-- **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.6`
+- **Last Landed Commit**: `018cbde` (Phase 1.5) → landing `1.6` (Phase 1 complete!)
+- **Active Phase**: Phase 2 — P1 Sync, Wraparound, IPC & Platform Fixes
+- **Next Uncompleted Iteration**: `2.1`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -83,7 +83,7 @@
     - Move completion record to stack-local `_Alignas(32)` struct with `_Atomic uint8_t status` polled via `atomic_load_explicit(..., memory_order_acquire)` + `rbipc_cpu_pause()`.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `qemu-x86_64 -cpu SapphireRapids` (`MOVDIR64B`/`ENQCMD` CPUID probe).
 
-- [x] **1.5** `fix(cxl,uintr): add CLWB sfence, fix CXL creation cleanup, and gate UINTR on kernel support` — Commit: `_landing_`
+- [x] **1.5** `fix(cxl,uintr): add CLWB sfence, fix CXL creation cleanup, and gate UINTR on kernel support` — Commit: `018cbde`
   - **Bugs**: `B04`, `B05`, `B22`
   - **Pre-Turn**: Add CXL error-path FD-safety test (`test_unit_cxl.c`) and UINTR safety test (`test_unit_uintr.c`).
   - **Implementation**:
@@ -92,7 +92,7 @@
     - Gate `rbipc_uintr_available()` on actual kernel UINTR syscall support (not CPUID-only) so `SENDUIPI` can never `#UD` on Sapphire Rapids+ without kernel UINTR.
   - **Post-Turn Gate**: `make asan`, `make clang-tidy`, `qemu-x86_64 -cpu SapphireRapids` (CLWB + UINTR probe), `qemu-aarch64` (`dc cvac` + `dsb sy`).
 
-- [ ] **1.6** `fix(waitfree): eliminate payload corruption, per-handle races, and false-OK in wCQ` — Commit: `_pending_`
+- [x] **1.6** `fix(waitfree): eliminate payload corruption, per-handle races, and false-OK in wCQ` — Commit: `_landing_`
   - **Bugs**: `B07`
   - **Pre-Turn**: Add shared-handle MPMC TSan stress test in `tests/core/test_unit_waitfree.c` verifying zero data corruption under full-ring contention.
   - **Implementation**:

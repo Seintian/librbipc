@@ -95,9 +95,10 @@ int rbipc_waitfree_register_peer(rbipc_ring_t *ring) {
         }
     }
 
-    /* Helper slots full; fallback to first slot modulo PID */
-    ring->help_slot_index = my_pid % RBIPC_HELP_MAX_PEERS;
-    return RBIPC_OK;
+    /* Helper slots saturated: signal caller instead of colliding with another
+     * peer's slot. */
+    ring->help_slot_index = UINT32_MAX;
+    return RBIPC_ERR_FULL;
 }
 
 /**
@@ -109,12 +110,28 @@ void rbipc_waitfree_unregister_peer(rbipc_ring_t *ring) {
         return;
     }
     if (ring->help_slot_index < RBIPC_HELP_MAX_PEERS) {
-        atomic_store_explicit(&ring->help_slots[ring->help_slot_index].state,
-                              RBIPC_HELP_IDLE, memory_order_release);
-        atomic_store_explicit(
-            &ring->help_slots[ring->help_slot_index].owner_pid, 0,
-            memory_order_release);
+        uint32_t expected_pid = (uint32_t)ring->cached_pid;
+        rbipc_help_slot_t *slot = &ring->help_slots[ring->help_slot_index];
+        if (atomic_compare_exchange_strong_explicit(
+                &slot->owner_pid, &expected_pid, 0, memory_order_acq_rel,
+                memory_order_relaxed)) {
+            atomic_store_explicit(&slot->state, RBIPC_HELP_IDLE,
+                                  memory_order_release);
+        }
+        ring->help_slot_index = UINT32_MAX;
     }
+}
+
+/**
+ * @brief Modular signed difference honoring 48-bit packed vs 64-bit plain
+ * turns.
+ */
+RBIPC_INLINE int64_t rbipc_waitfree_turn_diff(uint64_t a, uint64_t b,
+                                              bool is_packed) {
+    uint64_t diff = a - b;
+    return is_packed ? ((int64_t)(diff << RBIPC_PACKED_SEQ_SHIFT) >>
+                        RBIPC_PACKED_SEQ_SHIFT)
+                     : (int64_t)diff;
 }
 
 /**
@@ -127,12 +144,13 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
                                       rbipc_help_slot_t *help, uint64_t ticket,
                                       uint64_t seq, uint64_t tmasked,
                                       uint32_t slot_idx) {
-    if (seq == tmasked) {
+    int64_t diff = rbipc_waitfree_turn_diff(seq, tmasked, ring->is_packed);
+    if (diff == 0) {
         uint32_t len =
             atomic_load_explicit(&help->payload_len, memory_order_relaxed);
         char *slot_payload = (char *)ring->data_map +
                              ((size_t)slot_idx * ring->cached_slot_size);
-        if (len <= sizeof(help->inline_staging)) {
+        if (len > 0 && len <= sizeof(help->inline_staging)) {
             memcpy(slot_payload, help->inline_staging, len);
         }
         (void)rbipc_commit_write(ring, ticket, len);
@@ -140,7 +158,7 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
                               memory_order_relaxed);
         atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
                               memory_order_release);
-    } else if (seq > tmasked) {
+    } else if (diff > 0) {
         /* Already advanced by another peer or owner */
         atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
                               memory_order_release);
@@ -154,13 +172,17 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
 
 /**
  * @brief Perform cooperative assistance for a claimed READ help request.
- * @details Marks the request COMPLETED once the slot has advanced past the
- *          target turn; otherwise reverts to POSTED for a later retry.
+ * @details Marks the request COMPLETED once the slot has advanced to or past
+ *          the target ready turn; otherwise reverts to POSTED for a later
+ *          retry.
  */
 static void rbipc_waitfree_help_read(rbipc_ring_t *ring,
                                      rbipc_help_slot_t *help, uint64_t seq,
                                      uint64_t tmasked) {
-    if (seq >= tmasked + 1) {
+    uint64_t ready_target =
+        ring->is_packed ? ((tmasked + 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
+                        : (tmasked + 1ULL);
+    if (rbipc_waitfree_turn_diff(seq, ready_target, ring->is_packed) >= 0) {
         atomic_store_explicit(&help->helper_pid, (uint32_t)ring->cached_pid,
                               memory_order_relaxed);
         atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
@@ -218,34 +240,97 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
 }
 
 /**
+ * @brief Bounded wait while a concurrent helper holds RBIPC_HELP_IN_PROGRESS.
+ * @return RBIPC_OK if helper reached COMPLETED (and resets slot to IDLE),
+ *         RBIPC_ERR_TIMEOUT otherwise (leaving slot untouched if helper is
+ *         still IN_PROGRESS).
+ */
+static int rbipc_waitfree_await_helper(rbipc_help_slot_t *help) {
+    const uint32_t max_spins =
+        RBIPC_HELP_MAX_PEERS * RBIPC_HELP_WAIT_ROUNDS_MULT;
+    uint32_t st = atomic_load_explicit(&help->state, memory_order_acquire);
+    for (uint32_t s = 0; s < max_spins && st == RBIPC_HELP_IN_PROGRESS; ++s) {
+        rbipc_cpu_pause();
+        st = atomic_load_explicit(&help->state, memory_order_acquire);
+    }
+    if (st == RBIPC_HELP_COMPLETED) {
+        atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
+                              memory_order_release);
+        return RBIPC_OK;
+    }
+    if (st != RBIPC_HELP_IN_PROGRESS) {
+        uint32_t expected = st;
+        (void)atomic_compare_exchange_strong_explicit(
+            &help->state, &expected, RBIPC_HELP_IDLE, memory_order_acq_rel,
+            memory_order_relaxed);
+    }
+    return RBIPC_ERR_TIMEOUT;
+}
+
+/**
  * @brief Publishes an operation to the cooperative slow path and awaits bounded
  * completion.
  */
 int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                                  uint32_t op, const void *buf, size_t len,
                                  uint64_t timeout_ns) {
-    if (RBIPC_UNLIKELY(!ring || !ring->help_slots)) {
+    if (RBIPC_UNLIKELY(!ring || !ring->help_slots || !ring->slots)) {
+        return RBIPC_ERR_INVAL;
+    }
+    if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
         return RBIPC_ERR_INVAL;
     }
 
-    uint32_t slot_idx = ring->help_slot_index;
-    if (slot_idx >= RBIPC_HELP_MAX_PEERS) {
-        slot_idx = (uint32_t)ring->cached_pid % RBIPC_HELP_MAX_PEERS;
+    uint32_t ring_slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
+    rbipc_slot_t *ring_slot = &ring->slots[ring_slot_idx];
+    char *slot_payload = (char *)ring->data_map +
+                         ((size_t)ring_slot_idx * ring->cached_slot_size);
+
+    /* For writes larger than inline_staging, we must NOT write into
+     * slot_payload unless this ticket's slot is already vacant (otherwise we
+     * would overwrite an in-flight consumer's payload). */
+    if (op == RBIPC_HELP_OP_WRITE && buf &&
+        len > sizeof(((rbipc_help_slot_t *)0)->inline_staging)) {
+        uint64_t seq = 0, tmasked = 0;
+        rbipc_waitfree_slot_seq_and_ticket(ring, ring_slot, ticket, &seq,
+                                           &tmasked);
+        if (seq != tmasked) {
+            return RBIPC_ERR_BUSY;
+        }
     }
-    rbipc_help_slot_t *help = &ring->help_slots[slot_idx];
+
+    /* Atomically claim an IDLE help slot so multiple threads sharing one
+     * rbipc_ring_t handle never collide on the same help_slots entry. */
+    uint32_t start_idx = (ring->help_slot_index < RBIPC_HELP_MAX_PEERS)
+                             ? ring->help_slot_index
+                             : 0U;
+    rbipc_help_slot_t *help = NULL;
+    for (uint32_t probe = 0; probe < RBIPC_HELP_MAX_PEERS; ++probe) {
+        uint32_t idx = (start_idx + probe) % RBIPC_HELP_MAX_PEERS;
+        uint32_t expected_idle = RBIPC_HELP_IDLE;
+        if (atomic_compare_exchange_strong_explicit(
+                &ring->help_slots[idx].state, &expected_idle,
+                RBIPC_HELP_PREPARING, memory_order_acq_rel,
+                memory_order_relaxed)) {
+            help = &ring->help_slots[idx];
+            break;
+        }
+    }
+    if (RBIPC_UNLIKELY(!help)) {
+        return RBIPC_ERR_BUSY;
+    }
 
     atomic_store_explicit(&help->ticket, ticket, memory_order_relaxed);
     atomic_store_explicit(&help->op, op, memory_order_relaxed);
     atomic_store_explicit(&help->payload_len, (uint32_t)len,
                           memory_order_relaxed);
 
-    uint32_t ring_slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
-    char *slot_payload = (char *)ring->data_map +
-                         ((size_t)ring_slot_idx * ring->cached_slot_size);
-    if (buf && len > 0) {
-        memcpy(slot_payload, buf, len);
+    if (op == RBIPC_HELP_OP_WRITE && buf && len > 0) {
         if (len <= sizeof(help->inline_staging)) {
             memcpy(help->inline_staging, buf, len);
+        } else {
+            /* Verified vacant above; safe to stage directly in slot buffer. */
+            memcpy(slot_payload, buf, len);
         }
     }
 
@@ -282,21 +367,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                         memory_order_acq_rel, memory_order_acquire)) {
                     return RBIPC_ERR_TIMEOUT;
                 }
-                /* Helper engaged or finished; wait for helper to complete */
-                while (
-                    atomic_load_explicit(&help->state, memory_order_acquire) ==
-                    RBIPC_HELP_IN_PROGRESS) {
-                    rbipc_cpu_pause();
-                }
-                if (atomic_load_explicit(&help->state, memory_order_acquire) ==
-                    RBIPC_HELP_COMPLETED) {
-                    atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
-                                          memory_order_release);
-                    return RBIPC_OK;
-                }
-                atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
-                                      memory_order_release);
-                return RBIPC_ERR_TIMEOUT;
+                return rbipc_waitfree_await_helper(help);
             }
         }
     }
@@ -307,36 +378,38 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
     if (atomic_compare_exchange_strong_explicit(
             &help->state, &expected_posted, RBIPC_HELP_IN_PROGRESS,
             memory_order_acq_rel, memory_order_acquire)) {
+        uint64_t seq = 0, tmasked = 0;
+        rbipc_waitfree_slot_seq_and_ticket(ring, ring_slot, ticket, &seq,
+                                           &tmasked);
+        int rc = RBIPC_ERR_TIMEOUT;
         if (op == RBIPC_HELP_OP_WRITE) {
-            rbipc_slot_t *slot = &ring->slots[ring_slot_idx];
-            uint64_t seq = 0, tmasked = 0;
-            rbipc_waitfree_slot_seq_and_ticket(ring, slot, ticket, &seq,
-                                               &tmasked);
-            if (seq == tmasked) {
+            int64_t diff =
+                rbipc_waitfree_turn_diff(seq, tmasked, ring->is_packed);
+            if (diff == 0) {
                 if (buf && len > 0) {
                     memcpy(slot_payload, buf, len);
                 }
                 (void)rbipc_commit_write(ring, ticket, (uint32_t)len);
+                rc = RBIPC_OK;
+            } else if (diff > 0) {
+                rc = RBIPC_OK;
+            }
+        } else if (op == RBIPC_HELP_OP_READ) {
+            uint64_t ready_target =
+                ring->is_packed
+                    ? ((tmasked + 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
+                    : (tmasked + 1ULL);
+            if (rbipc_waitfree_turn_diff(seq, ready_target, ring->is_packed) >=
+                0) {
+                rc = RBIPC_OK;
             }
         }
         atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                               memory_order_release);
-        return RBIPC_OK;
+        return rc;
     }
 
-    /* A helper claimed the request while we exited the loop; wait for
+    /* A helper claimed the request while we exited the loop; bound-wait for
      * completion */
-    while (atomic_load_explicit(&help->state, memory_order_acquire) ==
-           RBIPC_HELP_IN_PROGRESS) {
-        rbipc_cpu_pause();
-    }
-    if (atomic_load_explicit(&help->state, memory_order_acquire) ==
-        RBIPC_HELP_COMPLETED) {
-        atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
-                              memory_order_release);
-        return RBIPC_OK;
-    }
-
-    atomic_store_explicit(&help->state, RBIPC_HELP_IDLE, memory_order_release);
-    return RBIPC_OK;
+    return rbipc_waitfree_await_helper(help);
 }
