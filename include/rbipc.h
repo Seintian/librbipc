@@ -513,7 +513,9 @@ extern "C" {
     0x5242495043323032ULL /**< 64-bit structural header identifier             \
                            * ('RBIPC202').                                     \
                            */
-#define RBIPC_VERSION 1U  /**< Protocol layout format version number. */
+#define RBIPC_VERSION                                                          \
+    2U /**< Protocol layout format version number (ABI v2).                    \
+        */
 #ifndef RBIPC_CACHE_LINE
 #if defined(__GCC_DESTRUCTIVE_SIZE) && (__GCC_DESTRUCTIVE_SIZE >= 32)
 #define RBIPC_CACHE_LINE __GCC_DESTRUCTIVE_SIZE
@@ -647,23 +649,27 @@ typedef struct {
     uint32_t header_crc; /**< Hardware-accelerated CRC32C over immutable
                             configuration layout fields. */
 
-    /* Cache-line isolated atomic synchronization variables */
+    /* Cache-line isolated hot atomic synchronization variables.
+     * write_ticket and read_ticket are separated by 2 * RBIPC_CACHE_LINE (128 B
+     * on x86-64/ARM64) to defeat adjacent-cache-line L2 spatial prefetcher
+     * false sharing. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint64_t)
     write_ticket; /**< Monotonic ticket counter claimed
                      by reserving producers. */
+    uint8_t _pad_write_spatial[RBIPC_CACHE_LINE]; /**< Spatial prefetcher guard
+                                                     line. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint64_t)
     read_ticket; /**< Monotonic ticket counter claimed by
                   * acquiring consumers.
                   */
+    uint8_t _pad_read_spatial[RBIPC_CACHE_LINE]; /**< Spatial prefetcher guard
+                                                    line. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     futex_seq; /**< Futex word sequence counter for consumer
-                  wakeups (data ready). Used as 32-bit proxy word
-                  in classical SYS_futex mode and as auxiliary
-                  wake target in vectorized futex2 mode.
-                */
+                  wakeups (data ready). */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     futex_waiters; /**< Count of consumer threads actively sleeping on @c
@@ -671,28 +677,26 @@ typedef struct {
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     write_futex_seq; /**< Futex word sequence counter for producer wakeups
-                        (space ready). Used as 32-bit proxy word in
-                        classical SYS_futex mode and as auxiliary wake
-                        target in vectorized futex2 mode. */
+                        (space ready). */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     write_waiters; /**< Count of producer threads actively sleeping on @c
                       write_futex_seq or slot sequence futexes. */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
-    RBIPC_ATOMIC(uint32_t)
-    active_producers; /**< Number of currently attached producer handles. */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
-    RBIPC_ATOMIC(uint32_t)
-    active_consumers; /**< Number of currently attached consumer handles. */
+
+    /* Compacted cold/read-mostly lifecycle & configuration line (ABI v2):
+     * consolidates 5 rarely-mutated fields onto a single cache line to reduce
+     * header L1d/TLB footprint. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     shutdown_flag; /**< Atomic flag set to 1 when cooperative shutdown is
                       requested. */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
+    RBIPC_ATOMIC(uint32_t)
+    active_producers; /**< Number of currently attached producer handles. */
+    RBIPC_ATOMIC(uint32_t)
+    active_consumers; /**< Number of currently attached consumer handles. */
     RBIPC_ATOMIC(uint32_t)
     eventfd_waiters; /**< Count of active eventfd/epoll
                         reactor waiters registered. */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint64_t)
     lease_timeout_ns; /**< Configurable consumer lease duration in
                          nanoseconds (0 = disabled). */
@@ -729,6 +733,12 @@ static_assert(
 static_assert(
     offsetof(rbipc_shm_header_t, read_ticket) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.read_ticket must reside on an isolated cache line");
+static_assert(
+    offsetof(rbipc_shm_header_t, read_ticket) -
+            offsetof(rbipc_shm_header_t, write_ticket) >=
+        (2U * RBIPC_CACHE_LINE),
+    "write_ticket and read_ticket must be separated by >= 2 cache lines to "
+    "prevent L2 spatial-prefetcher false sharing");
 static_assert(
     offsetof(rbipc_shm_header_t, futex_seq) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.futex_seq must reside on an isolated cache line");
