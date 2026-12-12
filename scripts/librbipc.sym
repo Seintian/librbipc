@@ -82,8 +82,6 @@ LIBRBIPC_1.0 {
         rbipc_sub_poll;
         rbipc_sub_poll_batch;
         rbipc_sub_read;
-        rbipc_sub_read_copy;
-        rbipc_sub_validate;
         rbipc_uintr_available;
         rbipc_uring_available;
         rbipc_uring_create;
@@ -100,3 +98,9 @@ LIBRBIPC_1.0 {
     local:
         *;
 };
+
+LIBRBIPC_1.2 {
+    global:
+        rbipc_sub_read_copy;
+        rbipc_sub_validate;
+} LIBRBIPC_1.0;

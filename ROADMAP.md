@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `40d935e` (Phase 3.5) → landing final QEMU-discovered futex fallback fix
-- **Active Phase**: Complete (Optional RFCs `3.4` / `3.6` deferred to SLURM multi-socket evaluation)
-- **Next Uncompleted Iteration**: `3.4` (optional) / `3.6` (optional RFC branch)
+- **Last Landed Commit**: `3140522` → landing `v1.2.0` MINOR release, then executing Phase 4 (`v2.0.0` MAJOR ABI v2)
+- **Active Phase**: Release `v1.2.0` → Phase 4 (`v2.0.0` MAJOR)
+- **Next Uncompleted Iteration**: `v1.2.0` tag/push → `4.1` (ABI v2 Header) → `4.2` (ABI v2 SoA Sequences) → `4.3` (Strategy VTable) → `4.4` (`v2.0.0` Release)
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
