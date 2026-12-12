@@ -24,7 +24,9 @@ else
 endif
 
 CSTD ?= $(shell echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1 && echo -std=c23 || (echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1 && echo -std=c2x || echo -std=c11))
-CFLAGS ?= $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 -march=native -flto -fPIC -fvisibility=hidden -MMD -MP -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+MARCH ?= native
+ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
+CFLAGS ?= $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) -flto -fPIC -fvisibility=hidden -MMD -MP -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
 LDFLAGS ?= -flto -pthread -lm
@@ -68,7 +70,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-shell version dist release changelog
+.PHONY: all clean test bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -96,7 +98,7 @@ $(BINDIR)/%: $(TESTDIR)/%.c $(STATIC_LIB) | $(BINDIR)
 
 $(BINDIR)/%: $(TESTDIR)/%.cpp $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
-	$(CXX) -std=c++20 -Wall -Wextra -O3 -march=native -Iinclude -Isrc $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CXX) -std=c++20 -Wall -Wextra -O3 $(ARCH_FLAGS) -Iinclude -Isrc $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
 	$(CC) $(CFLAGS) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
@@ -202,7 +204,7 @@ monitor-live: $(STATIC_LIB) $(TOOL_BINS)
 	fi; \
 	$(BINDIR)/rbipc_stat $(RING) --watch 0.5 --slots
 
-coverage: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 -march=native -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE
+coverage: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 coverage: LDFLAGS += --coverage
 coverage: clean test
 	@echo "=================================================="
@@ -239,12 +241,12 @@ compile_commands: compile_commands.json
 docs:
 	@which doxygen > /dev/null 2>&1 && sed -e 's|@VERSION@|$(VERSION)|g' Doxyfile > $(BUILDDIR)/Doxyfile.generated && doxygen $(BUILDDIR)/Doxyfile.generated && python3 scripts/postprocess_docs.py || echo "doxygen is not installed in the environment; install doxygen to generate HTML documentation."
 
-tsan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 -march=native -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE
+tsan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 tsan: LDFLAGS += -fsanitize=thread
 tsan: clean
 	make test RUN_TEST="setarch $$(uname -m) -R" CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
 
-asan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 -march=native -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE
+asan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 asan: LDFLAGS += -fsanitize=address,undefined
 asan: clean test
 
@@ -274,6 +276,25 @@ docker-clang-tidy: docker-image
 
 docker-shell: docker-image
 	@./scripts/docker_build.sh bash
+
+# QEMU cross-architecture & ISA-emulation targets (AVX-512, WAITPKG, CLWB,
+# PKU, ARM64 NEON/WFET, 128-byte cache-line geometry).
+QEMU_DOCKER_IMAGE ?= librbipc-qemu
+
+qemu-image:
+	@docker build -f Dockerfile.qemu -t $(QEMU_DOCKER_IMAGE) .
+
+qemu-x86-avx512: qemu-image
+	@RBIPC_DOCKER_IMAGE=$(QEMU_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
+		'make clean all MARCH= && make test RUN_TEST="qemu-x86_64 -cpu max" MARCH='
+
+qemu-arm64: qemu-image
+	@RBIPC_DOCKER_IMAGE=$(QEMU_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
+		'make clean test CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-gcc-ar MARCH= RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
+
+qemu-arm64-128b: qemu-image
+	@RBIPC_DOCKER_IMAGE=$(QEMU_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
+		'make clean test CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-gcc-ar MARCH= EXTRA_CFLAGS="-DRBIPC_CACHE_LINE=128U" RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
 
 librbipc.pc: librbipc.pc.in Makefile
 	@echo "Generating pkg-config file from $<..."

@@ -49,7 +49,7 @@ jobs:
           test -f /tmp/rbipc_inst/usr/local/include/rbipc_ipc.h
           test -f /tmp/rbipc_inst/usr/local/include/rbipc_pubsub.h
           test -f /tmp/rbipc_inst/usr/local/lib/pkgconfig/librbipc.pc
-          PKG_CONFIG_PATH=/tmp/rbipc_inst/usr/local/lib/pkgconfig pkg-config --validate librbipc || true
+          PKG_CONFIG_PATH=/tmp/rbipc_inst/usr/local/lib/pkgconfig pkg-config --validate librbipc
           make uninstall DESTDIR=/tmp/rbipc_inst
           test ! -f /tmp/rbipc_inst/usr/local/lib/librbipc.so
 

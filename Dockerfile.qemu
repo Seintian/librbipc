@@ -1,0 +1,36 @@
+# librbipc QEMU & Cross-Architecture Verification Environment.
+#
+# Provides user-mode QEMU emulators and cross-compilers to verify hardware-
+# specific code paths that may not exist on the local development PC:
+#   - x86-64 Sapphire Rapids (AVX-512, WAITPKG, CLWB, PKU, MOVDIR64B, ENQCMD)
+#   - AArch64 (NEON, weak memory ordering, 64B and 128B cache-line geometry)
+#
+# Build:
+#   make qemu-image
+# Run:
+#   make qemu-x86-avx512
+#   make qemu-arm64
+#   make qemu-arm64-128b
+
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+        g++ \
+        clang \
+        llvm \
+        make \
+        pkg-config \
+        python3 \
+        qemu-user \
+        gcc-aarch64-linux-gnu \
+        g++-aarch64-linux-gnu \
+        libc6-dev-arm64-cross \
+        libstdc++-13-dev-arm64-cross \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+
+CMD ["make", "clean", "all"]

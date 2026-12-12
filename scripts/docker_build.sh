@@ -42,7 +42,12 @@ if [ "$#" -eq 0 ]; then
     set -- make clean all
 fi
 
-exec docker run --rm -it \
+TTY_FLAG="-i"
+if [ -t 0 ] && [ -t 1 ]; then
+    TTY_FLAG="-it"
+fi
+
+exec docker run --rm ${TTY_FLAG} \
     --user "${UID_GID}" \
     -v /etc/passwd:/etc/passwd:ro \
     -v /etc/group:/etc/group:ro \
