@@ -54,12 +54,13 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 
 ### 2.1 The Control Header (`rbipc_shm_header_t`)
 
-The control header occupies exactly 256 bytes (4 cache lines) and is placed at the start of the shared memory region:
+The control header occupies **13 cache lines** (`13 * RBIPC_CACHE_LINE`, i.e., 832 bytes on 64-byte x86-64/ARM64 hosts or 1,664 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
 
-- **Cache Line 0 (Static Metadata & Verification)**: Contains the 64-bit magic identifier (`RBIPC_MAGIC = 0x5242495043323032ULL`, ASCII `'RBIPC202'`), ABI version, capacity (must be a power of two), slot data size, memory layout offsets, hardware CRC32C checksum of initial parameters, and `init_state` publication flag (`RBIPC_HEADER_INIT_DONE`).
-- **Cache Line 1 (Monotonic Fast-Path Tickets)**: Houses the 64-bit monotonic `write_ticket` and `read_ticket` counters, modified via atomic fetch-and-add instructions, alongside the atomic cooperative `shutdown_flag`.
-- **Cache Line 2 (Producer Waiting Subsystem)**: Contains `write_futex_seq` (32-bit proxy sequence word) and `write_waiters` (count of blocked producers waiting for ring vacancy), alongside thread-local backoff thresholds.
-- **Cache Line 3 (Consumer Waiting Subsystem)**: Contains `futex_seq` (32-bit proxy sequence word) and `futex_waiters` (count of blocked consumers waiting for ready messages).
+- **Cache Line 0 (Static Metadata & Verification)**: Contains the 64-bit magic identifier (`RBIPC_MAGIC = 0x5242495043323032ULL`, ASCII `'RBIPC202'`), ABI version, mode flags, capacity (power of two), capacity mask, aligned slot data size, layout offsets, and hardware CRC32C checksum over immutable geometry fields.
+- **Cache Lines 1–2 (Isolated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1) and `read_ticket` (line 2) reside on strictly separate cache lines to prevent producer/consumer false sharing. In steady-state streaming, handles additionally maintain local **FastForward shadow bounds** (`cached_read_ticket`, `cached_write_ticket`) to avoid reading the remote peer's ticket cache line on every message.
+- **Cache Lines 3–6 (Isolated Futex Notification Subsystem)**: `futex_seq` (line 3), `futex_waiters` (line 4), `write_futex_seq` (line 5), and `write_waiters` (line 6) are each cache-line isolated.
+- **Cache Lines 7–11 (Lifecycle & Configuration State)**: `active_producers` (line 7), `active_consumers` (line 8), `shutdown_flag` (line 9), `eventfd_waiters` (line 10), and `lease_timeout_ns` (line 11).
+- **Cache Line 12 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
 
 Separating write tickets, read tickets, producer waiters, and consumer waiters into distinct cache lines ensures that producer updates do not invalidate consumer cache lines, completely avoiding cross-core cache-line ping-pong during steady-state streaming.
 
@@ -196,11 +197,11 @@ Slow Path: Contention or Starvation
                 CPU Utilization drops to 0.0% during idle
 ```
 
-### 4.1 Tier 0: Bounded Micro-Spin
+### 4.1 Tier 0: Dynamically Calibrated Bounded Micro-Spin
 
-When a thread encounters a slot whose sequence turn is in-flight, it enters a short, calibrated pause loop (`RBIPC_WAIT_ADAPTIVE`):
+When a thread encounters a slot whose sequence turn is in-flight, it enters a short, hardware-calibrated pause loop (`RBIPC_WAIT_ADAPTIVE`):
 
-- Executes up to 48 iterations of `rbipc_cpu_pause()` (`_mm_pause` on x86-64, `isb`/`yield` on ARM64).
+- At startup (`rbipc_get_hardware_profile`), `librbipc` benchmarks 256 iterations of `rbipc_cpu_pause()` (`_mm_pause` on x86-64, `yield` on ARM64, `pause` on RISC-V) against `CLOCK_MONOTONIC` and computes a spin budget targeting ~700 ns (clamped to `[8, 64]`), automatically adapting across Skylake (~140-cycle `PAUSE`), Alder Lake (~40-cycle `PAUSE`), AMD Zen, and ARM64 without brittle CPUID model tables.
 - Catches near-instantaneous memory publication from adjacent cores without relinquishing CPU pipeline slots or incurring OS scheduling overhead.
 
 ### 4.2 Tier 1: Hardware-Assisted Monitor Wait
@@ -214,8 +215,8 @@ If the micro-spin loop expires and hardware support is detected:
 
 To eliminate hardware memory fence instructions (`MFENCE`) on the high-frequency commit/release fast paths, `librbipc` implements asymmetric memory barriers:
 
-- **Fast Path (Commit & Release)**: Uses lightweight release semantics (`memory_order_release`). No expensive full memory barrier instructions are executed.
-- **Slow Path (Waiter Sleep)**: Before sleeping, the waiting thread registers itself in `hdr->futex_waiters` or `hdr->write_waiters` and invokes Linux `sys_membarrier(MEMBARRIER_CMD_GLOBAL_EXPEDITED, 0, 0)`. This system call forces a hardware memory barrier across all active CPU cores running threads of the process, ensuring sequential consistency without penalizing producers and consumers on the fast path.
+- **Fast Path (Commit & Release)**: Uses lightweight release semantics (`memory_order_release`) paired with `rbipc_sync_fast_wake_fence()`. When expedited `sys_membarrier` (`MEMBARRIER_CMD_GLOBAL_EXPEDITED`) is registered, this emits only a zero-cost compiler barrier (`atomic_signal_fence(memory_order_seq_cst)`); in restricted environments where `sys_membarrier` is unavailable (e.g., seccomp sandboxes), it automatically degrades to a full `atomic_thread_fence(memory_order_seq_cst)` so Dekker ordering remains sound without `MEMBARRIER_CMD_GLOBAL` RCU stalls.
+- **Slow Path (Waiter Sleep)**: Before sleeping, the waiting thread registers itself in `hdr->futex_waiters` or `hdr->write_waiters` and invokes Linux `sys_membarrier(MEMBARRIER_CMD_GLOBAL_EXPEDITED, 0, 0)`. This system call forces a hardware memory barrier across all registered CPU cores, ensuring sequential consistency without penalizing producers and consumers on the fast path.
 
 ### 4.4 Tier 3: Vectorized `sys_futex_waitv` & `SYS_futex`
 
@@ -289,7 +290,7 @@ For integration into event loops (`epoll`, `poll`, `io_uring`):
 
 - A single publisher broadcasts messages across $N$ independent consumers.
 - Each subscriber maintains an independent `rbipc_sub_t` handle tracking its local cursor sequence.
-- **Wait-Free Polling**: Subscribers read messages non-destructively without modifying ring state.
+- **Wait-Free Polling & Seqlock Tear-Free Validation**: Subscribers read messages non-destructively without modifying ring state via `rbipc_sub_poll()`, verify post-read integrity against fast-publisher wrap-around via `rbipc_sub_validate()`, or use the combined seqlock-verified copy helper `rbipc_sub_read_copy()`.
 - **Automatic Lag Clamping**: If a slow subscriber falls behind the publisher by more than `capacity` slots, the library automatically clamps its cursor to the oldest available valid slot, notifying the application of skipped messages via `RBIPC_ERR_OVERFLOW`.
 
 ### 5.6 UNIX Domain Socket SCM_RIGHTS FD Passing
@@ -307,7 +308,7 @@ For capability-based security architectures:
 `librbipc` guarantees that a process crash cannot permanently hang, corrupt, or deadlock surviving ring buffer peers:
 
 1. **Dead Peer Detection via `pidfd_open(2)`**:
-   When a thread detects an overdue or uncommitted slot, it queries the owning process using Linux `pidfd_open(2)` and non-blocking `poll(2)`. Unlike legacy `kill(pid, 0)` checks, `pidfd_open` is completely immune to PID recycling races and zombie state aliasing.
+   When a thread detects an overdue or uncommitted slot, it queries the owning process using Linux `pidfd_open(2)` and non-blocking `poll(2)`. Unlike legacy `kill(pid, 0)` checks—which report exited-but-unreaped zombie processes as alive—`poll()` on a `pidfd` reliably reports `POLLIN` on terminated/zombie peers (while falling back to `kill(pid, 0)` on kernels `< 5.3`). All slot recovery paths (`rbipc_slot_recover_dead_consumer_ex`, `rbipc_slot_recover_expired_lease_ex`, `rbipc_slot_poison`) additionally guard sequence transitions via Compare-And-Swap on `slot->sequence` to eliminate ABA turn corruption.
 2. **Slot Poisoning (`RBIPC_SLOT_POISONED`)**:
    If a producer process crashes while holding a write reservation, the audit subsystem marks the slot as poisoned. Surviving consumers skip the poisoned slot cleanly, avoiding indefinite stalls on uncommitted sequences.
 3. **Orphaned Ticket-Hole Healing**:
@@ -448,9 +449,30 @@ Prior implementations relying on compiler builtins like `__builtin_cpu_supports(
 - EBX bit 23: `CLFLUSHOPT` supported.
 - Fallback: Legacy `CLFLUSH`.
 
-The capability is probed once and cached using an atomic acquire/release state variable (`clwb_cap`), ensuring lock-free, zero-overhead execution across heterogeneous compiler environments.
+The capability is probed once and cached using an atomic acquire/release state variable (`clwb_cap`), ensuring lock-free, zero-overhead execution across heterogeneous compiler environments. Every single-slot or batched `CLWB`/`CLFLUSHOPT` sequence is concluded with `rbipc_clwb_fence()` (`sfence` on x86-64, `dsb sy` on ARM64) to guarantee writeback ordering to the CXL memory controller.
 
-### 7.10 Academic and Industrial References
+### 7.10 Hardware Adaptability & Cross-Architecture Verification (QEMU)
+
+`librbipc` decouples compile-time ABI geometry (`RBIPC_CACHE_LINE`, defaulting to `__GCC_DESTRUCTIVE_SIZE` or architecture-specific 32/64/128/256-byte lines) from runtime hardware discovery (`rbipc_get_hardware_profile()`, dynamic `rbipc_huge_page_size()`, dynamic `PAUSE` latency calibration, and once-initialized SIMD/stream ISA dispatch). Hardware-specific paths unavailable on a single development host are verified via the reproducible Docker/QEMU matrix (`Dockerfile.qemu`):
+
+```mermaid
+flowchart LR
+    Src["librbipc ISO C23 Sources"] --> Native["Native x86-64 (GCC & Clang)"]
+    Src --> San["Sanitizers (ASan, UBSan, TSan) + clang-tidy"]
+    Src --> Qx86["qemu-x86_64 -cpu max (CLWB, WAITPKG, PKU, AVX2)"]
+    Src --> Qarm64["qemu-aarch64 64B (NEON, weak memory ordering, WFET)"]
+    Src --> Qarm128["qemu-aarch64 128B (-DRBIPC_CACHE_LINE=128U)"]
+```
+
+| Verification Target | Makefile Target | Hardware / Memory-Model Coverage |
+| :--- | :--- | :--- |
+| Native x86-64 (GCC/Clang) | `make test` | Full unit + E2E + chaos + C++20 compatibility |
+| Sanitizers & Static Analysis | `make asan tsan clang-tidy` | Memory safety, UB, data races, static checks |
+| QEMU x86-64 (`-cpu max`) | `make qemu-x86-avx512` | Portable `MARCH=` build + extended x86 CPUID features |
+| QEMU AArch64 (64 B line) | `make qemu-arm64` | ARM64 NEON, weak release-acquire ordering, `dc cvac`+`dsb sy`, `.arch_extension wfxt` |
+| QEMU AArch64 (128 B line) | `make qemu-arm64-128b` | 128-byte cache-line ABI (`sizeof(rbipc_slot_t) == 128`, Apple/ThunderX geometry) |
+
+### 7.11 Academic and Industrial References
 
 1. Fog, Agner (2024). *Optimizing Subroutines in Assembly Language: An Optimization Guide for x86 Platforms*. Copenhagen University College of Engineering.
 2. Granlund, Torbjörn, & Montgomery, Peter L. (1994). *Division by Invariant Integers using Multiplication*. ACM SIGPLAN Notices, 29(6), 61–72.

@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `b462074` (Phase 3.2) → landing `3.3`
-- **Active Phase**: Phase 3 — Documentation Sync & Full Verification Matrix
-- **Next Uncompleted Iteration**: `3.5`
+- **Last Landed Commit**: `26fa854` (Phase 3.3) → landing `3.5` (Full Audit & Implementation Complete)
+- **Active Phase**: Complete (Optional RFCs `3.4` / `3.6` deferred to SLURM multi-socket evaluation)
+- **Next Uncompleted Iteration**: `3.4` (optional) / `3.6` (optional RFC branch)
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -163,7 +163,7 @@
   - **Implementation**: Cache `cached_rt`/`cached_wt` locally in blocking FAA fast path, refreshing from `hdr` only when bound is reached.
   - **Post-Turn Gate**: Verify throughput/latency gain + TSan clean + `qemu-aarch64`.
 
-- [x] **3.3** `perf(simd,stream): function-pointer ISA dispatch and AoS scalar vs SIMD empirical audit` — Commit: `_landing_` (B-Queue batch-32: 84.44 → 85.44 Mops/s, 11.70 ns/op; single atomic fn-ptr dispatch replaces per-call CPUID chain)
+- [x] **3.3** `perf(simd,stream): function-pointer ISA dispatch and AoS scalar vs SIMD empirical audit` — Commit: `26fa854` (B-Queue batch-32: 84.44 → 85.44 Mops/s, 11.70 ns/op; single atomic fn-ptr dispatch replaces per-call CPUID chain)
   - **Opts**: `O1`
   - **Pre-Turn**: Benchmark 4×-unrolled scalar vs. SSE4.1/AVX/AVX2/AVX-512 on WSL2 & SLURM/QEMU across batch sizes 4–64.
   - **Implementation**: Replace per-call `__builtin_cpu_supports` chains with once-initialized function pointers; retain only variants that empirically beat scalar.
@@ -174,7 +174,7 @@
   - **Implementation**: Bind `const rbipc_ops_t *ops` on `rbipc_ring_t` at `create`/`attach` for `{ZeroTrust, Trusted} × {Plain, Packed}` + slow-path decorator.
   - **Post-Turn Gate**: Verify latency/throughput parity or improvement; revert if indirect call regresses p50.
 
-- [ ] **3.5** `docs(arch): synchronize ARCHITECTURE.md, BENCHMARKS.md, and Doxygen with verified architecture` — Commit: `_pending_`
+- [x] **3.5** `docs(arch): synchronize ARCHITECTURE.md, BENCHMARKS.md, and Doxygen with verified architecture` — Commit: `_landing_`
   - **Bugs**: `B31`
   - **Pre-Turn**: Audit all docs against final code (`rbipc_shm_header_t` exact 832 B / 13-line layout, `pidfd_open` zombie vs. PID-recycling accuracy, QEMU verification matrix, updated Mermaid architecture & sync diagrams, updated benchmark tables).
   - **Implementation**: Update `ARCHITECTURE.md`, `BENCHMARKS.md`, `README.md`, and Doxygen comments; verify `make docs` (via Docker Doxygen) emits 0 warnings.
