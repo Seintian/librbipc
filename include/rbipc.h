@@ -740,7 +740,7 @@ static_assert(
 static_assert(
     offsetof(rbipc_shm_header_t, read_ticket) -
             offsetof(rbipc_shm_header_t, write_ticket) >=
-        (2U * RBIPC_CACHE_LINE),
+        (2UL * (size_t)RBIPC_CACHE_LINE),
     "write_ticket and read_ticket must be separated by >= 2 cache lines to "
     "prevent L2 spatial-prefetcher false sharing");
 static_assert(
