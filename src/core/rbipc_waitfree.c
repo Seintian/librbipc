@@ -67,8 +67,10 @@ static void rbipc_waitfree_slot_seq_and_ticket(const rbipc_ring_t *ring,
                                                uint64_t ticket,
                                                uint64_t *out_seq,
                                                uint64_t *out_tmask) {
-    uint64_t raw_seq =
-        atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    (void)slot;
+    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    uint64_t raw_seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                            memory_order_acquire);
     *out_seq = ring->is_packed ? rbipc_slot_unpack_seq(raw_seq) : raw_seq;
     *out_tmask =
         ring->is_packed ? (ticket & RBIPC_PACKED_SEQ_TURN_MASK) : ticket;

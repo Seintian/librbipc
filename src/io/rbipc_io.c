@@ -147,23 +147,21 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
 
 typedef struct {
     const rbipc_shm_header_t *hdr;
-    const rbipc_slot_t *slot;
+    const _Atomic uint64_t *seq_ptr;
     uint64_t ticket;
     bool is_packed;
 } rbipc_io_slot_pred_ctx_t;
 
 static bool rbipc_io_pred_slot_vacant(void *arg) {
     const rbipc_io_slot_pred_ctx_t *ctx = (const rbipc_io_slot_pred_ctx_t *)arg;
-    uint64_t seq =
-        atomic_load_explicit(&ctx->slot->sequence, memory_order_acquire);
+    uint64_t seq = atomic_load_explicit(ctx->seq_ptr, memory_order_acquire);
     return rbipc_slot_is_vacant_any(seq, ctx->ticket, ctx->is_packed) ||
            rbipc_ring_is_shutdown(ctx->hdr);
 }
 
 static bool rbipc_io_pred_slot_ready(void *arg) {
     const rbipc_io_slot_pred_ctx_t *ctx = (const rbipc_io_slot_pred_ctx_t *)arg;
-    uint64_t seq =
-        atomic_load_explicit(&ctx->slot->sequence, memory_order_acquire);
+    uint64_t seq = atomic_load_explicit(ctx->seq_ptr, memory_order_acquire);
     return rbipc_slot_is_ready_any(seq, ctx->ticket, ctx->is_packed) ||
            rbipc_ring_is_shutdown(ctx->hdr);
 }
@@ -218,8 +216,9 @@ static int rbipc_io_handle_write_backoff(
     if (!ring->is_trusted) {
         rbipc_audit_recover_dead_consumer(hdr, slot, t_ticket);
     }
-    uint64_t initial_seq =
-        atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(
+        ring, (uint32_t)(t_ticket & ring->cached_capacity_mask));
+    uint64_t initial_seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (RBIPC_LIKELY(
             rbipc_slot_is_vacant_any(initial_seq, t_ticket, ring->is_packed))) {
         *t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
@@ -228,7 +227,7 @@ static int rbipc_io_handle_write_backoff(
 
     rbipc_io_slot_pred_ctx_t ctx = {
         .hdr = hdr,
-        .slot = slot,
+        .seq_ptr = seq_ptr,
         .ticket = t_ticket,
         .is_packed = ring->is_packed,
     };
@@ -242,7 +241,7 @@ static int rbipc_io_handle_write_backoff(
     }
 
     /* Tier 1: Hardware-assisted monitor-wait (WAITPKG / WFET) */
-    if (rbipc_io_hardware_wait(ring, &slot->sequence, rbipc_io_pred_slot_vacant,
+    if (rbipc_io_hardware_wait(ring, seq_ptr, rbipc_io_pred_slot_vacant,
                                &ctx)) {
         *t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
         return RBIPC_OK;
@@ -251,7 +250,7 @@ static int rbipc_io_handle_write_backoff(
     /* Phase 2: Passive Futex Sleep with Dekker-style double-check */
     rbipc_sync_register_waiter(&hdr->write_waiters);
 
-    uint64_t seq = atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (RBIPC_LIKELY(
             rbipc_slot_is_vacant_any(seq, t_ticket, ring->is_packed))) {
         rbipc_sync_deregister_waiter(&hdr->write_waiters);
@@ -270,8 +269,8 @@ static int rbipc_io_handle_write_backoff(
     }
 
     int rc = rbipc_sync_wait_slot_registered(
-        sync_state, &slot->sequence, seq, &hdr->write_futex_seq,
-        &hdr->write_waiters, &hdr->shutdown_flag);
+        sync_state, seq_ptr, seq, &hdr->write_futex_seq, &hdr->write_waiters,
+        &hdr->shutdown_flag);
     if (RBIPC_UNLIKELY(rc != 0)) {
         return rc;
     }
@@ -299,9 +298,11 @@ static int rbipc_io_handle_read_backoff(
         return RBIPC_ERR_SHUTDOWN;
     }
 
+    _Atomic uint64_t *seq_ptr =
+        rbipc_ring_seq_ptr(ring, (uint32_t)(t & ring->cached_capacity_mask));
     rbipc_io_slot_pred_ctx_t ctx = {
         .hdr = hdr,
-        .slot = slot,
+        .seq_ptr = seq_ptr,
         .ticket = t,
         .is_packed = ring->is_packed,
     };
@@ -316,8 +317,7 @@ static int rbipc_io_handle_read_backoff(
     }
 
     /* Tier 1: Hardware-assisted monitor-wait (WAITPKG / WFET) */
-    if (rbipc_io_hardware_wait(ring, &slot->sequence, rbipc_io_pred_slot_ready,
-                               &ctx)) {
+    if (rbipc_io_hardware_wait(ring, seq_ptr, rbipc_io_pred_slot_ready, &ctx)) {
         *out_next_t =
             atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
         return RBIPC_OK;
@@ -326,7 +326,7 @@ static int rbipc_io_handle_read_backoff(
     /* Phase 2: Passive Futex Sleep with Dekker-style double-check */
     rbipc_sync_register_waiter(&hdr->futex_waiters);
 
-    uint64_t seq = atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (RBIPC_LIKELY(rbipc_slot_is_ready_any(seq, t, ring->is_packed))) {
         rbipc_sync_deregister_waiter(&hdr->futex_waiters);
         *out_next_t =
@@ -339,7 +339,7 @@ static int rbipc_io_handle_read_backoff(
     }
 
     int rc = rbipc_sync_wait_slot_registered(
-        sync_state, &slot->sequence, seq, &hdr->futex_seq, &hdr->futex_waiters,
+        sync_state, seq_ptr, seq, &hdr->futex_seq, &hdr->futex_waiters,
         &hdr->shutdown_flag);
     if (RBIPC_UNLIKELY(rc != 0)) {
         return rc;
@@ -401,9 +401,11 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
             if (RBIPC_LIKELY(wt < rt + (uint64_t)cap)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->write_ticket, 1,
                                                        memory_order_acq_rel);
-                rbipc_slot_t *slot = &slots[t & mask];
+                uint32_t idx = (uint32_t)(t & mask);
+                rbipc_slot_t *slot = &slots[idx];
+                _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
-                    atomic_load_explicit(&slot->sequence, memory_order_acquire);
+                    atomic_load_explicit(seq_ptr, memory_order_acquire);
 
                 if (RBIPC_LIKELY(
                         rbipc_slot_is_vacant_any(seq, t, ring->is_packed))) {
@@ -425,8 +427,7 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
                         return rc;
                     }
-                    seq = atomic_load_explicit(&slot->sequence,
-                                               memory_order_acquire);
+                    seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
                 }
                 rbipc_io_complete_write_reservation(ring, slot, t, out_buf,
                                                     ticket);
@@ -451,9 +452,10 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
             return RBIPC_ERR_SHUTDOWN;
         }
 
-        rbipc_slot_t *slot = &slots[t & mask];
-        uint64_t seq =
-            atomic_load_explicit(&slot->sequence, memory_order_acquire);
+        uint32_t idx = (uint32_t)(t & mask);
+        rbipc_slot_t *slot = &slots[idx];
+        uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                            memory_order_acquire);
 
         if (RBIPC_LIKELY(rbipc_slot_is_vacant_any(seq, t, ring->is_packed))) {
             if (RBIPC_LIKELY(rbipc_io_try_claim_write_ticket(hdr, &t, 1))) {
@@ -507,34 +509,35 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
 
+    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     if (ring->is_trusted) {
         if (ring->is_packed) {
             uint64_t packed =
                 rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED);
-            atomic_store_explicit(&slot->sequence, packed,
-                                  memory_order_release);
+            atomic_store_explicit(seq_ptr, packed, memory_order_release);
         } else {
             atomic_store_explicit(&slot->len, written_len,
                                   memory_order_relaxed);
-            atomic_store_explicit(&slot->sequence, ticket + 1,
-                                  memory_order_release);
+            atomic_store_explicit(seq_ptr, ticket + 1, memory_order_release);
         }
     } else if (ring->is_packed) {
         rbipc_slot_commit_packed(slot, ticket, written_len);
+        if (RBIPC_UNLIKELY(ring->is_soa)) {
+            uint64_t pub =
+                rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED);
+            atomic_store_explicit(&ring->soa_seqs[idx], pub,
+                                  memory_order_release);
+        }
     } else {
         rbipc_slot_commit(slot, ticket, written_len);
-    }
-
-    if (RBIPC_UNLIKELY(ring->is_soa)) {
-        uint64_t pub =
-            ring->is_packed
-                ? rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED)
-                : (ticket + 1);
-        atomic_store_explicit(&ring->soa_seqs[idx], pub, memory_order_release);
+        if (RBIPC_UNLIKELY(ring->is_soa)) {
+            atomic_store_explicit(&ring->soa_seqs[idx], ticket + 1,
+                                  memory_order_release);
+        }
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        rbipc_clwb(&slot->sequence);
+        rbipc_clwb(seq_ptr);
         rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_isolated)) {
@@ -546,7 +549,7 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
 
     rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
-        if (rbipc_futex_wake_slot(&slot->sequence, 1) <= 0) {
+        if (rbipc_futex_wake_slot(seq_ptr, 1) <= 0) {
             rbipc_sync_wake_one(&hdr->futex_seq, &hdr->futex_waiters);
         }
     }
@@ -567,14 +570,41 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                                                               RBIPC_CACHE_LINE);
 
     bool aborted = false;
-    if (RBIPC_UNLIKELY(ring->is_packed)) {
+    if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
+        _Atomic uint64_t *seq_ptr = &ring->soa_seqs[idx];
+        uint64_t expected = ring->is_packed
+                                ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY)
+                                : ticket;
+        uint64_t poisoned =
+            ring->is_packed
+                ? rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED)
+                : (ticket + 1);
+        if (!ring->is_packed) {
+            atomic_store_explicit(&slot->len, 0, memory_order_relaxed);
+            atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
+                                  memory_order_relaxed);
+        }
+        aborted = atomic_compare_exchange_strong_explicit(
+            seq_ptr, &expected, poisoned, memory_order_release,
+            memory_order_relaxed);
+    } else if (RBIPC_UNLIKELY(ring->is_packed)) {
         aborted = rbipc_slot_poison_packed(slot, ticket);
+        if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
+            atomic_store_explicit(
+                &ring->soa_seqs[idx],
+                rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED),
+                memory_order_release);
+        }
     } else {
         aborted = rbipc_slot_poison(slot, ticket);
+        if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
+            atomic_store_explicit(&ring->soa_seqs[idx], ticket + 1,
+                                  memory_order_release);
+        }
     }
 
     if (ring->is_cxl) {
-        rbipc_clwb(&slot->sequence);
+        rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
         rbipc_clwb_fence();
     }
     if (ring->is_isolated) {
@@ -642,9 +672,11 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (RBIPC_LIKELY(rt < wt)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->read_ticket, 1,
                                                        memory_order_acq_rel);
-                rbipc_slot_t *slot = &slots[t & mask];
+                uint32_t idx = (uint32_t)(t & mask);
+                rbipc_slot_t *slot = &slots[idx];
+                _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
-                    atomic_load_explicit(&slot->sequence, memory_order_acquire);
+                    atomic_load_explicit(seq_ptr, memory_order_acquire);
 
                 if (RBIPC_LIKELY(
                         rbipc_slot_is_ready_any(seq, t, ring->is_packed))) {
@@ -666,8 +698,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
                         return rc;
                     }
-                    seq = atomic_load_explicit(&slot->sequence,
-                                               memory_order_acquire);
+                    seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
                 }
                 return rbipc_io_complete_read_acquisition(
                     ring, slot, t, seq, out_buf, out_len, ticket);
@@ -691,9 +722,10 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             return RBIPC_ERR_SHUTDOWN;
         }
 
-        rbipc_slot_t *slot = &slots[t & mask];
-        uint64_t seq =
-            atomic_load_explicit(&slot->sequence, memory_order_acquire);
+        uint32_t idx = (uint32_t)(t & mask);
+        rbipc_slot_t *slot = &slots[idx];
+        uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                            memory_order_acquire);
 
         if (RBIPC_LIKELY(rbipc_slot_is_ready_any(seq, t, ring->is_packed))) {
             if (RBIPC_LIKELY(rbipc_io_try_claim_read_ticket(hdr, &t, 1))) {
@@ -744,40 +776,41 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     rbipc_shm_header_t *hdr = ring->hdr;
     const uint32_t mask = ring->cached_capacity_mask;
     const uint32_t cap = hdr->capacity;
-    rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(
-        &ring->slots[ticket & mask], RBIPC_CACHE_LINE);
+    uint32_t idx = (uint32_t)(ticket & mask);
+    rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
+                                                              RBIPC_CACHE_LINE);
+    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
 
     bool released = true;
     if (ring->is_trusted) {
         if (ring->is_packed) {
             uint64_t next_packed =
                 rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY);
-            atomic_store_explicit(&slot->sequence, next_packed,
-                                  memory_order_release);
+            atomic_store_explicit(seq_ptr, next_packed, memory_order_release);
         } else {
-            atomic_store_explicit(&slot->sequence, ticket + cap,
-                                  memory_order_release);
+            atomic_store_explicit(seq_ptr, ticket + cap, memory_order_release);
         }
     } else if (ring->is_packed) {
         released = rbipc_slot_release_packed(slot, ticket, cap);
+        if (RBIPC_UNLIKELY(ring->is_soa)) {
+            uint64_t rel = rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY);
+            atomic_store_explicit(&ring->soa_seqs[idx], rel,
+                                  memory_order_release);
+        }
     } else {
         pid_t expected_pid = (atomic_load_explicit(&hdr->lease_timeout_ns,
                                                    memory_order_relaxed) > 0)
                                  ? ring->cached_pid
                                  : 0;
         released = rbipc_slot_release_ex(slot, ticket, cap, expected_pid);
-    }
-
-    if (RBIPC_UNLIKELY(ring->is_soa)) {
-        uint64_t rel = ring->is_packed
-                           ? rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY)
-                           : (ticket + cap);
-        atomic_store_explicit(&ring->soa_seqs[ticket & mask], rel,
-                              memory_order_release);
+        if (RBIPC_UNLIKELY(ring->is_soa)) {
+            atomic_store_explicit(&ring->soa_seqs[idx], ticket + cap,
+                                  memory_order_release);
+        }
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        rbipc_clwb(&slot->sequence);
+        rbipc_clwb(seq_ptr);
         rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_wait_free)) {
@@ -786,7 +819,7 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->write_waiters))) {
-        if (rbipc_futex_wake_slot(&slot->sequence, 1) <= 0) {
+        if (rbipc_futex_wake_slot(seq_ptr, 1) <= 0) {
             rbipc_sync_wake_one(&hdr->write_futex_seq, &hdr->write_waiters);
         }
     }

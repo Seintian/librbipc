@@ -136,6 +136,13 @@ RBIPC_INLINE void rbipc_str_copy(char *RBIPC_RESTRICT dest, size_t dest_size,
     dest[i] = '\0';
 }
 
+RBIPC_INLINE _Atomic uint64_t *rbipc_ring_seq_ptr(
+    const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {
+    return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
+               ? &ring->soa_seqs[idx]
+               : &ring->slots[idx].sequence;
+}
+
 /**
  * @brief Evaluate whether an allocated ring handle satisfies all operational
  * invariants.
