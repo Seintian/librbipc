@@ -9,6 +9,7 @@
 #endif
 
 #include "rbipc_ipc.h"
+#include "rbipc_internal.h"
 #include "rbipc_predicate.h"
 
 #include <sys/socket.h>
@@ -38,7 +39,8 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    char stack_cmsg[CMSG_SPACE(RBIPC_IPC_STACK_FDS * sizeof(int))] = {};
+    _Alignas(struct cmsghdr) char
+        stack_cmsg[CMSG_SPACE(RBIPC_IPC_STACK_FDS * sizeof(int))] = {};
     char *cmsg_buf = stack_cmsg;
     size_t control_len = CMSG_SPACE(count * sizeof(int));
     if (count > RBIPC_IPC_STACK_FDS) {
@@ -53,6 +55,9 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
 
     struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
     if (RBIPC_UNLIKELY(!cmsg)) {
+        if (cmsg_buf != stack_cmsg) {
+            free(cmsg_buf);
+        }
         return RBIPC_ERR_SYS;
     }
     cmsg->cmsg_level = SOL_SOCKET;
@@ -61,7 +66,7 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
     memcpy(CMSG_DATA(cmsg), fds, count * sizeof(int));
 
     ssize_t ret = sendmsg(socket_fd, &msg, 0);
-    if (count > 8 && cmsg_buf != stack_cmsg) {
+    if (cmsg_buf != stack_cmsg) {
         free(cmsg_buf);
     }
     if (RBIPC_UNLIKELY(ret <= 0)) {
@@ -102,11 +107,17 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    char cmsg_buf[CMSG_SPACE(RBIPC_IPC_MAX_FDS * sizeof(int))] = {};
+    _Alignas(struct cmsghdr) char
+        cmsg_buf[CMSG_SPACE(RBIPC_IPC_MAX_FDS * sizeof(int))] = {};
     msg.msg_control = cmsg_buf;
     msg.msg_controllen = sizeof(cmsg_buf);
 
-    ssize_t ret = recvmsg(socket_fd, &msg, 0);
+#ifdef MSG_CMSG_CLOEXEC
+    const int recv_flags = MSG_CMSG_CLOEXEC;
+#else
+    const int recv_flags = 0;
+#endif
+    ssize_t ret = recvmsg(socket_fd, &msg, recv_flags);
     if (RBIPC_UNLIKELY(ret <= 0)) {
         return RBIPC_ERR_SYS;
     }
@@ -166,6 +177,17 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
         }
 
         int *fds = (int *)CMSG_DATA(cmsg);
+        if (RBIPC_UNLIKELY((msg.msg_flags & MSG_CTRUNC) != 0)) {
+            for (size_t i = 0; i < copy_count; ++i) {
+                if (rbipc_is_valid_fd(out_fds[i])) {
+                    close(out_fds[i]);
+                    out_fds[i] = -1;
+                }
+            }
+            *out_count = 0;
+            return RBIPC_ERR_OVERFLOW;
+        }
+
         if (!found_rights) {
             /* First (and only) SCM_RIGHTS block we honor. */
             found_rights = true;
@@ -188,6 +210,17 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
                 }
             }
         }
+    }
+
+    if (RBIPC_UNLIKELY((msg.msg_flags & MSG_CTRUNC) != 0)) {
+        for (size_t i = 0; i < copy_count; ++i) {
+            if (rbipc_is_valid_fd(out_fds[i])) {
+                close(out_fds[i]);
+                out_fds[i] = -1;
+            }
+        }
+        *out_count = 0;
+        return RBIPC_ERR_OVERFLOW;
     }
 
     if (!found_rights) {
@@ -281,6 +314,10 @@ int rbipc_recv_fd_ex(int socket_fd, uint32_t role_flags,
         int s_rc = rbipc_set_eventfd(*out_ring, received_fds[1]);
         if (RBIPC_UNLIKELY(s_rc != RBIPC_OK)) {
             close(received_fds[1]);
+        } else {
+            /* SCM_RIGHTS installed a new fd owned by this process; ensure
+             * rbipc_detach() closes it cleanly. */
+            (*out_ring)->owns_eventfd = true;
         }
     }
 

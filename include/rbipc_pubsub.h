@@ -238,6 +238,40 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_read(rbipc_sub_t *sub,
 RBIPC_API RBIPC_NODISCARD RBIPC_LEAF uint64_t
 rbipc_sub_get_lag(const rbipc_sub_t *sub);
 
+/**
+ * @brief Seqlock-validate that a previously polled multicast slot was not
+ *        overwritten by a fast publisher while the subscriber inspected it.
+ *
+ * @param[in] sub Subscriber handle.
+ * @param[in] seq Sequence number returned by @ref rbipc_sub_poll or @ref
+ * rbipc_sub_read.
+ * @return true if the slot still holds @p seq intact; false if overwritten.
+ */
+RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_sub_validate(
+    const rbipc_sub_t *sub, uint64_t seq);
+
+/**
+ * @brief Tear-free copy-and-validate multicast poll for a subscriber.
+ *
+ * @details Polls the next slot, copies its payload into @p dst, and verifies
+ *          via seqlock check (@ref rbipc_sub_validate) that the publisher did
+ *          not wrap around and overwrite the slot during the copy.
+ *
+ * @param[in]  sub     Subscriber handle.
+ * @param[out] dst     Destination buffer.
+ * @param[in]  max_len Capacity of @p dst in bytes.
+ * @param[out] out_len Receives payload length in bytes.
+ * @param[out] out_seq Receives message sequence number.
+ * @return @ref RBIPC_OK on tear-free copy, @ref RBIPC_ERR_EMPTY if no data,
+ *         @ref RBIPC_ERR_OVERFLOW if @p max_len was exceeded or a torn read
+ *         occurred, or @ref RBIPC_ERR_POISONED if the slot was aborted.
+ */
+RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_read_copy(rbipc_sub_t *sub,
+                                                             void *dst,
+                                                             uint32_t max_len,
+                                                             uint32_t *out_len,
+                                                             uint64_t *out_seq);
+
 #ifdef __cplusplus
 }
 #endif

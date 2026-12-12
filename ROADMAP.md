@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `4f9a70b` (Phase 2.1) → landing `2.2`
+- **Last Landed Commit**: `7a9947f` (Phase 2.2) → landing `2.3`
 - **Active Phase**: Phase 2 — P1 Sync, Wraparound, IPC & Platform Fixes
-- **Next Uncompleted Iteration**: `2.3`
+- **Next Uncompleted Iteration**: `2.4`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -118,7 +118,7 @@
     - Fix `rbipc_sync_backoff_adaptive` HW wait address and pass real slot predicates in `rbipc_batch.c`.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `bench_idle_strategies`, `qemu-x86_64 -cpu SapphireRapids` (WAITPKG), `qemu-aarch64` (WFET).
 
-- [x] **2.2** `fix(packed,io): fix 48-bit wraparound in predicates/SIMD, 4096B truncation, and shutdown drain` — Commit: `_landing_`
+- [x] **2.2** `fix(packed,io): fix 48-bit wraparound in predicates/SIMD, 4096B truncation, and shutdown drain` — Commit: `7a9947f`
   - **Bugs**: `B15`, `B16`, `B18`
   - **Pre-Turn**: Add 48-bit wrap tests (`ticket = (1ULL << 48) - 4`) in `test_unit_predicates.c` and `test_unit_simd_parity.c`; test `slot_size = 4095` packed ring; test FAA shutdown drain in `TRUSTED` mode.
   - **Implementation**:
@@ -128,7 +128,7 @@
     - Use `memory_order_acquire` in `rbipc_ring_is_drained_on_shutdown()`; handle over-claimed FAA write tickets cleanly on shutdown.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `qemu-x86_64 -cpu SapphireRapids` (AVX-512), `qemu-aarch64` (NEON).
 
-- [ ] **2.3** `fix(ipc,pubsub): fix SCM_RIGHTS alignment/FD leaks and PubSub MPK/CXL/seqlock safety` — Commit: `_pending_`
+- [x] **2.3** `fix(ipc,pubsub): fix SCM_RIGHTS alignment/FD leaks and PubSub MPK/CXL/seqlock safety` — Commit: `_landing_`
   - **Bugs**: `B19`, `B23`
   - **Pre-Turn**: Add `SCM_RIGHTS` >8-FD UBSan + FD-leak test (`test_unit_ipc.c`) and PubSub `ISOLATED`/seqlock test (`test_unit_pubsub.c`).
   - **Implementation**:
