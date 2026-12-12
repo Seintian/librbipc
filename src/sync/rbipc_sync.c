@@ -338,6 +338,7 @@ RBIPC_LEAF int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
         return RBIPC_ERR_TIMEOUT;
     }
 #elif defined(__aarch64__)
+    (void)substate;
     if (rbipc_cpu_has_wfxt()) {
         uint64_t timer_freq = rbipc_arm_cntfrq();
         uint64_t cur_cnt = rbipc_arm_cntvct();
@@ -353,7 +354,9 @@ RBIPC_LEAF int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
             __asm__ __volatile__("clrex" ::: "memory");
             return RBIPC_OK;
         }
-        __asm__ __volatile__("wfet %0" ::"r"(target_cnt) : "memory");
+        __asm__ __volatile__(".arch_extension wfxt\n\t"
+                             "wfet %0" ::"r"(target_cnt)
+                             : "memory");
         __asm__ __volatile__("clrex" ::: "memory");
         if (predicate && predicate(arg)) {
             return RBIPC_OK;
