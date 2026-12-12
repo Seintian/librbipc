@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Pre-push hook for librbipc: mirror core CI verification (GCC, Clang, tests, clang-tidy).
+set -euo pipefail
+
+echo "[pre-push] Building and testing with GCC..."
+make CC=gcc clean all test >/dev/null
+
+if command -v clang >/dev/null 2>&1; then
+    echo "[pre-push] Building with Clang..."
+    make CC=clang clean all >/dev/null
+fi
+
+if command -v clang-tidy >/dev/null 2>&1; then
+    echo "[pre-push] Running clang-tidy..."
+    make clang-tidy >/dev/null
+fi
+
+echo "[pre-push] All checks passed."

@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `f965b83` (baseline before Phase 0)
-- **Active Phase**: Phase 0 — Tooling, Portability & QEMU Harness
-- **Next Uncompleted Iteration**: `0.1`
+- **Last Landed Commit**: `e61f2d7` (Phase 0 complete)
+- **Active Phase**: Phase 1 — P0 Critical Fixes
+- **Next Uncompleted Iteration**: `1.1`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -25,7 +25,7 @@
 ## Progress Tracker
 
 ### Phase 0 — Build Portability, QEMU Emulation Harness & Dev Workflow
-- [ ] **0.1** `build(ci): make -march configurable, fix pkg-config CI gate, and add QEMU Docker targets` — Commit: `_pending_`
+- [x] **0.1** `build(ci): make -march configurable, fix pkg-config CI gate, and add QEMU Docker targets` — Commit: `d8f9bcd` (+ ARM64 compile fix `e61f2d7`)
   - **Pre-Turn**: Verify current `Makefile` (`-march=native` hardcoded), `ci.yml:52` (`|| true`), `scripts/docker_build.sh` (non-TTY `-it` issue). Capture baseline `bench_librbipc_isolated` metrics.
   - **Implementation**:
     - Parameterize `MARCH ?= native` in `Makefile` (`ARCH_FLAGS = $(if $(MARCH),-march=$(MARCH),)`) so `PORTABLE=1` / `MARCH=` produces portable `librbipc.so` across heterogeneous CPUs/SLURM nodes while keeping `-march=native` default for local perf.
@@ -34,7 +34,7 @@
     - Add `Dockerfile.qemu` (Ubuntu 24.04 + `qemu-user`, `gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu`, `libc6-dev-arm64-cross`, `gcc`, `clang`) and `Makefile` targets `qemu-x86-avx512`, `qemu-arm64`, `qemu-arm64-128b` (`-DRBIPC_CACHE_LINE=128`).
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `pkg-config --validate`, and verify `Dockerfile.qemu` builds and runs `test_unit_simd_parity` under `qemu-x86_64 -cpu SapphireRapids` and `qemu-aarch64`.
 
-- [ ] **0.2** `chore(dev): add pre-commit/pre-push hooks and repo-scoped agent workflow guide` — Commit: `_pending_`
+- [x] **0.2** `chore(dev): add pre-commit/pre-push hooks and repo-scoped agent workflow guide` — Commit: `_landing_`
   - **Pre-Turn**: Inspect `.clang-format`, `.clang-tidy`, `.git/hooks`.
   - **Implementation**:
     - Add `.githooks/pre-commit` (format check + fast unit smoke) and `.githooks/pre-push` (gcc/clang build, test, clang-tidy, pkg-config).
