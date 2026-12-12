@@ -74,7 +74,6 @@ static void rbipc_batch_populate_acquired(
     const uint32_t mask = ring->cached_capacity_mask;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
     pid_t my_pid = ring->cached_pid;
-    uint64_t now_ts = rbipc_clock_monotonic_ns();
 
     /* Microarchitectural Optimization: Loop Unswitching over descriptor format
      */
@@ -111,6 +110,10 @@ static void rbipc_batch_populate_acquired(
                            RBIPC_PREFETCH_LOCALITY_HIGH);
         }
     } else {
+        uint64_t lease_timeout = atomic_load_explicit(
+            &ring->hdr->lease_timeout_ns, memory_order_relaxed);
+        uint64_t now_ts =
+            RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
         for (uint32_t i = 0; i < count; ++i) {
             uint64_t ticket_i = t + (uint64_t)i;
             uint32_t idx = (uint32_t)(ticket_i & mask);
@@ -159,18 +162,19 @@ static void rbipc_batch_commit_slots(
     const uint32_t mask = ring->cached_capacity_mask;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
 
-    /* Coalesced release fence: guarantees all prior payload and metadata writes
-     * are visible before any slot sequence is published to readers. */
-    atomic_thread_fence(memory_order_release);
-
-    /* Microarchitectural Optimization: Loop Unswitching over descriptor format
-     */
+    /* Microarchitectural Optimization: Loop Unswitching over descriptor format.
+     * In packed mode, slot->sequence is the sole atomic word published per
+     * slot, so a single coalesced release fence before the loop orders all
+     * prior payload writes before every relaxed sequence store. In non-packed
+     * modes, slot->len (and slot->state in Tier 1) are written inside the loop
+     * before slot->sequence, so each sequence store MUST carry release
+     * semantics to prevent weakly ordered architectures (ARM64/RISC-V) from
+     * reordering sequence publication ahead of len/state. */
     if (ring->is_packed) {
+        atomic_thread_fence(memory_order_release);
         for (uint32_t i = 0; i < count; ++i) {
             uint64_t ticket = tickets[i];
             rbipc_slot_t *slot = &slots[ticket & mask];
-            /* Packed mode encodes state in the sequence word; no separate state
-             * store (matches rbipc_slot_commit_packed single-slot path). */
             uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
                                               RBIPC_SLOT_COMMITTED);
             atomic_store_explicit(&slot->sequence, packed,
@@ -183,7 +187,7 @@ static void rbipc_batch_commit_slots(
             atomic_store_explicit(&slot->len, written_lens[i],
                                   memory_order_relaxed);
             atomic_store_explicit(&slot->sequence, ticket + 1,
-                                  memory_order_relaxed);
+                                  memory_order_release);
         }
     } else {
         for (uint32_t i = 0; i < count; ++i) {
@@ -194,7 +198,7 @@ static void rbipc_batch_commit_slots(
             atomic_store_explicit(&slot->state, RBIPC_SLOT_COMMITTED,
                                   memory_order_relaxed);
             atomic_store_explicit(&slot->sequence, ticket + 1,
-                                  memory_order_relaxed);
+                                  memory_order_release);
         }
     }
 
@@ -231,23 +235,25 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
             : 0;
     int rc = RBIPC_OK;
 
-    /* Coalesced release fence: ensures all prior slot reads are complete before
-     * recycling */
-    atomic_thread_fence(memory_order_release);
-
-    /* Microarchitectural Optimization: Loop Unswitching over descriptor format
-     */
+    /* Microarchitectural Optimization: Loop Unswitching over descriptor format.
+     * In packed and trusted modes, slot->sequence is the sole store per slot,
+     * so a coalesced pre-loop release fence orders all prior payload reads
+     * before recycling. In Tier 1 zero-trust mode, metadata fields are cleared
+     * inside the loop and consumer_pid is claimed atomically via CAS to prevent
+     * TOCTOU double-release against rbipc_audit_revoke_expired_leases(), so
+     * slot->sequence MUST use memory_order_release. */
     if (ring->is_packed) {
+        atomic_thread_fence(memory_order_release);
         for (uint32_t i = 0; i < count; ++i) {
             uint64_t ticket = tickets[i];
             rbipc_slot_t *slot = &slots[ticket & mask];
-            rbipc_batch_clear_slot_fields(slot);
             uint64_t next_packed =
                 rbipc_slot_pack(ticket + (uint64_t)cap, 0, RBIPC_SLOT_EMPTY);
             atomic_store_explicit(&slot->sequence, next_packed,
                                   memory_order_relaxed);
         }
     } else if (ring->is_trusted) {
+        atomic_thread_fence(memory_order_release);
         for (uint32_t i = 0; i < count; ++i) {
             uint64_t ticket = tickets[i];
             rbipc_slot_t *slot = &slots[ticket & mask];
@@ -259,16 +265,24 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
             uint64_t ticket = tickets[i];
             rbipc_slot_t *slot = &slots[ticket & mask];
             if (my_pid > 0) {
-                uint32_t current_cpid = atomic_load_explicit(
-                    &slot->consumer_pid, memory_order_relaxed);
-                if (current_cpid == 0 || current_cpid != (uint32_t)my_pid) {
+                uint32_t expected_cpid = (uint32_t)my_pid;
+                if (!atomic_compare_exchange_strong_explicit(
+                        &slot->consumer_pid, &expected_cpid, 0,
+                        memory_order_acq_rel, memory_order_relaxed)) {
                     rc = RBIPC_ERR_TIMEOUT;
                     continue;
                 }
+                atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slot->producer_pid, 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slot->acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
+            } else {
+                rbipc_batch_clear_slot_fields(slot);
             }
-            rbipc_batch_clear_slot_fields(slot);
             atomic_store_explicit(&slot->sequence, ticket + (uint64_t)cap,
-                                  memory_order_relaxed);
+                                  memory_order_release);
         }
     }
 

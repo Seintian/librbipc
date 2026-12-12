@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `e61f2d7` (Phase 0 complete)
+- **Last Landed Commit**: `1.1` (in progress → Phase 1)
 - **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.1`
+- **Next Uncompleted Iteration**: `1.2`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -34,7 +34,7 @@
     - Add `Dockerfile.qemu` (Ubuntu 24.04 + `qemu-user`, `gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu`, `libc6-dev-arm64-cross`, `gcc`, `clang`) and `Makefile` targets `qemu-x86-avx512`, `qemu-arm64`, `qemu-arm64-128b` (`-DRBIPC_CACHE_LINE=128`).
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `pkg-config --validate`, and verify `Dockerfile.qemu` builds and runs `test_unit_simd_parity` under `qemu-x86_64 -cpu SapphireRapids` and `qemu-aarch64`.
 
-- [x] **0.2** `chore(dev): add pre-commit/pre-push hooks and repo-scoped agent workflow guide` — Commit: `_landing_`
+- [x] **0.2** `chore(dev): add pre-commit/pre-push hooks and repo-scoped agent workflow guide` — Commit: `6f35c14`
   - **Pre-Turn**: Inspect `.clang-format`, `.clang-tidy`, `.git/hooks`.
   - **Implementation**:
     - Add `.githooks/pre-commit` (format check + fast unit smoke) and `.githooks/pre-push` (gcc/clang build, test, clang-tidy, pkg-config).
@@ -45,7 +45,7 @@
 
 ### Phase 1 — P0 Critical Fixes (Data Corruption, Crash/`#UD`/`#GP`, Memory Ordering, Security)
 
-- [ ] **1.1** `fix(batch): restore release-acquire ordering and atomic lease checks in batch I/O` — Commit: `_pending_`
+- [x] **1.1** `fix(batch): restore release-acquire ordering and atomic lease checks in batch I/O` — Commit: `_landing_`
   - **Bugs/Opts**: `B06`, `B17`, `O6`, `O7`, `O9`
   - **Pre-Turn**: Add TSan/concurrency regression test in `tests/io/test_io_batch.c` covering Tier 1/2 batch commit/release + concurrent lease revocation; record baseline `bench_librbipc_isolated --batch`.
   - **Implementation**:

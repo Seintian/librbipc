@@ -126,10 +126,9 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
                                uint32_t capacity) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
-    atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_relaxed);
-    atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
-    atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
-    atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
+    /* Packed mode encodes state in the packed sequence word (matching
+     * rbipc_slot_commit_packed); omit redundant stores to unused Tier-1 fields.
+     */
     uint64_t next_packed =
         rbipc_slot_pack(ticket + (uint64_t)capacity, 0, RBIPC_SLOT_EMPTY);
     atomic_store_explicit(&slot->sequence, next_packed, memory_order_release);
