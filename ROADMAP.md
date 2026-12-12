@@ -6,7 +6,7 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `26fa854` (Phase 3.3) → landing `3.5` (Full Audit & Implementation Complete)
+- **Last Landed Commit**: `40d935e` (Phase 3.5) → landing final QEMU-discovered futex fallback fix
 - **Active Phase**: Complete (Optional RFCs `3.4` / `3.6` deferred to SLURM multi-socket evaluation)
 - **Next Uncompleted Iteration**: `3.4` (optional) / `3.6` (optional RFC branch)
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
@@ -174,7 +174,7 @@
   - **Implementation**: Bind `const rbipc_ops_t *ops` on `rbipc_ring_t` at `create`/`attach` for `{ZeroTrust, Trusted} × {Plain, Packed}` + slow-path decorator.
   - **Post-Turn Gate**: Verify latency/throughput parity or improvement; revert if indirect call regresses p50.
 
-- [x] **3.5** `docs(arch): synchronize ARCHITECTURE.md, BENCHMARKS.md, and Doxygen with verified architecture` — Commit: `_landing_`
+- [x] **3.5** `docs(arch): synchronize ARCHITECTURE.md, BENCHMARKS.md, and Doxygen with verified architecture` — Commit: `40d935e` (verified: GCC, Clang, ASan/UBSan, TSan, clang-tidy, QEMU `x86_64 -cpu max`, QEMU `aarch64` 128B cache-line geometry)
   - **Bugs**: `B31`
   - **Pre-Turn**: Audit all docs against final code (`rbipc_shm_header_t` exact 832 B / 13-line layout, `pidfd_open` zombie vs. PID-recycling accuracy, QEMU verification matrix, updated Mermaid architecture & sync diagrams, updated benchmark tables).
   - **Implementation**: Update `ARCHITECTURE.md`, `BENCHMARKS.md`, `README.md`, and Doxygen comments; verify `make docs` (via Docker Doxygen) emits 0 warnings.

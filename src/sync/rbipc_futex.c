@@ -106,7 +106,14 @@ bool rbipc_futex_has_waitv(void) {
     if (RBIPC_LIKELY(cached != -1)) {
         return cached == 1;
     }
-    long ret = syscall(SYS_futex_waitv, NULL, 0, 0, NULL, 0);
+    uint32_t dummy = 0;
+    struct futex_waitv probe = {
+        .val = 1,
+        .uaddr = (uintptr_t)&dummy,
+        .flags = FUTEX2_SIZE_U32,
+        .__reserved = 0,
+    };
+    long ret = syscall(SYS_futex_waitv, &probe, 1, 0, NULL, CLOCK_MONOTONIC);
     int res = (ret < 0 && errno == ENOSYS) ? 0 : 1;
     atomic_store_explicit(&s_has_waitv, res, memory_order_release);
     return res == 1;
@@ -302,6 +309,13 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
     }
 
     /* Fallback: wait on proxy_seq if available, else slot_seq */
+    if (atomic_load_explicit(slot_seq, memory_order_acquire) != expected_seq) {
+        return RBIPC_OK;
+    }
+    if (shutdown_flag &&
+        atomic_load_explicit(shutdown_flag, memory_order_acquire) != 0) {
+        return RBIPC_OK;
+    }
     if (proxy_seq) {
         uint32_t cur_val =
             atomic_load_explicit(proxy_seq, memory_order_relaxed);
