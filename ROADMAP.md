@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `02b3526` (Phase 3.1) → landing `3.2`
-- **Active Phase**: Phase 3 — Benchmarked Performance & Documentation Sync
-- **Next Uncompleted Iteration**: `3.3`
+- **Last Landed Commit**: `b462074` (Phase 3.2) → landing `3.3`
+- **Active Phase**: Phase 3 — Documentation Sync & Full Verification Matrix
+- **Next Uncompleted Iteration**: `3.5`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -158,12 +158,12 @@
   - **Implementation**: Measure actual `PAUSE` latency at startup in `rbipc_hardware.c`, wire `rbipc_sync_spin_count()` into `io`/`batch`/`pubsub`, and gate `PREFETCHW` on `active_producers <= 1`.
   - **Post-Turn Gate**: Empirical benchmark comparison (keep only if >= +5% MPMC or lower cache misses with 0% SPSC regression).
 
-- [x] **3.2** `perf(io): FastForward shadow peer ticket caching on single-slot hot path` — Commit: `_landing_` (1P-1C: 20.02 → 25.34 Mops/s +26.6%; 4P-4C MPMC: 10.57 → 20.21 Mops/s +91.2% vs baseline)
+- [x] **3.2** `perf(io): FastForward shadow peer ticket caching on single-slot hot path` — Commit: `b462074` (1P-1C: 20.02 → 25.34 Mops/s +26.6%; 4P-4C MPMC: 10.57 → 20.21 Mops/s +91.2% vs baseline)
   - **Pre-Turn**: Baseline 1P-1C & 4P-4C throughput and latency percentiles.
   - **Implementation**: Cache `cached_rt`/`cached_wt` locally in blocking FAA fast path, refreshing from `hdr` only when bound is reached.
   - **Post-Turn Gate**: Verify throughput/latency gain + TSan clean + `qemu-aarch64`.
 
-- [ ] **3.3** `perf(simd,stream): function-pointer ISA dispatch and AoS scalar vs SIMD empirical audit` — Commit: `_pending_`
+- [x] **3.3** `perf(simd,stream): function-pointer ISA dispatch and AoS scalar vs SIMD empirical audit` — Commit: `_landing_` (B-Queue batch-32: 84.44 → 85.44 Mops/s, 11.70 ns/op; single atomic fn-ptr dispatch replaces per-call CPUID chain)
   - **Opts**: `O1`
   - **Pre-Turn**: Benchmark 4×-unrolled scalar vs. SSE4.1/AVX/AVX2/AVX-512 on WSL2 & SLURM/QEMU across batch sizes 4–64.
   - **Implementation**: Replace per-call `__builtin_cpu_supports` chains with once-initialized function pointers; retain only variants that empirically beat scalar.

@@ -391,8 +391,35 @@ static uint32_t rbipc_simd_scan_neon(const rbipc_slot_t *slots, uint32_t mask,
 }
 #endif
 
+typedef uint32_t (*rbipc_simd_scan_fn)(const rbipc_slot_t *slots, uint32_t mask,
+                                       uint64_t t, uint32_t count,
+                                       uint64_t offset, bool is_packed);
+
+static rbipc_simd_scan_fn rbipc_simd_resolve_scanner(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__GNUC__) || defined(__clang__)
+    if (__builtin_cpu_supports("avx512f")) {
+        return rbipc_simd_scan_avx512;
+    }
+    if (__builtin_cpu_supports("avx2")) {
+        return rbipc_simd_scan_avx2;
+    }
+    if (__builtin_cpu_supports("avx")) {
+        return rbipc_simd_scan_avx;
+    }
+    if (__builtin_cpu_supports("sse4.1")) {
+        return rbipc_simd_scan_sse41;
+    }
+#endif
+#elif defined(__aarch64__)
+    return rbipc_simd_scan_neon;
+#endif
+    return rbipc_simd_scan_scalar;
+}
+
 /**
- * @brief Unified slot scanner with hardware acceleration and scalar fallback.
+ * @brief Unified slot scanner with once-initialized ISA function-pointer
+ * dispatch and scalar fallback.
  */
 RBIPC_INLINE uint32_t rbipc_simd_scan_slots(const rbipc_slot_t *slots,
                                             uint32_t mask, uint64_t t,
@@ -408,27 +435,17 @@ RBIPC_INLINE uint32_t rbipc_simd_scan_slots(const rbipc_slot_t *slots,
                         (RBIPC_PACKED_SEQ_TURN_MASK - (uint64_t)count)))) {
         return rbipc_simd_scan_scalar(slots, mask, t, count, offset, is_packed);
     }
-#if defined(__x86_64__) || defined(_M_X64)
-#if defined(__GNUC__) || defined(__clang__)
-    if (__builtin_cpu_supports("avx512f") && count >= 8) {
-        return rbipc_simd_scan_avx512(slots, mask, t, count, offset, is_packed);
+    if (count < 2U) {
+        return rbipc_simd_scan_scalar(slots, mask, t, count, offset, is_packed);
     }
-    if (__builtin_cpu_supports("avx2") && count >= 4) {
-        return rbipc_simd_scan_avx2(slots, mask, t, count, offset, is_packed);
+    static _Atomic(rbipc_simd_scan_fn) s_scanner = NULL;
+    rbipc_simd_scan_fn fn =
+        atomic_load_explicit(&s_scanner, memory_order_relaxed);
+    if (RBIPC_UNLIKELY(!fn)) {
+        fn = rbipc_simd_resolve_scanner();
+        atomic_store_explicit(&s_scanner, fn, memory_order_relaxed);
     }
-    if (__builtin_cpu_supports("avx") && count >= 4) {
-        return rbipc_simd_scan_avx(slots, mask, t, count, offset, is_packed);
-    }
-    if (__builtin_cpu_supports("sse4.1") && count >= 2) {
-        return rbipc_simd_scan_sse41(slots, mask, t, count, offset, is_packed);
-    }
-#endif
-#elif defined(__aarch64__)
-    if (count >= 2) {
-        return rbipc_simd_scan_neon(slots, mask, t, count, offset, is_packed);
-    }
-#endif
-    return rbipc_simd_scan_scalar(slots, mask, t, count, offset, is_packed);
+    return fn(slots, mask, t, count, offset, is_packed);
 }
 
 RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_vacant_slots(
