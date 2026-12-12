@@ -85,7 +85,8 @@ static void rbipc_ring_init_header_fields(
     hdr->version = htole32(RBIPC_VERSION);
     hdr->flags = htole32(flags & (RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |
                                   RBIPC_FLAG_HUGETLB | RBIPC_FLAG_WAIT_FREE |
-                                  RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL));
+                                  RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
+                                  RBIPC_FLAG_SOA));
     hdr->total_shm_size = htole64((uint64_t)layout->total_shm_size);
     hdr->data_offset = htole64((uint64_t)layout->data_offset);
     hdr->data_size = htole64((uint64_t)layout->data_size);
@@ -209,6 +210,15 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->is_wait_free = (hdr_flags & RBIPC_FLAG_WAIT_FREE) != 0;
     ring->is_isolated = (hdr_flags & RBIPC_FLAG_ISOLATED) != 0;
     ring->is_cxl = (hdr_flags & RBIPC_FLAG_CXL) != 0;
+    ring->is_soa = (hdr_flags & RBIPC_FLAG_SOA) != 0;
+    ring->soa_seqs = NULL;
+    if (ring->is_soa && ring->hdr && ring->slots) {
+        size_t soa_off = (size_t)ring->cached_capacity * sizeof(rbipc_slot_t);
+        if (ring->is_wait_free) {
+            soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
+        }
+        ring->soa_seqs = (_Atomic uint64_t *)((char *)ring->slots + soa_off);
+    }
     ring->data_pkey = -1;
     ring->ctrl_pkey = -1;
     ring->help_slot_index = UINT32_MAX;
@@ -310,6 +320,22 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
         rbipc_waitfree_init_table(help_slots, RBIPC_HELP_MAX_PEERS);
     }
 
+    if (flags & RBIPC_FLAG_SOA) {
+        size_t soa_off = (size_t)cap * sizeof(rbipc_slot_t);
+        if (flags & RBIPC_FLAG_WAIT_FREE) {
+            soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
+        }
+        _Atomic uint64_t *soa_seqs =
+            (_Atomic uint64_t *)((char *)slots + soa_off);
+        bool is_packed = (flags & RBIPC_FLAG_PACKED) != 0;
+        for (uint32_t i = 0; i < cap; ++i) {
+            uint64_t init_seq = is_packed
+                                    ? rbipc_slot_pack(i, 0, RBIPC_SLOT_EMPTY)
+                                    : (uint64_t)i;
+            atomic_init(&soa_seqs[i], init_seq);
+        }
+    }
+
     if (flags & RBIPC_FLAG_CXL) {
         char *p = (char *)ctrl_map;
         for (size_t off = 0; off < layout.data_offset;
@@ -387,7 +413,8 @@ int rbipc_create_ex(const char *RBIPC_RESTRICT name, size_t capacity,
         RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
         RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |
         RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |
-        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL;
+        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
+        RBIPC_FLAG_SOA;
     if (RBIPC_UNLIKELY((flags & ~known_flags) != 0)) {
         return RBIPC_ERR_INVAL;
     }
@@ -671,6 +698,11 @@ bool rbipc_ring_is_wait_free(const rbipc_ring_t *ring) {
 RBIPC_LEAF
 bool rbipc_ring_is_isolated(const rbipc_ring_t *ring) {
     return ring != NULL && ring->is_isolated;
+}
+
+RBIPC_LEAF
+bool rbipc_ring_is_soa(const rbipc_ring_t *ring) {
+    return ring != NULL && ring->is_soa;
 }
 
 RBIPC_LEAF

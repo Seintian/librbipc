@@ -307,12 +307,53 @@ static void test_batch_vector_scanning(void) {
     rbipc_destroy(BATCH_RING_NAME);
 }
 
+static void test_batch_soa_contiguous_simd(void) {
+    rbipc_ring_t *ring = NULL;
+    uint32_t flags = RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |
+                     RBIPC_FLAG_SOA;
+    int rc =
+        rbipc_create_ex(NULL, BATCH_CAPACITY, BATCH_SLOT_SIZE, flags, 0, &ring);
+    assert(rc == RBIPC_OK);
+    assert(rbipc_ring_is_soa(ring));
+
+    rbipc_iovec_t iovecs[32];
+    rbipc_rovec_t rovecs[32];
+    uint64_t tickets[32];
+    uint32_t lens[32];
+    for (int round = 0; round < 16; ++round) {
+        uint32_t reserved = 0;
+        assert(rbipc_reserve_write_batch(ring, 16, iovecs, &reserved) ==
+               RBIPC_OK);
+        assert(reserved == 16);
+        for (uint32_t i = 0; i < 16; ++i) {
+            memset(iovecs[i].buf, (int)(round + (int)i), 32);
+            tickets[i] = iovecs[i].ticket;
+            lens[i] = 32;
+        }
+        assert(rbipc_commit_write_batch(ring, 16, tickets, lens) == RBIPC_OK);
+
+        uint32_t acquired = 0;
+        assert(rbipc_read_acquire_batch(ring, 16, rovecs, &acquired) ==
+               RBIPC_OK);
+        assert(acquired == 16);
+        for (uint32_t i = 0; i < 16; ++i) {
+            assert(rovecs[i].len == 32);
+            assert(((const uint8_t *)rovecs[i].buf)[0] ==
+                   (uint8_t)(round + (int)i));
+            tickets[i] = rovecs[i].ticket;
+        }
+        assert(rbipc_read_release_batch(ring, 16, tickets) == RBIPC_OK);
+    }
+    assert(rbipc_detach(ring) == RBIPC_OK);
+}
+
 int main(void) {
     printf("[test_io_batch] Running B-Queue batching tests...\n");
     test_batch_validation();
     test_batch_roundtrip();
     test_batch_nonblock_and_timeout();
     test_batch_vector_scanning();
+    test_batch_soa_contiguous_simd();
     printf("[test_io_batch] All tests passed successfully.\n");
     return 0;
 }

@@ -90,4 +90,12 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
 rbipc_simd_scan_scalar(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                        uint32_t count, uint64_t offset, bool is_packed);
 
+/**
+ * @brief Single-instruction contiguous SIMD scanner over an ABI v2 SoA
+ *        `_Atomic uint64_t sequences[capacity]` array (8 sequences/cache line).
+ */
+RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
+    const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
+    uint64_t offset, bool is_packed);
+
 #endif /* RBIPC_SIMD_H */

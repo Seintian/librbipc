@@ -469,3 +469,198 @@ rbipc_simd_scan_ready_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
                                uint64_t t, uint32_t count, bool is_packed) {
     return rbipc_simd_scan_slots(slots, mask, t, count, 1, is_packed);
 }
+
+/* ============================================================================
+ * ABI v2 Data-Oriented SoA Contiguous Sequence Scanners (8 seqs / cache line)
+ * ============================================================================
+ */
+
+static uint32_t rbipc_simd_scan_soa_scalar(const _Atomic uint64_t *seqs,
+                                           uint32_t mask, uint64_t t,
+                                           uint32_t count, uint64_t offset,
+                                           bool is_packed) {
+    uint32_t avail = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint64_t raw =
+            atomic_load_explicit(&seqs[(t + i) & mask], memory_order_acquire);
+        uint64_t seq = is_packed ? (raw >> RBIPC_PACKED_SEQ_SHIFT) : raw;
+        uint64_t target = (!is_packed)
+                              ? (t + i + offset)
+                              : ((t + i + offset) & RBIPC_PACKED_SEQ_TURN_MASK);
+        if (rbipc_seq_diff(seq, target) == 0) {
+            avail++;
+        } else {
+            break;
+        }
+    }
+    return avail;
+}
+
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
+    const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
+    uint64_t offset, bool is_packed) {
+    uint32_t avail = 0;
+    long long start_t =
+        (long long)((t + offset) &
+                    (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX));
+    __m512i vtgt =
+        _mm512_set_epi64(start_t + 7, start_t + 6, start_t + 5, start_t + 4,
+                         start_t + 3, start_t + 2, start_t + 1, start_t);
+    const __m512i vstep = _mm512_set1_epi64(8);
+    while (avail + 8 <= count) {
+        uint32_t idx = (uint32_t)((t + avail) & mask);
+        if (RBIPC_UNLIKELY(idx + 8 > mask + 1)) {
+            break;
+        }
+        /* Single 512-bit contiguous load (1 cache line = 8 sequences!) */
+        __m512i vseq = _mm512_loadu_si512((const void *)&seqs[idx]);
+        if (is_packed) {
+            vseq = _mm512_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
+        }
+        __mmask8 match = _mm512_cmpeq_epi64_mask(vseq, vtgt);
+        if (match == 0xFFU) {
+            avail += 8;
+            vtgt = _mm512_add_epi64(vtgt, vstep);
+        } else {
+            atomic_thread_fence(memory_order_acquire);
+            return avail +
+                   (uint32_t)__builtin_ctz(((uint32_t)(~match)) & 0xFFU);
+        }
+    }
+    atomic_thread_fence(memory_order_acquire);
+    if (avail < count) {
+        avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
+                                            count - avail, offset, is_packed);
+    }
+    return avail;
+}
+
+__attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
+    const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
+    uint64_t offset, bool is_packed) {
+    uint32_t avail = 0;
+    long long start_t =
+        (long long)((t + offset) &
+                    (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX));
+    __m256i vtgt =
+        _mm256_set_epi64x(start_t + 3, start_t + 2, start_t + 1, start_t);
+    const __m256i vstep = _mm256_set1_epi64x(4);
+    while (avail + 4 <= count) {
+        uint32_t idx = (uint32_t)((t + avail) & mask);
+        if (RBIPC_UNLIKELY(idx + 4 > mask + 1)) {
+            break;
+        }
+        /* Single 256-bit contiguous load (half cache line = 4 sequences!) */
+        __m256i vseq = _mm256_loadu_si256((const __m256i *)&seqs[idx]);
+        if (is_packed) {
+            vseq = _mm256_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
+        }
+        __m256i cmp = _mm256_cmpeq_epi64(vseq, vtgt);
+        uint32_t match = (uint32_t)_mm256_movemask_pd((__m256d)cmp);
+        if (match == 0x0FU) {
+            avail += 4;
+            vtgt = _mm256_add_epi64(vtgt, vstep);
+        } else {
+            atomic_thread_fence(memory_order_acquire);
+            return avail + (uint32_t)__builtin_ctz((~match) & 0x0FU);
+        }
+    }
+    atomic_thread_fence(memory_order_acquire);
+    if (avail < count) {
+        avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
+                                            count - avail, offset, is_packed);
+    }
+    return avail;
+}
+#endif
+#elif defined(__aarch64__)
+static uint32_t rbipc_simd_scan_soa_neon(const _Atomic uint64_t *seqs,
+                                         uint32_t mask, uint64_t t,
+                                         uint32_t count, uint64_t offset,
+                                         bool is_packed) {
+    uint32_t avail = 0;
+    while (avail + 2 <= count) {
+        uint64_t base_t = t + avail;
+        uint32_t idx = (uint32_t)(base_t & mask);
+        if (RBIPC_UNLIKELY(idx + 2 > mask + 1)) {
+            break;
+        }
+        uint64x2_t vseq = vld1q_u64((const uint64_t *)&seqs[idx]);
+        if (is_packed) {
+            vseq = vshrq_n_u64(vseq, RBIPC_PACKED_SEQ_SHIFT);
+        }
+        uint64_t tg0 = (!is_packed)
+                           ? (base_t + offset)
+                           : ((base_t + offset) & RBIPC_PACKED_SEQ_TURN_MASK);
+        uint64_t tg1 =
+            (!is_packed)
+                ? (base_t + 1ULL + offset)
+                : ((base_t + 1ULL + offset) & RBIPC_PACKED_SEQ_TURN_MASK);
+        uint64x2_t vtgt = {tg0, tg1};
+        uint64x2_t cmp = vceqq_u64(vseq, vtgt);
+        if (vgetq_lane_u64(cmp, 0) == 0) {
+            atomic_thread_fence(memory_order_acquire);
+            return avail;
+        }
+        if (vgetq_lane_u64(cmp, 1) == 0) {
+            atomic_thread_fence(memory_order_acquire);
+            return avail + 1;
+        }
+        avail += 2;
+    }
+    atomic_thread_fence(memory_order_acquire);
+    if (avail < count) {
+        avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
+                                            count - avail, offset, is_packed);
+    }
+    return avail;
+}
+#endif
+
+typedef uint32_t (*rbipc_simd_soa_fn)(const _Atomic uint64_t *seqs,
+                                      uint32_t mask, uint64_t t, uint32_t count,
+                                      uint64_t offset, bool is_packed);
+
+static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__GNUC__) || defined(__clang__)
+    if (__builtin_cpu_supports("avx512f")) {
+        return rbipc_simd_scan_soa_avx512;
+    }
+    if (__builtin_cpu_supports("avx2")) {
+        return rbipc_simd_scan_soa_avx2;
+    }
+#endif
+#elif defined(__aarch64__)
+    return rbipc_simd_scan_soa_neon;
+#endif
+    return rbipc_simd_scan_soa_scalar;
+}
+
+RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
+    const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
+    uint64_t offset, bool is_packed) {
+    if (RBIPC_UNLIKELY(!seqs || count == 0)) {
+        return 0;
+    }
+    if (RBIPC_UNLIKELY(is_packed &&
+                       (((t + offset) & RBIPC_PACKED_SEQ_TURN_MASK) >
+                        (RBIPC_PACKED_SEQ_TURN_MASK - (uint64_t)count)))) {
+        return rbipc_simd_scan_soa_scalar(seqs, mask, t, count, offset,
+                                          is_packed);
+    }
+    if (count < 2U) {
+        return rbipc_simd_scan_soa_scalar(seqs, mask, t, count, offset,
+                                          is_packed);
+    }
+    static _Atomic(rbipc_simd_soa_fn) s_soa_scanner = NULL;
+    rbipc_simd_soa_fn fn =
+        atomic_load_explicit(&s_soa_scanner, memory_order_relaxed);
+    if (RBIPC_UNLIKELY(!fn)) {
+        fn = rbipc_simd_resolve_soa_scanner();
+        atomic_store_explicit(&s_soa_scanner, fn, memory_order_relaxed);
+    }
+    return fn(seqs, mask, t, count, offset, is_packed);
+}

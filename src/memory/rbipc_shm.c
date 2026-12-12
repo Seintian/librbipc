@@ -140,12 +140,24 @@ RBIPC_INLINE int rbipc_shm_calc_metadata_geometry_ex(
         (flags & RBIPC_FLAG_WAIT_FREE)
             ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
             : 0;
+    size_t soa_bytes = 0;
+    if (flags & RBIPC_FLAG_SOA) {
+        if (sizeof(uint64_t) > (SIZE_MAX - RBIPC_CACHE_LINE) / capacity) {
+            return RBIPC_ERR_OVERFLOW;
+        }
+        soa_bytes = rbipc_align_up((size_t)capacity * sizeof(uint64_t),
+                                   RBIPC_CACHE_LINE);
+    }
     size_t base_meta =
         sizeof(rbipc_shm_header_t) + ((size_t)capacity * sizeof(rbipc_slot_t));
     if (help_bytes > SIZE_MAX - base_meta) {
         return RBIPC_ERR_OVERFLOW;
     }
-    size_t header_and_slots = base_meta + help_bytes;
+    base_meta += help_bytes;
+    if (soa_bytes > SIZE_MAX - base_meta) {
+        return RBIPC_ERR_OVERFLOW;
+    }
+    size_t header_and_slots = base_meta + soa_bytes;
     size_t data_offset = rbipc_align_up(header_and_slots, page_size);
     if (data_offset < header_and_slots) {
         return RBIPC_ERR_OVERFLOW;

@@ -79,7 +79,10 @@ struct rbipc_ring {
                           mode (wCQ). */
     bool is_isolated;  /**< True if ring operates with Intel MPK and mseal
                           isolation. */
-    bool is_cxl;   /**< True if ring operates over a CXL DAX memory fabric. */
+    bool is_cxl; /**< True if ring operates over a CXL DAX memory fabric. */
+    bool is_soa; /**< True if ring uses ABI v2 SoA contiguous sequence array. */
+    _Atomic uint64_t *soa_seqs; /**< Contiguous 8B sequence array (when
+                                   is_soa). */
     int data_pkey; /**< Hardware protection key for data payload buffer (-1 if
                       unused). */
     int ctrl_pkey; /**< Hardware protection key for control metadata (-1 if

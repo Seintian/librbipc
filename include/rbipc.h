@@ -401,6 +401,9 @@ extern "C" {
 #define RBIPC_FLAG_CXL                                                         \
     0x0800U /**< Compute Express Link (CXL) disaggregated fabric mode with     \
                cache-line writeback (CLWB) across PCIe Gen5/Gen6 fabrics. */
+#define RBIPC_FLAG_SOA                                                         \
+    0x1000U /**< ABI v2 Data-Oriented Structure-of-Arrays contiguous 8-byte    \
+               sequence array for single-instruction SIMD batch scanning. */
 
 #define RBIPC_HUGE_PAGE_2MB (2ULL * 1024 * 1024)
 
@@ -414,6 +417,7 @@ extern "C" {
 #define RBIPC_MODE_WAIT_FREE RBIPC_FLAG_WAIT_FREE
 #define RBIPC_MODE_ISOLATED RBIPC_FLAG_ISOLATED
 #define RBIPC_MODE_CXL RBIPC_FLAG_CXL
+#define RBIPC_MODE_SOA RBIPC_FLAG_SOA
 /** @} */
 
 /**
@@ -2106,6 +2110,12 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_isolated(
  * @return true if backed by a CXL DAX device, false otherwise.
  */
 RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_cxl(
+    const rbipc_ring_t *ring);
+
+/**
+ * @brief Query whether the ring uses the ABI v2 SoA contiguous sequence array.
+ */
+RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
     const rbipc_ring_t *ring);
 
 /**

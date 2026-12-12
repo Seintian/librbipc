@@ -525,6 +525,14 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
         rbipc_slot_commit(slot, ticket, written_len);
     }
 
+    if (RBIPC_UNLIKELY(ring->is_soa)) {
+        uint64_t pub =
+            ring->is_packed
+                ? rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED)
+                : (ticket + 1);
+        atomic_store_explicit(&ring->soa_seqs[idx], pub, memory_order_release);
+    }
+
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         rbipc_clwb(&slot->sequence);
         rbipc_clwb_fence();
@@ -758,6 +766,14 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                                  ? ring->cached_pid
                                  : 0;
         released = rbipc_slot_release_ex(slot, ticket, cap, expected_pid);
+    }
+
+    if (RBIPC_UNLIKELY(ring->is_soa)) {
+        uint64_t rel = ring->is_packed
+                           ? rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY)
+                           : (ticket + cap);
+        atomic_store_explicit(&ring->soa_seqs[ticket & mask], rel,
+                              memory_order_release);
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
