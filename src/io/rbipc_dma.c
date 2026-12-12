@@ -78,13 +78,11 @@ bool rbipc_dma_available(void) {
 typedef struct rbipc_dsa_wq {
     int fd;       /**< Open /dev/dsa work-queue fd, or -1 */
     void *portal; /**< mmap'd WQ submission portal, or NULL */
-    rbipc_dma_completion_t
-        completion; /**< Completion record written by hardware */
 } rbipc_dsa_wq_t;
 
-static rbipc_dsa_wq_t g_dsa_wq = {.fd = -1, .portal = NULL, .completion = {0}};
-static _Atomic int g_dsa_wq_state =
-    0; /* 0 = uninitialized, 1 = ready, -1 = failed */
+static rbipc_dsa_wq_t g_dsa_wq = {.fd = -1, .portal = NULL};
+/* 0 = uninitialized, 1 = initializing, 2 = ready, -1 = failed */
+static _Atomic int g_dsa_wq_state = 0;
 
 /**
  * @brief Initialize the DSA work-queue context.
@@ -112,7 +110,6 @@ static int rbipc_dsa_wq_init(rbipc_dsa_wq_t *wq) {
 
     wq->fd = fd;
     wq->portal = portal;
-    memset(&wq->completion, 0, sizeof(wq->completion));
     return 0;
 }
 
@@ -123,14 +120,15 @@ static int rbipc_dsa_wq_init(rbipc_dsa_wq_t *wq) {
 static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
     const int state =
         atomic_load_explicit(&g_dsa_wq_state, memory_order_acquire);
-    if (state == 1) {
+    if (RBIPC_LIKELY(state == 2)) {
         return &g_dsa_wq;
     }
     if (state == -1) {
         return NULL;
     }
 
-    /* First caller initializes; others wait for the result. */
+    /* First caller claims initialization (0 -> 1); publishes 2 (ready) or -1
+     * (failed) only after g_dsa_wq is fully initialized. */
     int expected = 0;
     if (atomic_compare_exchange_strong_explicit(&g_dsa_wq_state, &expected, 1,
                                                 memory_order_acq_rel,
@@ -139,64 +137,53 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
             atomic_store_explicit(&g_dsa_wq_state, -1, memory_order_release);
             return NULL;
         }
+        atomic_store_explicit(&g_dsa_wq_state, 2, memory_order_release);
         return &g_dsa_wq;
     }
 
-    /* Another thread is initializing; wait for the result. The initializer
-     * publishes either 1 (ready) or -1 (failed), so the spin terminates. A
-     * bounded micro-pause reduces cache-line contention while polling. */
+    /* Another thread is initializing; wait until it publishes 2 or -1. */
     int result;
-    for (uint32_t spin = 0; (result = atomic_load_explicit(
-                                 &g_dsa_wq_state, memory_order_acquire)) == 0 &&
-                            spin < RBIPC_SPIN_COUNT_DEFAULT;
-         ++spin) {
+    while ((result = atomic_load_explicit(&g_dsa_wq_state,
+                                          memory_order_acquire)) == 1) {
         rbipc_cpu_pause();
     }
-    /* Branchless selection: result is 1 (ready) or -1 (failed). */
-    static rbipc_dsa_wq_t *const k_result[2] = {NULL, &g_dsa_wq};
-    return k_result[result == 1];
+    return (result == 2) ? &g_dsa_wq : NULL;
 }
 
 /**
- * @brief Build a DSA MEMMOVE descriptor and dispatch it via MOVDIR64B.
- * @details Populates a 64-byte @ref rbipc_dma_desc_t, submits it to the WQ
- *          portal, and polls the completion record until the hardware reports
- *          completion. Returns 0 on success, non-zero on dispatch or
- *          completion failure.
- * @param[in] wq   Initialized DSA work-queue context.
- * @param[in] dst  Destination buffer in shared memory.
- * @param[in] src  Source buffer.
- * @param[in] len  Byte count to transfer (must be > 0).
- * @return 0 on success, non-zero on failure.
+ * @brief Build a DSA MEMMOVE descriptor and dispatch it via ENQCMD.
+ * @details Uses a stack-local 32-byte aligned completion record so concurrent
+ *          threads never race on shared completion state.
  */
 static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
                               size_t len) {
+    rbipc_dma_completion_t comp = {0};
+    atomic_init(&comp.status, 0U);
+
     rbipc_dma_desc_t desc;
     memset(&desc, 0, sizeof(desc));
 
-    /* MEMMOVE opcode. Request completion record (RCR) so the hardware
-     * writes the completion record on completion. */
+    /* MEMMOVE opcode with CRAV (Completion Record Address Valid) + RCR (Request
+     * Completion Record) per Intel DSA Architecture Specification. */
+    desc.flags_lo = (uint16_t)(RBIPC_DSA_FLAG_CRAV | RBIPC_DSA_FLAG_RCR);
     desc.op = RBIPC_DSA_OP_MEMMOVE;
-    desc.flags = RBIPC_DSA_FLAG_RCR; /* IDXD_OP_FLAG_RCR */
-    desc.completion_addr = (uint64_t)(uintptr_t)&wq->completion;
+    desc.completion_addr = (uint64_t)(uintptr_t)&comp;
     desc.src_addr = (uint64_t)(uintptr_t)src;
     desc.dst_addr = (uint64_t)(uintptr_t)dst;
     desc.xfer_size = (uint32_t)len;
 
-    /* Reset the completion record before dispatch. */
-    wq->completion.status = 0U;
-
-    if (rbipc_dma_movdir64b(wq->portal, &desc) != 0) {
-        return -1; /* WQ full; caller falls back to streaming */
+    if (rbipc_dma_enqcmd(wq->portal, &desc) != 0) {
+        return -1; /* SWQ full; caller falls back to streaming */
     }
 
-    /* Poll the completion record. The hardware writes a non-zero status byte
-     * when the operation completes. */
-    while (wq->completion.status == 0U) {
+    /* Poll the atomic completion status byte until hardware reports finish. */
+    uint8_t status;
+    while ((status = atomic_load_explicit(&comp.status,
+                                          memory_order_acquire)) == 0U) {
+        rbipc_cpu_pause();
     }
 
-    return (wq->completion.status == RBIPC_DMA_COMPLETION_STATUS_SUCCESS) ? 0
-                                                                          : -1;
+    return (status == RBIPC_DMA_COMPLETION_STATUS_SUCCESS) ? 0 : -1;
 }
 
 /**

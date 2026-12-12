@@ -72,6 +72,13 @@ extern "C" {
 #define RBIPC_DSA_OP_MEMMOVE 0x03U
 
 /**
+ * @def RBIPC_DSA_FLAG_CRAV
+ * @brief DSA descriptor flag indicating completion_addr is valid
+ * (IDXD_OP_FLAG_CRAV).
+ */
+#define RBIPC_DSA_FLAG_CRAV 0x0004U
+
+/**
  * @def RBIPC_DSA_FLAG_RCR
  * @brief DSA descriptor flag requesting a completion record write
  * (IDXD_OP_FLAG_RCR).
@@ -132,15 +139,16 @@ extern "C" {
  */
 typedef struct rbipc_dma_desc {
     _Alignas(RBIPC_DSA_DESC_SIZE) uint32_t
-        pasid_flags;          /**< Process Address Space ID and control flags */
-    uint32_t flags;           /**< Operation flags (request completion, CRC) */
-    uint64_t completion_addr; /**< User virtual address of completion record */
-    uint64_t src_addr;        /**< Source virtual address */
-    uint64_t dst_addr;        /**< Destination virtual address */
-    uint32_t xfer_size;       /**< Byte count to transfer */
-    uint16_t int_handle;      /**< User interrupt handle */
-    uint8_t op;               /**< DSA opcode (0x03 = MEMMOVE) */
-    uint8_t reserved[25];
+        pasid_flags;          /**< Bytes 0..3: PASID[19:0], rsvd, priv */
+    uint16_t flags_lo;        /**< Bytes 4..5: Operation flags [15:0] */
+    uint8_t flags_hi;         /**< Byte  6:    Operation flags [23:16] */
+    uint8_t op;               /**< Byte  7:    DSA opcode (0x03 = MEMMOVE) */
+    uint64_t completion_addr; /**< Bytes 8..15: Completion record address */
+    uint64_t src_addr;        /**< Bytes 16..23: Source virtual address */
+    uint64_t dst_addr;        /**< Bytes 24..31: Destination virtual address */
+    uint32_t xfer_size;       /**< Bytes 32..35: Byte count to transfer */
+    uint16_t int_handle;      /**< Bytes 36..37: User interrupt handle */
+    uint8_t reserved[26];     /**< Bytes 38..63: Operation-specific / rsvd */
 } rbipc_dma_desc_t;
 
 static_assert(sizeof(rbipc_dma_desc_t) == RBIPC_DSA_DESC_SIZE,
@@ -148,15 +156,22 @@ static_assert(sizeof(rbipc_dma_desc_t) == RBIPC_DSA_DESC_SIZE,
               "ENQCMD per Intel DSA spec");
 static_assert(alignof(rbipc_dma_desc_t) == RBIPC_DSA_DESC_SIZE,
               "rbipc_dma_desc_t must be 64-byte aligned per Intel DSA spec");
+static_assert(offsetof(rbipc_dma_desc_t, op) == 7U,
+              "rbipc_dma_desc_t.op must reside at byte offset 7 per Intel DSA "
+              "spec");
+static_assert(offsetof(rbipc_dma_desc_t, completion_addr) == 8U,
+              "rbipc_dma_desc_t.completion_addr must reside at byte offset 8");
+static_assert(offsetof(rbipc_dma_desc_t, xfer_size) == 32U,
+              "rbipc_dma_desc_t.xfer_size must reside at byte offset 32");
 
 /**
  * @struct rbipc_dma_completion
- * @brief Intel DSA completion record (32 bytes) written by the hardware when an
- *        operation completes. The first byte holds the status; the hardware
- *        writes 0x01 (success) or an error code on completion.
+ * @brief Intel DSA completion record (32 bytes, 32-byte aligned) written by
+ *        hardware when an operation completes.
  */
 typedef struct rbipc_dma_completion {
-    uint8_t status;      /**< Completion status (0x01 = success, else error) */
+    _Alignas(32) _Atomic uint8_t
+        status;          /**< Completion status (0x01 = success, else error) */
     uint8_t reserved[7]; /**< Reserved */
     uint64_t bytes_completed; /**< Bytes successfully transferred */
     uint64_t reserved2;       /**< Reserved */
@@ -166,29 +181,53 @@ typedef struct rbipc_dma_completion {
 static_assert(
     sizeof(rbipc_dma_completion_t) == 32U,
     "rbipc_dma_completion_t must be exactly 32 bytes per Intel DSA spec");
+static_assert(
+    alignof(rbipc_dma_completion_t) == 32U,
+    "rbipc_dma_completion_t must be 32-byte aligned per Intel DSA spec");
 
 /**
- * @brief Dispatch a 64-byte DSA descriptor to a work queue portal via
- * MOVDIR64B.
- * @details Executes the MOVDIR64B instruction, which writes the descriptor to
- * the WQ's MMIO portal. Returns 0 on successful submission (descriptor
- * accepted) or non-zero if the WQ is full.
+ * @brief Dispatch a 64-byte DSA descriptor to a Shared Work Queue (SWQ) portal
+ * via ENQCMD.
+ * @details ENQCMD atomically submits the descriptor and sets ZF=0 on success
+ *          or ZF=1 if the SWQ is full (retry required).
  * @param[in] portal  MMIO portal address of the shared work queue.
  * @param[in] desc    Pointer to the 64-byte aligned descriptor.
- * @return 0 on successful submission, non-zero if the WQ is full.
+ * @return 0 on successful submission (ZF=0), -1 if the SWQ is full (ZF=1).
+ */
+RBIPC_INLINE int rbipc_dma_enqcmd(void *RBIPC_RESTRICT portal,
+                                  const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
+#if defined(__x86_64__)
+    uint8_t retry = 0U;
+    __asm__ volatile(".byte 0xf2, 0x0f, 0x38, 0xf8, 0x02\n\t"
+                     "setz %0\n\t"
+                     : "=q"(retry)
+                     : "a"(portal), "d"(desc)
+                     : "cc", "memory");
+    return retry ? -1 : 0;
+#else
+    (void)portal;
+    (void)desc;
+    return -1;
+#endif
+}
+
+/**
+ * @brief Dispatch a 64-byte DSA descriptor to a Dedicated Work Queue (DWQ)
+ * portal via MOVDIR64B.
+ * @details MOVDIR64B is a posted 64-byte direct store that does not modify
+ *          RFLAGS; callers targeting a DWQ must bound queue depth in software.
+ * @param[in] portal  MMIO portal address of the dedicated work queue.
+ * @param[in] desc    Pointer to the 64-byte aligned descriptor.
+ * @return 0 on x86-64, -1 on unsupported architectures.
  */
 RBIPC_INLINE int rbipc_dma_movdir64b(
     void *RBIPC_RESTRICT portal, const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
 #if defined(__x86_64__)
-    int rc;
     __asm__ volatile("movdir64b (%1), %0\n\t"
-                     "setz %b2\n\t"
-                     : "+r"(portal), "+r"(desc), "=r"(rc)
                      :
+                     : "r"(portal), "r"(desc)
                      : "memory");
-    /* MOVDIR64B sets ZF=1 when the descriptor is accepted, ZF=0 when the WQ is
-     * full. setz captures that flag into the low byte of rc. */
-    return rc ? 0 : -1;
+    return 0;
 #else
     (void)portal;
     (void)desc;

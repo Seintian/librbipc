@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `10ee2f0` (Phase 1.2) → landing `1.3`
+- **Last Landed Commit**: `ca39772` (Phase 1.3) → landing `1.4`
 - **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.4`
+- **Next Uncompleted Iteration**: `1.5`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -63,7 +63,7 @@
     - Fix `rbipc_audit_revoke_expired_leases()` `target_ticket` calculation for 48-bit wraparound (`(turn - 1) & RBIPC_PACKED_SEQ_TURN_MASK`) and stale-sequence detection.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `test_e2e_chaos`, `test_e2e_crash`.
 
-- [x] **1.3** `fix(mpk): close batch write-window leak, attach pkey leak, and nested WRPKRU clobber` — Commit: `_landing_`
+- [x] **1.3** `fix(mpk): close batch write-window leak, attach pkey leak, and nested WRPKRU clobber` — Commit: `ca39772`
   - **Bugs**: `B09`
   - **Pre-Turn**: Add tests in `tests/memory/test_unit_mpk_mseal.c` for batch write-deny, 20 attach/detach pkey-leak cycles, and nested two-ring write windows.
   - **Implementation**:
@@ -73,7 +73,7 @@
     - Clean up `data_pkey` and preserve `is_sealed` accurately on partial `mseal` failure.
   - **Post-Turn Gate**: `make asan`, `make clang-tidy`, `test_unit_mpk_mseal` on host and `qemu-x86_64 -cpu SapphireRapids` (PKU enabled).
 
-- [ ] **1.4** `fix(dma): align Intel DSA descriptor layout, ENQCMD dispatch, init state, and completion polling` — Commit: `_pending_`
+- [x] **1.4** `fix(dma): align Intel DSA descriptor layout, ENQCMD dispatch, init state, and completion polling` — Commit: `_landing_`
   - **Bugs**: `B01`, `B02`, `B03`
   - **Pre-Turn**: Add `static_assert`s verifying Intel DSA spec v1.2 offsets (`offsetof(rbipc_dma_desc_t, op) == 7`, `alignof(rbipc_dma_completion_t) == 32`) and multi-thread `rbipc_write_dma` test in `tests/io/test_unit_dma.c`.
   - **Implementation**:
