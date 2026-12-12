@@ -35,7 +35,7 @@ RBIPC_INLINE int rbipc_vmem_map_shared(int fd, size_t offset, size_t size,
         return RBIPC_ERR_SYS;
     }
 #ifdef MADV_HUGEPAGE
-    if (size >= RBIPC_HUGE_PAGE_2MB) {
+    if (size >= rbipc_huge_page_size()) {
         (void)madvise(map, size, MADV_HUGEPAGE);
     }
 #endif
@@ -89,6 +89,9 @@ int rbipc_vmem_map_data(int fd, size_t offset, size_t data_size,
     if (RBIPC_UNLIKELY(!rbipc_is_valid_fd(fd) || data_size == 0 ||
                        !out_data_map)) {
         return RBIPC_ERR_INVAL;
+    }
+    if (RBIPC_UNLIKELY(data_size > SIZE_MAX / 2U)) {
+        return RBIPC_ERR_OVERFLOW;
     }
     return rbipc_vmem_map_shared(fd, offset, data_size, out_data_map);
 }
@@ -161,7 +164,7 @@ RBIPC_INLINE int rbipc_vmem_bind_mirror_halves(int fd, size_t offset,
     }
 
 #ifdef MADV_HUGEPAGE
-    if (data_size >= RBIPC_HUGE_PAGE_2MB) {
+    if (data_size >= rbipc_huge_page_size()) {
         (void)madvise(m1, data_size, MADV_HUGEPAGE);
         (void)madvise(m2, data_size, MADV_HUGEPAGE);
     }
@@ -182,6 +185,9 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
     if (RBIPC_UNLIKELY(!rbipc_is_valid_fd(fd) || data_size == 0 ||
                        !out_data_map)) {
         return RBIPC_ERR_INVAL;
+    }
+    if (RBIPC_UNLIKELY(data_size > SIZE_MAX / 2U)) {
+        return RBIPC_ERR_OVERFLOW;
     }
 
     void *anon = NULL;

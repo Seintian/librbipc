@@ -140,9 +140,12 @@ RBIPC_INLINE int rbipc_shm_calc_metadata_geometry_ex(
         (flags & RBIPC_FLAG_WAIT_FREE)
             ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
             : 0;
-    size_t header_and_slots = sizeof(rbipc_shm_header_t) +
-                              ((size_t)capacity * sizeof(rbipc_slot_t)) +
-                              help_bytes;
+    size_t base_meta =
+        sizeof(rbipc_shm_header_t) + ((size_t)capacity * sizeof(rbipc_slot_t));
+    if (help_bytes > SIZE_MAX - base_meta) {
+        return RBIPC_ERR_OVERFLOW;
+    }
+    size_t header_and_slots = base_meta + help_bytes;
     size_t data_offset = rbipc_align_up(header_and_slots, page_size);
     if (data_offset < header_and_slots) {
         return RBIPC_ERR_OVERFLOW;
@@ -169,7 +172,8 @@ int rbipc_shm_calc_layout_ex(uint32_t capacity, uint32_t slot_size,
                              size_t page_size, uint32_t flags,
                              rbipc_layout_t *RBIPC_RESTRICT layout) {
     if (RBIPC_UNLIKELY(!layout || !rbipc_is_power_of_two(capacity) ||
-                       capacity < 2 || slot_size == 0 || page_size == 0)) {
+                       capacity < 2 || slot_size == 0 ||
+                       !rbipc_is_valid_page_size(page_size))) {
         return RBIPC_ERR_INVAL;
     }
 
@@ -383,7 +387,7 @@ int rbipc_shm_create_ex(const char *RBIPC_RESTRICT name, size_t total_size,
 
     size_t trunc_size = total_size;
     if ((flags & RBIPC_FLAG_HUGETLB) && rbipc_shm_hugetlb_available()) {
-        trunc_size = rbipc_align_up(total_size, RBIPC_HUGE_PAGE_2MB);
+        trunc_size = rbipc_align_up(total_size, rbipc_huge_page_size());
     }
 
     rc = rbipc_shm_truncate_file(fd, trunc_size);

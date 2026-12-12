@@ -40,9 +40,9 @@ __attribute__((target("avx512f"))) static void rbipc_stream_copy_avx512_blocks(
 
 __attribute__((target("avx2")))
 #endif
-static void rbipc_stream_copy_avx2_blocks(uint8_t *RBIPC_RESTRICT d,
-                                          const uint8_t *RBIPC_RESTRICT s,
-                                          size_t blocks) {
+static void
+rbipc_stream_copy_avx2_blocks(uint8_t *RBIPC_RESTRICT d,
+                              const uint8_t *RBIPC_RESTRICT s, size_t blocks) {
     size_t i = 0;
     /* Unroll by 4 (128 bytes = 2 full 64-byte write-combining cache lines) */
     for (; i + 4 <= blocks; i += 4) {
@@ -145,17 +145,23 @@ int rbipc_stream_copy(void *RBIPC_RESTRICT dst, const void *RBIPC_RESTRICT src,
 #if defined(__x86_64__) || defined(_M_X64)
     size_t stream_thresh = rbipc_stream_threshold();
     if (size >= stream_thresh) {
-        rbipc_stream_align_head(&d, &s, &size, rbipc_stream_cache_line_size());
+        size_t align = rbipc_stream_cache_line_size();
+        if (align < 64U) {
+            align = 64U;
+        }
+        rbipc_stream_align_head(&d, &s, &size, align);
 
 #if defined(__GNUC__) || defined(__clang__)
-        if (__builtin_cpu_supports("avx512f") && size >= 64) {
+        if (__builtin_cpu_supports("avx512f") && size >= 64 &&
+            (((uintptr_t)d & 63U) == 0U)) {
             size_t blocks = size / 64;
             rbipc_stream_copy_avx512_blocks(d, s, blocks);
             d += blocks * 64;
             s += blocks * 64;
             size %= 64;
             _mm_sfence();
-        } else if (__builtin_cpu_supports("avx2") && size >= 32) {
+        } else if (__builtin_cpu_supports("avx2") && size >= 32 &&
+                   (((uintptr_t)d & 31U) == 0U)) {
             size_t blocks = size / 32;
             rbipc_stream_copy_avx2_blocks(d, s, blocks);
             d += blocks * 32;
@@ -164,7 +170,7 @@ int rbipc_stream_copy(void *RBIPC_RESTRICT dst, const void *RBIPC_RESTRICT src,
             _mm_sfence();
         } else
 #endif
-            if (size >= 16) {
+            if (size >= 16 && (((uintptr_t)d & 15U) == 0U)) {
             size_t blocks = size / 16;
             rbipc_stream_copy_sse2_blocks(d, s, blocks);
             d += blocks * 16;
@@ -174,9 +180,9 @@ int rbipc_stream_copy(void *RBIPC_RESTRICT dst, const void *RBIPC_RESTRICT src,
         }
     }
 #elif defined(__aarch64__)
-    if (size >= RBIPC_STREAM_THRESHOLD) {
+    if (size >= rbipc_stream_threshold()) {
         rbipc_stream_align_head(&d, &s, &size, 16);
-        if (size >= 64) {
+        if (size >= 64 && (((uintptr_t)d & 15U) == 0U)) {
             size_t blocks = size / 64;
             rbipc_stream_copy_arm64_blocks(d, s, blocks);
             d += blocks * 64;

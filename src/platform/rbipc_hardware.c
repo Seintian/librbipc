@@ -109,7 +109,8 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
 #elif defined(__aarch64__)
     uint64_t freq = rbipc_arm_cntfrq();
     if (freq > 0) {
-        return (freq + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
+        uint64_t ticks = (freq + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
+        return (ticks > 0) ? ticks : 1ULL;
     }
     return 1;
 #else
@@ -173,6 +174,11 @@ static bool rbipc_env_u64(const char *name, uint64_t *out) {
     if (!val || val[0] == '\0') {
         return false;
     }
+    /* Reject leading whitespace or negative signs (strtoull silently wraps
+     * negative numbers to UINT64_MAX - n). */
+    if (val[0] < '0' || val[0] > '9') {
+        return false;
+    }
     errno = 0;
     char *end = NULL;
     unsigned long long parsed = strtoull(val, &end, 10);
@@ -189,15 +195,18 @@ static bool rbipc_env_u64(const char *name, uint64_t *out) {
  */
 static void rbipc_profile_apply_env_overrides(void) {
     uint64_t v = 0;
-    if (rbipc_env_u64("RBIPC_SIMULATE_PAGE_SIZE", &v)) {
+    if (rbipc_env_u64("RBIPC_SIMULATE_PAGE_SIZE", &v) && v > 0 &&
+        (v & (v - 1ULL)) == 0) {
         s_profile.page_size = (size_t)v;
     }
-    if (rbipc_env_u64("RBIPC_SIMULATE_HUGE_PAGE_SIZE", &v)) {
+    if (rbipc_env_u64("RBIPC_SIMULATE_HUGE_PAGE_SIZE", &v) && v > 0 &&
+        (v & (v - 1ULL)) == 0) {
         s_profile.huge_page_size = (size_t)v;
     }
     if (rbipc_env_u64("RBIPC_SIMULATE_L3_CACHE_SIZE", &v)) {
         s_profile.l3_cache_size = (size_t)v;
-        s_profile.stream_threshold = (s_profile.l3_cache_size * 3) / 4;
+        s_profile.stream_threshold = rbipc_detect_stream_threshold(
+            s_profile.l2_cache_size, s_profile.l3_cache_size);
     }
     if (rbipc_env_u64("RBIPC_SIMULATE_ONLINE_CORES", &v)) {
         s_profile.online_cores = (uint32_t)v;

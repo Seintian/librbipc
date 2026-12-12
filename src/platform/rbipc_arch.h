@@ -217,10 +217,12 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_huge_page_size(void) {
                     while (*unit == ' ' || *unit == '\t') {
                         ++unit;
                     }
-                    /* Accept only a "kB" (or "KB") unit suffix. */
+                    /* Accept only a "kB" (or "KB") unit suffix followed by
+                     * NUL or newline (fgets retains trailing '\n'). */
                     if ((unit[0] == 'k' || unit[0] == 'K') && unit[1] == 'B' &&
-                        unit[2] == '\0' && kb > 0UL &&
-                        kb <= (SIZE_MAX >> 10UL)) {
+                        (unit[2] == '\0' || unit[2] == '\n' ||
+                         unit[2] == '\r') &&
+                        kb > 0UL && kb <= (SIZE_MAX >> 10UL)) {
                         hps = (size_t)kb * RBIPC_KB;
                         break;
                     }
@@ -273,15 +275,15 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_cache_line_size(void) {
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
 RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l2_cache_size(void) {
-    static _Atomic size_t s_l2 = 0;
-    size_t l2 = atomic_load_explicit(&s_l2, memory_order_acquire);
-    if (RBIPC_LIKELY(l2 != 0)) {
-        return l2;
+    static _Atomic int64_t s_l2 = -1;
+    int64_t l2 = atomic_load_explicit(&s_l2, memory_order_acquire);
+    if (RBIPC_LIKELY(l2 >= 0)) {
+        return (size_t)l2;
     }
     long raw = sysconf(_SC_LEVEL2_CACHE_SIZE);
-    l2 = (raw > 0) ? (size_t)raw : 0;
-    atomic_store_explicit(&s_l2, l2, memory_order_release);
-    return l2;
+    int64_t val = (raw > 0) ? (int64_t)raw : 0;
+    atomic_store_explicit(&s_l2, val, memory_order_release);
+    return (size_t)val;
 }
 
 /**
@@ -291,15 +293,15 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l2_cache_size(void) {
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
 RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l3_cache_size(void) {
-    static _Atomic size_t s_l3 = 0;
-    size_t l3 = atomic_load_explicit(&s_l3, memory_order_acquire);
-    if (RBIPC_LIKELY(l3 != 0)) {
-        return l3;
+    static _Atomic int64_t s_l3 = -1;
+    int64_t l3 = atomic_load_explicit(&s_l3, memory_order_acquire);
+    if (RBIPC_LIKELY(l3 >= 0)) {
+        return (size_t)l3;
     }
     long raw = sysconf(_SC_LEVEL3_CACHE_SIZE);
-    l3 = (raw > 0) ? (size_t)raw : 0;
-    atomic_store_explicit(&s_l3, l3, memory_order_release);
-    return l3;
+    int64_t val = (raw > 0) ? (int64_t)raw : 0;
+    atomic_store_explicit(&s_l3, val, memory_order_release);
+    return (size_t)val;
 }
 
 /**
@@ -516,13 +518,15 @@ typedef uint16_t __attribute__((aligned(1))) rbipc_unaligned_u16;
 __attribute__((target("sse4.2"))) static inline uint32_t rbipc_crc32c_sse42(
     uint32_t crc, const void *data, size_t len) {
     const uint8_t *p = (const uint8_t *)data;
+#if defined(__x86_64__)
     while (len >= 8) {
         uint64_t val = *(const rbipc_unaligned_u64 *)p;
         crc = (uint32_t)__builtin_ia32_crc32di(crc, val);
         p += 8;
         len -= 8;
     }
-    if (len >= 4) {
+#endif
+    while (len >= 4) {
         uint32_t val = *(const rbipc_unaligned_u32 *)p;
         crc = __builtin_ia32_crc32si(crc, val);
         p += 4;

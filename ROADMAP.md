@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `7a9947f` (Phase 2.2) → landing `2.3`
-- **Active Phase**: Phase 2 — P1 Sync, Wraparound, IPC & Platform Fixes
-- **Next Uncompleted Iteration**: `2.4`
+- **Last Landed Commit**: `33ac065` (Phase 2.3) → landing `2.4` (Phase 2 complete!)
+- **Active Phase**: Phase 3 — Benchmarked Performance & Documentation Sync
+- **Next Uncompleted Iteration**: `3.1`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -128,7 +128,7 @@
     - Use `memory_order_acquire` in `rbipc_ring_is_drained_on_shutdown()`; handle over-claimed FAA write tickets cleanly on shutdown.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `qemu-x86_64 -cpu SapphireRapids` (AVX-512), `qemu-aarch64` (NEON).
 
-- [x] **2.3** `fix(ipc,pubsub): fix SCM_RIGHTS alignment/FD leaks and PubSub MPK/CXL/seqlock safety` — Commit: `_landing_`
+- [x] **2.3** `fix(ipc,pubsub): fix SCM_RIGHTS alignment/FD leaks and PubSub MPK/CXL/seqlock safety` — Commit: `33ac065`
   - **Bugs**: `B19`, `B23`
   - **Pre-Turn**: Add `SCM_RIGHTS` >8-FD UBSan + FD-leak test (`test_unit_ipc.c`) and PubSub `ISOLATED`/seqlock test (`test_unit_pubsub.c`).
   - **Implementation**:
@@ -137,7 +137,7 @@
     - Add `rbipc_sub_validate()` / `rbipc_sub_read_copy()` for tear-free verification (export in `scripts/librbipc.sym`).
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make valgrind` (via Docker), `make clang-tidy`.
 
-- [ ] **2.4** `fix(platform,memory): fix /proc/meminfo hugepage parse, fractional TSC, stream align, and overflows` — Commit: `_pending_`
+- [x] **2.4** `fix(platform,memory): fix /proc/meminfo hugepage parse, fractional TSC, stream align, and overflows` — Commit: `_landing_`
   - **Bugs**: `B20`, `B21`, `B24`, `B25`, `B26`, `B27`, `B29`
   - **Pre-Turn**: Add tests for `/proc/meminfo` `"kB\n"`, ARM64 24 MHz timer math, `RBIPC_SIMULATE_L3_CACHE_SIZE=0` unaligned stream copy, `2 * data_size` overflow, negative env strings, and `RBIPC_CACHE_LINE=128`.
   - **Implementation**:

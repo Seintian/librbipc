@@ -195,9 +195,9 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->is_creator = is_creator;
     ring->cached_pid = getpid();
     if (hdr) {
-        ring->cached_capacity_mask = hdr->capacity_mask;
-        ring->cached_capacity = hdr->capacity;
-        ring->cached_slot_size = hdr->slot_size;
+        ring->cached_capacity_mask = le32toh(hdr->capacity_mask);
+        ring->cached_capacity = le32toh(hdr->capacity);
+        ring->cached_slot_size = le32toh(hdr->slot_size);
     }
     ring->event_fd = -1;
     ring->owns_eventfd = false;
@@ -408,18 +408,19 @@ int rbipc_create_ex(const char *RBIPC_RESTRICT name, size_t capacity,
         roles = RBIPC_ROLE_PRODUCER;
     }
 
-    /* Handle HugeTLB (2MB huge pages) request with graceful fallback */
+    /* Handle HugeTLB (dynamic system huge-page size) request with graceful
+     * fallback */
     if (flags & RBIPC_FLAG_HUGETLB) {
         if (rbipc_shm_hugetlb_available()) {
             int h_rc = rbipc_ring_create_instance(
                 name, capacity, slot_size, flags, mode, roles,
-                RBIPC_HUGE_PAGE_2MB, out_ring);
+                rbipc_huge_page_size(), out_ring);
             if (h_rc == RBIPC_OK) {
                 return RBIPC_OK;
             }
         }
         /* Graceful fallback: clear RBIPC_FLAG_HUGETLB and proceed with standard
-         * 4KB pages */
+         * base pages */
         flags &= ~RBIPC_FLAG_HUGETLB;
     }
 
@@ -447,7 +448,7 @@ int rbipc_ring_probe_and_validate_header(
     size_t probe_size = page_size;
     int rc = rbipc_vmem_map_ctrl(fd, probe_size, &probe_map);
     if (rc != RBIPC_OK) {
-        probe_size = RBIPC_HUGE_PAGE_2MB;
+        probe_size = rbipc_huge_page_size();
         rc = rbipc_vmem_map_ctrl(fd, probe_size, &probe_map);
         if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
             return rc;
@@ -460,16 +461,16 @@ int rbipc_ring_probe_and_validate_header(
         return RBIPC_ERR_INVAL;
     }
 
-    size_t data_offset = (size_t)hdr_check->data_offset;
-    size_t data_size = (size_t)hdr_check->data_size;
-    uint32_t cap = hdr_check->capacity;
-    uint32_t slot_size = hdr_check->slot_size;
-    uint32_t hdr_flags = hdr_check->flags;
+    size_t data_offset = (size_t)le64toh(hdr_check->data_offset);
+    size_t data_size = (size_t)le64toh(hdr_check->data_size);
+    uint32_t cap = le32toh(hdr_check->capacity);
+    uint32_t slot_size = le32toh(hdr_check->slot_size);
+    uint32_t hdr_flags = le32toh(hdr_check->flags);
 
     rbipc_vmem_unmap_ctrl(probe_map, probe_size);
 
     size_t effective_page_size =
-        (hdr_flags & RBIPC_FLAG_HUGETLB) ? RBIPC_HUGE_PAGE_2MB : page_size;
+        (hdr_flags & RBIPC_FLAG_HUGETLB) ? rbipc_huge_page_size() : page_size;
     rc = rbipc_shm_calc_layout_ex(cap, slot_size, effective_page_size,
                                   hdr_flags, out_layout);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK ||

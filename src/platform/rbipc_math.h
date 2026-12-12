@@ -83,6 +83,9 @@ rbipc_round_up_pow2_32(uint32_t v) {
     uint32_t res = 1U << (32U - clz);
     return (v <= 1U) ? 1U : res;
 #else
+    if (v <= 1U) {
+        return 1U;
+    }
     v--;
     v |= v >> 1U;
     v |= v >> 2U;
@@ -120,6 +123,9 @@ rbipc_round_up_pow2_64(uint64_t v) {
     uint64_t res = 1ULL << (64U - clz);
     return (v <= 1ULL) ? 1ULL : res;
 #else
+    if (v <= 1ULL) {
+        return 1ULL;
+    }
     v--;
     v |= v >> 1ULL;
     v |= v >> 2ULL;
