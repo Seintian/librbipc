@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `e325e89` (Phase 1.6) → landing `2.1`
+- **Last Landed Commit**: `4f9a70b` (Phase 2.1) → landing `2.2`
 - **Active Phase**: Phase 2 — P1 Sync, Wraparound, IPC & Platform Fixes
-- **Next Uncompleted Iteration**: `2.2`
+- **Next Uncompleted Iteration**: `2.3`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -106,7 +106,7 @@
 
 ### Phase 2 — P1 Synchronization, Wraparound, IPC & Platform Portability Fixes
 
-- [x] **2.1** `fix(sync,futex): close Dekker fallback, proxy_seq lost-wakeup, futex2 u64 probe, and LEAF UB` — Commit: `_landing_`
+- [x] **2.1** `fix(sync,futex): close Dekker fallback, proxy_seq lost-wakeup, futex2 u64 probe, and LEAF UB` — Commit: `4f9a70b`
   - **Bugs/Opts**: `B10`, `B11`, `B12`, `B13`, `B14`, `O2`
   - **Pre-Turn**: Add regression tests for `futex2_has_u64` probe, large `timeout_ns` saturation, rapid-wakeup zero-spin latency, and HW monitor predicate.
   - **Implementation**:
@@ -118,7 +118,7 @@
     - Fix `rbipc_sync_backoff_adaptive` HW wait address and pass real slot predicates in `rbipc_batch.c`.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `bench_idle_strategies`, `qemu-x86_64 -cpu SapphireRapids` (WAITPKG), `qemu-aarch64` (WFET).
 
-- [ ] **2.2** `fix(packed,io): fix 48-bit wraparound in predicates/SIMD, 4096B truncation, and shutdown drain` — Commit: `_pending_`
+- [x] **2.2** `fix(packed,io): fix 48-bit wraparound in predicates/SIMD, 4096B truncation, and shutdown drain` — Commit: `_landing_`
   - **Bugs**: `B15`, `B16`, `B18`
   - **Pre-Turn**: Add 48-bit wrap tests (`ticket = (1ULL << 48) - 4`) in `test_unit_predicates.c` and `test_unit_simd_parity.c`; test `slot_size = 4095` packed ring; test FAA shutdown drain in `TRUSTED` mode.
   - **Implementation**:

@@ -466,8 +466,13 @@ int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    if (RBIPC_UNLIKELY(!rbipc_batch_validate_lengths(hdr->slot_size, count,
-                                                     written_lens))) {
+    uint32_t max_len =
+        ring->is_packed
+            ? ((hdr->slot_size < RBIPC_PACKED_MAX_LEN) ? hdr->slot_size
+                                                       : RBIPC_PACKED_MAX_LEN)
+            : hdr->slot_size;
+    if (RBIPC_UNLIKELY(
+            !rbipc_batch_validate_lengths(max_len, count, written_lens))) {
         return RBIPC_ERR_INVAL;
     }
 

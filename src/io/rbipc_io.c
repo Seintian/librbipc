@@ -364,7 +364,8 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                                 void **RBIPC_RESTRICT out_buf,
                                 uint64_t *RBIPC_RESTRICT ticket) {
     if (RBIPC_UNLIKELY(!ring || !ring->hdr || !out_buf || !ticket ||
-                       len > ring->hdr->slot_size)) {
+                       len > ring->hdr->slot_size ||
+                       (ring->is_packed && len > RBIPC_PACKED_MAX_LEN))) {
         return RBIPC_ERR_INVAL;
     }
 
@@ -488,8 +489,9 @@ int rbipc_reserve_write_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
 RBIPC_LEAF
 int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
                        uint32_t written_len) {
-    if (RBIPC_UNLIKELY(!ring || !ring->hdr ||
-                       written_len > ring->cached_slot_size)) {
+    if (RBIPC_UNLIKELY(
+            !ring || !ring->hdr || written_len > ring->cached_slot_size ||
+            (ring->is_packed && written_len > RBIPC_PACKED_MAX_LEN))) {
         return RBIPC_ERR_INVAL;
     }
 

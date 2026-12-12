@@ -61,10 +61,9 @@ RBIPC_INTERNAL uint32_t rbipc_simd_scan_scalar(const rbipc_slot_t *slots,
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("avx512f")))
 #endif
-RBIPC_INTERNAL uint32_t rbipc_simd_scan_avx512(const rbipc_slot_t *slots,
-                                               uint32_t mask, uint64_t t,
-                                               uint32_t count, uint64_t offset,
-                                               bool is_packed) {
+RBIPC_INTERNAL uint32_t
+rbipc_simd_scan_avx512(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
+                       uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     long long masked_t =
         (long long)((t + offset) &
@@ -132,10 +131,9 @@ __attribute__((target("avx2")))
  * @param[in] is_packed True if 64-bit packed sequence/len/state descriptors.
  * @return Number of contiguous matching slots.
  */
-RBIPC_INTERNAL uint32_t rbipc_simd_scan_avx2(const rbipc_slot_t *slots,
-                                             uint32_t mask, uint64_t t,
-                                             uint32_t count, uint64_t offset,
-                                             bool is_packed) {
+RBIPC_INTERNAL uint32_t
+rbipc_simd_scan_avx2(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
+                     uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     long long masked_t =
         (long long)((t + offset) &
@@ -215,10 +213,9 @@ __attribute__((target("avx")))
  * @param[in] is_packed True if 64-bit packed sequence/len/state descriptors.
  * @return Number of contiguous matching slots.
  */
-RBIPC_INTERNAL uint32_t rbipc_simd_scan_avx(const rbipc_slot_t *slots,
-                                            uint32_t mask, uint64_t t,
-                                            uint32_t count, uint64_t offset,
-                                            bool is_packed) {
+RBIPC_INTERNAL uint32_t
+rbipc_simd_scan_avx(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
+                    uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     long long masked_t =
         (long long)((t + offset) &
@@ -288,10 +285,9 @@ __attribute__((target("sse4.1")))
 /**
  * @brief 128-bit SSE4.1 accelerated slot sequence scanner (2 slots per vector).
  */
-RBIPC_INTERNAL uint32_t rbipc_simd_scan_sse41(const rbipc_slot_t *slots,
-                                              uint32_t mask, uint64_t t,
-                                              uint32_t count, uint64_t offset,
-                                              bool is_packed) {
+RBIPC_INTERNAL uint32_t
+rbipc_simd_scan_sse41(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
+                      uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     long long masked_t =
         (long long)((t + offset) &
@@ -404,6 +400,14 @@ RBIPC_INLINE uint32_t rbipc_simd_scan_slots(const rbipc_slot_t *slots,
                                             bool is_packed) {
     if (RBIPC_UNLIKELY(!slots || count == 0))
         return 0;
+    /* Guard 48-bit packed turn wraparound: x86 SIMD scanners increment vtgt
+     * without per-lane 48-bit masking, so delegate wrap-crossing windows to
+     * scalar (which masks every target individually). */
+    if (RBIPC_UNLIKELY(is_packed &&
+                       (((t + offset) & RBIPC_PACKED_SEQ_TURN_MASK) >
+                        (RBIPC_PACKED_SEQ_TURN_MASK - (uint64_t)count)))) {
+        return rbipc_simd_scan_scalar(slots, mask, t, count, offset, is_packed);
+    }
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
     if (__builtin_cpu_supports("avx512f") && count >= 8) {

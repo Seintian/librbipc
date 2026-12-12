@@ -308,8 +308,10 @@ RBIPC_INLINE RBIPC_CONST bool rbipc_slot_is_ready_any(uint64_t word,
 RBIPC_INLINE RBIPC_CONST bool rbipc_seq_is_behind_any(uint64_t word,
                                                       uint64_t target,
                                                       bool is_packed) {
-    return rbipc_seq_diff(rbipc_slot_seq_from_word(word, is_packed),
-                          rbipc_slot_ticket_masked(target, is_packed)) < 0;
+    uint64_t diff = rbipc_slot_seq_from_word(word, is_packed) -
+                    rbipc_slot_ticket_masked(target, is_packed);
+    return is_packed ? ((int64_t)(diff << RBIPC_PACKED_SEQ_SHIFT) < 0)
+                     : ((int64_t)diff < 0);
 }
 
 /**
@@ -433,10 +435,14 @@ RBIPC_INLINE bool rbipc_ring_is_shutdown(const rbipc_shm_header_t *hdr) {
  */
 RBIPC_INLINE bool rbipc_ring_is_drained_on_shutdown(
     const rbipc_shm_header_t *hdr, uint64_t read_ticket) {
-    if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+    if (RBIPC_UNLIKELY(!hdr)) {
+        return true;
+    }
+    if (RBIPC_UNLIKELY(atomic_load_explicit(&hdr->shutdown_flag,
+                                            memory_order_acquire) != 0)) {
         uint64_t cur_write =
-            atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
-        return read_ticket >= cur_write;
+            atomic_load_explicit(&hdr->write_ticket, memory_order_acquire);
+        return rbipc_seq_diff(read_ticket, cur_write) >= 0;
     }
     return false;
 }
