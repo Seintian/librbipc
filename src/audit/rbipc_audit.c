@@ -278,8 +278,14 @@ int rbipc_audit_revoke_expired_leases(rbipc_shm_header_t *hdr,
                 uint64_t seq =
                     atomic_load_explicit(&slot->sequence, memory_order_acquire);
                 uint64_t turn = is_packed ? rbipc_slot_unpack_seq(seq) : seq;
-                uint64_t target_ticket =
-                    (turn > 0 ? (turn - 1) : 0) + (uint64_t)cap;
+                uint64_t prev_ticket =
+                    is_packed ? ((turn - 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
+                              : (turn - 1ULL);
+                if ((prev_ticket & (uint64_t)hdr->capacity_mask) !=
+                    (uint64_t)i) {
+                    continue;
+                }
+                uint64_t target_ticket = prev_ticket + (uint64_t)cap;
                 if (rbipc_slot_recover_expired_lease_ex(
                         slot, target_ticket, lease, now, is_packed)) {
                     revoked_count++;

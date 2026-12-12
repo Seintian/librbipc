@@ -169,15 +169,27 @@ RBIPC_LEAF
 bool rbipc_slot_poison(rbipc_slot_t *slot, uint64_t ticket) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
+    uint64_t seq = atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    if (seq != ticket) {
+        return false;
+    }
     uint32_t state = atomic_load_explicit(&slot->state, memory_order_acquire);
     while (state == RBIPC_SLOT_RESERVED || state == RBIPC_SLOT_RESERVING ||
            state == RBIPC_SLOT_EMPTY) {
+        if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+            ticket) {
+            return false;
+        }
         if (atomic_compare_exchange_weak_explicit(
                 &slot->state, &state, RBIPC_SLOT_POISONED, memory_order_release,
                 memory_order_relaxed)) {
-            atomic_store_explicit(&slot->sequence, ticket + 1,
-                                  memory_order_release);
-            return true;
+            uint64_t expected_seq = ticket;
+            if (atomic_compare_exchange_strong_explicit(
+                    &slot->sequence, &expected_seq, ticket + 1,
+                    memory_order_release, memory_order_relaxed)) {
+                return true;
+            }
+            return false;
         }
     }
     return false;
@@ -204,13 +216,16 @@ void rbipc_slot_mark_acquired(rbipc_slot_t *slot, pid_t pid,
  * @param[in,out] slot     Slot descriptor to reset.
  * @param[in]     next_seq Sequence value to publish (packed or plain).
  */
-RBIPC_INLINE void rbipc_slot_reset_to_vacant(rbipc_slot_t *slot,
-                                             uint64_t next_seq) {
+RBIPC_INLINE bool rbipc_slot_reset_to_vacant_cas(rbipc_slot_t *slot,
+                                                 uint64_t expected_seq,
+                                                 uint64_t next_seq) {
     atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->len, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_release);
-    atomic_store_explicit(&slot->sequence, next_seq, memory_order_release);
+    return atomic_compare_exchange_strong_explicit(
+        &slot->sequence, &expected_seq, next_seq, memory_order_release,
+        memory_order_relaxed);
 }
 
 RBIPC_LEAF
@@ -218,9 +233,18 @@ bool rbipc_slot_recover_dead_consumer_ex(rbipc_slot_t *slot, uint64_t ticket,
                                          bool is_packed) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
+    uint64_t seq_before =
+        atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    if (rbipc_slot_is_vacant_any(seq_before, ticket, is_packed)) {
+        return false;
+    }
     uint32_t cpid =
         atomic_load_explicit(&slot->consumer_pid, memory_order_relaxed);
     if (cpid > 0 && !rbipc_audit_is_peer_alive((pid_t)cpid)) {
+        if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+            seq_before) {
+            return false;
+        }
         if (!atomic_compare_exchange_strong_explicit(&slot->consumer_pid, &cpid,
                                                      0, memory_order_acq_rel,
                                                      memory_order_relaxed)) {
@@ -228,8 +252,7 @@ bool rbipc_slot_recover_dead_consumer_ex(rbipc_slot_t *slot, uint64_t ticket,
         }
         uint64_t next_seq =
             is_packed ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY) : ticket;
-        rbipc_slot_reset_to_vacant(slot, next_seq);
-        return true;
+        return rbipc_slot_reset_to_vacant_cas(slot, seq_before, next_seq);
     }
     return false;
 }
@@ -246,6 +269,11 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                                          uint64_t now_ns, bool is_packed) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot) || lease_timeout_ns == 0))
         return false;
+    uint64_t seq_before =
+        atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    if (rbipc_slot_is_vacant_any(seq_before, target_vacant_ticket, is_packed)) {
+        return false;
+    }
     uint32_t cpid =
         atomic_load_explicit(&slot->consumer_pid, memory_order_relaxed);
     if (cpid > 0) {
@@ -253,6 +281,10 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                                                     memory_order_relaxed);
         if (acquired_ts > 0 && now_ns > acquired_ts &&
             (now_ns - acquired_ts) >= lease_timeout_ns) {
+            if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+                seq_before) {
+                return false;
+            }
             if (!atomic_compare_exchange_strong_explicit(
                     &slot->consumer_pid, &cpid, 0, memory_order_acq_rel,
                     memory_order_relaxed)) {
@@ -262,8 +294,7 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                 is_packed
                     ? rbipc_slot_pack(target_vacant_ticket, 0, RBIPC_SLOT_EMPTY)
                     : target_vacant_ticket;
-            rbipc_slot_reset_to_vacant(slot, next_seq);
-            return true;
+            return rbipc_slot_reset_to_vacant_cas(slot, seq_before, next_seq);
         }
     }
     return false;

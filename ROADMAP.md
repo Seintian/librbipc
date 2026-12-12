@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `1.1` (in progress → Phase 1)
+- **Last Landed Commit**: `474f25d` (Phase 1.1) → landing `1.2`
 - **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.2`
+- **Next Uncompleted Iteration**: `1.3`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -45,7 +45,7 @@
 
 ### Phase 1 — P0 Critical Fixes (Data Corruption, Crash/`#UD`/`#GP`, Memory Ordering, Security)
 
-- [x] **1.1** `fix(batch): restore release-acquire ordering and atomic lease checks in batch I/O` — Commit: `_landing_`
+- [x] **1.1** `fix(batch): restore release-acquire ordering and atomic lease checks in batch I/O` — Commit: `474f25d`
   - **Bugs/Opts**: `B06`, `B17`, `O6`, `O7`, `O9`
   - **Pre-Turn**: Add TSan/concurrency regression test in `tests/io/test_io_batch.c` covering Tier 1/2 batch commit/release + concurrent lease revocation; record baseline `bench_librbipc_isolated --batch`.
   - **Implementation**:
@@ -55,7 +55,7 @@
     - Replace plain `atomic_load` on `consumer_pid` in `rbipc_batch_release_slots()` with CAS (`atomic_compare_exchange_strong_explicit`).
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `qemu-aarch64` batch test (weak memory ordering!), and `bench_librbipc_isolated --batch` (verify >= baseline throughput).
 
-- [ ] **1.2** `fix(slot,audit): close ABA races in dead-consumer, lease-revocation, and poison recovery` — Commit: `_pending_`
+- [x] **1.2** `fix(slot,audit): close ABA races in dead-consumer, lease-revocation, and poison recovery` — Commit: `_landing_`
   - **Bugs**: `B08`
   - **Pre-Turn**: Add concurrent ABA + 48-bit wrap (`turn == 0`) tests in `tests/audit/test_unit_lease.c` and `tests/core/test_unit_slot.c`.
   - **Implementation**:
