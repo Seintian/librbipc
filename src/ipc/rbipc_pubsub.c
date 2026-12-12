@@ -142,7 +142,7 @@ int rbipc_publish_reserve(rbipc_ring_t *ring, uint32_t len, void **out_buf,
  */
 static void rbipc_pubsub_signal_waiters(rbipc_shm_header_t *hdr,
                                         rbipc_ring_t *ring) {
-    atomic_signal_fence(memory_order_seq_cst);
+    rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
         rbipc_sync_wake_all(&hdr->futex_seq, &hdr->futex_waiters);
     }

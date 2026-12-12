@@ -527,10 +527,11 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
         rbipc_waitfree_cooperative_help(ring);
     }
 
-    atomic_signal_fence(memory_order_seq_cst);
+    rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
-        rbipc_futex_wake_slot(&slot->sequence, 1);
-        rbipc_sync_wake_one(&hdr->futex_seq, &hdr->futex_waiters);
+        if (rbipc_futex_wake_slot(&slot->sequence, 1) <= 0) {
+            rbipc_sync_wake_one(&hdr->futex_seq, &hdr->futex_waiters);
+        }
     }
     rbipc_reactor_signal(ring);
 
@@ -569,7 +570,7 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     if (aborted) {
         atomic_fetch_add_explicit(&hdr->poisoned_slots_count, 1,
                                   memory_order_relaxed);
-        atomic_signal_fence(memory_order_seq_cst);
+        rbipc_sync_fast_wake_fence();
         if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
             rbipc_sync_wake_all(&hdr->futex_seq, &hdr->futex_waiters);
         }
@@ -752,10 +753,11 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
         rbipc_waitfree_cooperative_help(ring);
     }
 
-    atomic_signal_fence(memory_order_seq_cst);
+    rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->write_waiters))) {
-        rbipc_futex_wake_slot(&slot->sequence, 1);
-        rbipc_sync_wake_one(&hdr->write_futex_seq, &hdr->write_waiters);
+        if (rbipc_futex_wake_slot(&slot->sequence, 1) <= 0) {
+            rbipc_sync_wake_one(&hdr->write_futex_seq, &hdr->write_waiters);
+        }
     }
     rbipc_reactor_signal(ring);
 

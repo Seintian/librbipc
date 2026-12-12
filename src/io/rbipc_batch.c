@@ -297,6 +297,31 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
     return rc;
 }
 
+typedef struct {
+    const rbipc_shm_header_t *hdr;
+    const rbipc_slot_t *slot;
+    uint64_t ticket;
+    bool is_packed;
+} rbipc_batch_hw_pred_ctx_t;
+
+static bool rbipc_batch_pred_vacant(void *arg) {
+    const rbipc_batch_hw_pred_ctx_t *ctx =
+        (const rbipc_batch_hw_pred_ctx_t *)arg;
+    uint64_t seq =
+        atomic_load_explicit(&ctx->slot->sequence, memory_order_acquire);
+    return rbipc_slot_is_vacant_any(seq, ctx->ticket, ctx->is_packed) ||
+           rbipc_ring_is_shutdown(ctx->hdr);
+}
+
+static bool rbipc_batch_pred_ready(void *arg) {
+    const rbipc_batch_hw_pred_ctx_t *ctx =
+        (const rbipc_batch_hw_pred_ctx_t *)arg;
+    uint64_t seq =
+        atomic_load_explicit(&ctx->slot->sequence, memory_order_acquire);
+    return rbipc_slot_is_ready_any(seq, ctx->ticket, ctx->is_packed) ||
+           rbipc_ring_is_drained_on_shutdown(ctx->hdr, ctx->ticket);
+}
+
 RBIPC_LEAF
 int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                       uint32_t count, uint64_t timeout_ns,
@@ -373,9 +398,15 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
                     uint32_t substate =
                         (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+                    rbipc_batch_hw_pred_ctx_t hw_ctx = {
+                        .hdr = hdr,
+                        .slot = &slots[t & ring->cached_capacity_mask],
+                        .ticket = t,
+                        .is_packed = ring->is_packed,
+                    };
                     int hw_rc = rbipc_sync_hardware_wait_substate(
-                        &slots[t & ring->cached_capacity_mask].sequence,
-                        RBIPC_HW_WAIT_TIMEOUT_NS, NULL, NULL, substate);
+                        &hw_ctx.slot->sequence, RBIPC_HW_WAIT_TIMEOUT_NS,
+                        rbipc_batch_pred_vacant, &hw_ctx, substate);
                     (void)hw_rc;
                     avail = rbipc_simd_scan_vacant_slots_ex(
                         slots, ring->cached_capacity_mask, t, count,
@@ -446,7 +477,7 @@ int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
         rbipc_mpk_deny_write(ring);
     }
 
-    atomic_signal_fence(memory_order_seq_cst);
+    rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
         rbipc_sync_wake_n(&hdr->futex_seq, &hdr->futex_waiters, count);
     }
@@ -531,9 +562,15 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
                     uint32_t substate =
                         (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+                    rbipc_batch_hw_pred_ctx_t hw_ctx = {
+                        .hdr = hdr,
+                        .slot = &slots[t & ring->cached_capacity_mask],
+                        .ticket = t,
+                        .is_packed = ring->is_packed,
+                    };
                     int hw_rc = rbipc_sync_hardware_wait_substate(
-                        &slots[t & ring->cached_capacity_mask].sequence,
-                        RBIPC_HW_WAIT_TIMEOUT_NS, NULL, NULL, substate);
+                        &hw_ctx.slot->sequence, RBIPC_HW_WAIT_TIMEOUT_NS,
+                        rbipc_batch_pred_ready, &hw_ctx, substate);
                     (void)hw_rc;
                     avail = rbipc_simd_scan_ready_slots_ex(
                         slots, ring->cached_capacity_mask, t, count,
@@ -603,7 +640,7 @@ int rbipc_read_release_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     rbipc_shm_header_t *hdr = ring->hdr;
     int rc = rbipc_batch_release_slots(ring, count, tickets);
 
-    atomic_signal_fence(memory_order_seq_cst);
+    rbipc_sync_fast_wake_fence();
     if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->write_waiters))) {
         rbipc_sync_wake_n(&hdr->write_futex_seq, &hdr->write_waiters, count);
     }

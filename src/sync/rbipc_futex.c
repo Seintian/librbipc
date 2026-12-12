@@ -136,15 +136,15 @@ bool rbipc_futex2_has_u64(void) {
     };
     long ret = syscall(SYS_futex_waitv, &w, 1, 0, NULL, CLOCK_MONOTONIC);
     /*
-     * The probe reports u64 support only when the syscall succeeds. Because
-     * dummy(0) != w.val(1), a working 64-bit waitv returns 0 immediately
-     * without blocking. Any negative return (whether EINVAL for an unsupported
-     * size flag or another error) is treated conservatively as "unsupported" so
-     * the caller falls back to the always-valid u32 descriptor. Otherwise a
-     * non-EINVAL error would be misread as support and fail later at the real
-     * wait site (M4).
+     * A working 64-bit futex_waitv returns -1 with errno == EAGAIN (or
+     * EWOULDBLOCK) because dummy(0) != w.val(1), or 0 if woken. Any other
+     * negative error (e.g. EINVAL for unsupported FUTEX2_SIZE_U64) means u64
+     * is unsupported and we fall back to u32.
      */
-    int res = (ret < 0) ? 0 : 1;
+    int res =
+        (ret == 0 || (ret < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)))
+            ? 1
+            : 0;
     atomic_store_explicit(&s_has_u64, res, memory_order_release);
     return res == 1;
 #else
@@ -167,11 +167,21 @@ int rbipc_futex_waitv(const struct futex_waitv *waiters,
         clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t sec_add = timeout_ns / RBIPC_NSEC_PER_SEC;
         uint64_t nsec_add = timeout_ns % RBIPC_NSEC_PER_SEC;
-        ts.tv_sec += (time_t)sec_add;
-        ts.tv_nsec += (long)nsec_add;
-        if (ts.tv_nsec >= (long)RBIPC_NSEC_PER_SEC) {
-            ts.tv_sec += 1;
-            ts.tv_nsec -= (long)RBIPC_NSEC_PER_SEC;
+        /* Saturate against signed time_t overflow (which yields -EINVAL). */
+        const uint64_t max_add =
+            (ts.tv_sec >= 0)
+                ? ((uint64_t)INT64_MAX - (uint64_t)ts.tv_sec - 1ULL)
+                : 0ULL;
+        if (sec_add > max_add) {
+            ts.tv_sec = (time_t)INT64_MAX;
+            ts.tv_nsec = (long)(RBIPC_NSEC_PER_SEC - 1ULL);
+        } else {
+            ts.tv_sec += (time_t)sec_add;
+            ts.tv_nsec += (long)nsec_add;
+            if (ts.tv_nsec >= (long)RBIPC_NSEC_PER_SEC) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= (long)RBIPC_NSEC_PER_SEC;
+            }
         }
         pts = &ts;
     }
@@ -228,6 +238,11 @@ int rbipc_futex_wait_or_shutdown(_Atomic uint32_t *uaddr, uint32_t val,
         if (rc != -ENOSYS) {
             return status;
         }
+    }
+
+    if (shutdown_flag &&
+        atomic_load_explicit(shutdown_flag, memory_order_acquire) != 0) {
+        return RBIPC_OK;
     }
 
     struct timespec ts;
@@ -292,6 +307,11 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
             atomic_load_explicit(proxy_seq, memory_order_relaxed);
         return rbipc_futex_wait_or_shutdown(proxy_seq, cur_val, shutdown_flag,
                                             timeout_ns);
+    }
+
+    if (shutdown_flag &&
+        atomic_load_explicit(shutdown_flag, memory_order_acquire) != 0) {
+        return RBIPC_OK;
     }
 
     struct timespec ts;

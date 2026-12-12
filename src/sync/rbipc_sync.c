@@ -91,14 +91,27 @@ void rbipc_sync_init_process(void) {
                     new_cmd = MEMBARRIER_CMD_GLOBAL_EXPEDITED;
                 }
             }
-            if (new_cmd == 0) {
-                if ((sup & (uint32_t)MEMBARRIER_CMD_GLOBAL) != 0U) {
-                    new_cmd = MEMBARRIER_CMD_GLOBAL;
-                }
-            }
+            /* Do NOT fall back to MEMBARRIER_CMD_GLOBAL: it invokes
+             * synchronize_rcu() (10-50 ms stalls per sleep). When expedited
+             * membarrier is unavailable, rbipc_sync_fast_wake_fence() falls
+             * back to a hardware seq_cst fence on the fast path. */
         }
         atomic_store_explicit(&s_membarrier_cmd, new_cmd, memory_order_release);
     }
+#endif
+}
+
+RBIPC_LEAF
+bool rbipc_sync_has_asymmetric_barrier(void) {
+#if defined(__linux__) && defined(SYS_membarrier)
+    int cmd = atomic_load_explicit(&s_membarrier_cmd, memory_order_acquire);
+    if (RBIPC_UNLIKELY(cmd == -1)) {
+        rbipc_sync_init_process();
+        cmd = atomic_load_explicit(&s_membarrier_cmd, memory_order_acquire);
+    }
+    return cmd > 0;
+#else
+    return false;
 #endif
 }
 
@@ -304,10 +317,10 @@ static uint64_t rbipc_get_tsc_ticks_per_ns(void) {
  * @brief Execute a hardware-assisted monitor-wait with explicit CPU power
  * substate.
  */
-RBIPC_LEAF int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
-                                                 uint64_t timeout_ns,
-                                                 rbipc_spin_pred_t predicate,
-                                                 void *arg, uint32_t substate) {
+int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
+                                      uint64_t timeout_ns,
+                                      rbipc_spin_pred_t predicate, void *arg,
+                                      uint32_t substate) {
     if (RBIPC_UNLIKELY(!monitored_addr)) {
         return RBIPC_ERR_INVAL;
     }
@@ -378,10 +391,8 @@ RBIPC_LEAF int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
  * @brief Execute a hardware-assisted monitor-wait (Tier 1: Intel WAITPKG /
  * ARM64 WFET).
  */
-RBIPC_LEAF int rbipc_sync_hardware_wait(const void *monitored_addr,
-                                        uint64_t timeout_ns,
-                                        rbipc_spin_pred_t predicate,
-                                        void *arg) {
+int rbipc_sync_hardware_wait(const void *monitored_addr, uint64_t timeout_ns,
+                             rbipc_spin_pred_t predicate, void *arg) {
     return rbipc_sync_hardware_wait_substate(monitored_addr, timeout_ns,
                                              predicate, arg, 1);
 }
@@ -389,7 +400,6 @@ RBIPC_LEAF int rbipc_sync_hardware_wait(const void *monitored_addr,
 /**
  * @brief Adaptive two-phase spin-then-wait backoff engine.
  */
-RBIPC_LEAF
 int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
                                 _Atomic uint32_t *futex_word,
                                 _Atomic uint32_t *futex_waiters,

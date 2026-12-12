@@ -101,6 +101,26 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_init_process(void);
  * kernel sleep path. Forces a hardware memory barrier across all active
  * execution cores/threads on the system.
  */
+/**
+ * @brief Query whether expedited asymmetric memory barriers (sys_membarrier)
+ * are active in this process.
+ */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_sync_has_asymmetric_barrier(void);
+
+/**
+ * @brief Fast-path fence before checking futex_waiters in Dekker pairing.
+ * @details Emits a zero-cost compiler barrier when sys_membarrier expedited
+ *          IPIs are active, and falls back to a full hardware seq_cst fence
+ *          when sys_membarrier is unavailable (e.g. restricted seccomp).
+ */
+RBIPC_INLINE void rbipc_sync_fast_wake_fence(void) {
+    if (RBIPC_LIKELY(rbipc_sync_has_asymmetric_barrier())) {
+        atomic_signal_fence(memory_order_seq_cst);
+    } else {
+        atomic_thread_fence(memory_order_seq_cst);
+    }
+}
+
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_asymmetric_barrier(void);
 
 /**
@@ -217,7 +237,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_backoff(
  * @return 0 on success / condition met, @ref RBIPC_ERR_TIMEOUT on expiration,
  * or error code.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_backoff_adaptive(
+RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_backoff_adaptive(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
     _Atomic uint32_t *futex_waiters, uint32_t policy, uint32_t spin_budget,
     rbipc_spin_pred_t predicate, void *arg);
@@ -235,7 +255,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_backoff_adaptive(
  * @return 0 on condition met, RBIPC_ERR_TIMEOUT on deadline, or -ENOSYS if
  * unsupported.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_hardware_wait(
+RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_hardware_wait(
     const void *monitored_addr, uint64_t timeout_ns,
     rbipc_spin_pred_t predicate, void *arg);
 
@@ -254,7 +274,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_hardware_wait(
  * @return 0 on condition met, RBIPC_ERR_TIMEOUT on deadline, or -ENOSYS if
  * unsupported.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_hardware_wait_substate(
+RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_hardware_wait_substate(
     const void *monitored_addr, uint64_t timeout_ns,
     rbipc_spin_pred_t predicate, void *arg, uint32_t substate);
 
