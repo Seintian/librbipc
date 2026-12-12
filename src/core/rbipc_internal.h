@@ -93,6 +93,10 @@ struct rbipc_ring {
         *help_slots; /**< Cooperative helper array for wait-free mode. */
     uint32_t
         help_slot_index; /**< Assigned index in cooperative helper array. */
+    _Atomic uint64_t cached_read_ticket;  /**< FastForward shadow bound for
+                                             producer write-space checks. */
+    _Atomic uint64_t cached_write_ticket; /**< FastForward shadow bound for
+                                             consumer data-ready checks. */
 };
 
 /* Resolves the slot descriptor array with a cache-line alignment hint. The

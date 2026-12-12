@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `9ab23f8` (Phase 2.4) → landing `3.1`
+- **Last Landed Commit**: `02b3526` (Phase 3.1) → landing `3.2`
 - **Active Phase**: Phase 3 — Benchmarked Performance & Documentation Sync
-- **Next Uncompleted Iteration**: `3.2`
+- **Next Uncompleted Iteration**: `3.3`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -152,13 +152,13 @@
 
 ### Phase 3 — Benchmarked Performance, Architectural Refinements & Documentation Sync
 
-- [x] **3.1** `perf(sync,io): dynamic PAUSE calibration and contention-aware prefetching` — Commit: `_landing_` (4P-4C MPMC +44.8%: 10.57 → 15.31 Mops/s; skipped `active_producers` prefetch gate after empirical benchmark showed cold cache-line penalty)
+- [x] **3.1** `perf(sync,io): dynamic PAUSE calibration and contention-aware prefetching` — Commit: `02b3526` (4P-4C MPMC +44.8%: 10.57 → 15.31 Mops/s; skipped `active_producers` prefetch gate after empirical benchmark showed cold cache-line penalty)
   - **Opts**: `O3`, `O5`
   - **Pre-Turn**: Capture baseline `bench_librbipc_isolated` (1P-1C, 4P-4C) on WSL2 (+ SLURM compute nodes 8P-8C / 16P-16C if available).
   - **Implementation**: Measure actual `PAUSE` latency at startup in `rbipc_hardware.c`, wire `rbipc_sync_spin_count()` into `io`/`batch`/`pubsub`, and gate `PREFETCHW` on `active_producers <= 1`.
   - **Post-Turn Gate**: Empirical benchmark comparison (keep only if >= +5% MPMC or lower cache misses with 0% SPSC regression).
 
-- [ ] **3.2** `perf(io): FastForward shadow peer ticket caching on single-slot hot path` — Commit: `_pending_`
+- [x] **3.2** `perf(io): FastForward shadow peer ticket caching on single-slot hot path` — Commit: `_landing_` (1P-1C: 20.02 → 25.34 Mops/s +26.6%; 4P-4C MPMC: 10.57 → 20.21 Mops/s +91.2% vs baseline)
   - **Pre-Turn**: Baseline 1P-1C & 4P-4C throughput and latency percentiles.
   - **Implementation**: Cache `cached_rt`/`cached_wt` locally in blocking FAA fast path, refreshing from `hdr` only when bound is reached.
   - **Post-Turn Gate**: Verify throughput/latency gain + TSan clean + `qemu-aarch64`.
