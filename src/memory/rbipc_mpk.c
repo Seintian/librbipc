@@ -120,10 +120,13 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
         ring->data_map && ring->data_size > 0) {
         int seal_ctrl = rbipc_vmem_seal(ring->ctrl_map, ring->ctrl_map_size);
         if (RBIPC_UNLIKELY(seal_ctrl != RBIPC_OK)) {
+            rbipc_mpk_destroy(ring);
             return seal_ctrl;
         }
         int seal_data = rbipc_vmem_seal(ring->data_map, ring->data_size);
         if (RBIPC_UNLIKELY(seal_data != RBIPC_OK)) {
+            ring->is_sealed = true;
+            rbipc_mpk_destroy(ring);
             return seal_data;
         }
         ring->is_sealed = true;
@@ -135,11 +138,14 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
 }
 
 /**
- * @brief Releases a hardware protection key if it was allocated by this ring.
- * @details Resets the key to -1 after freeing so it is never released twice.
+ * @brief Releases a hardware protection key allocated by this process handle.
+ * @details Protection keys from pkey_alloc() are strictly process-local (max
+ *          15 user keys per process on x86-64), so both creators and attachers
+ *          must release their key on detach. Resets *pkey to -1 to prevent
+ *          double-free.
  */
-RBIPC_INLINE void rbipc_mpk_free_key(int *pkey, bool is_creator) {
-    if (*pkey > 0 && is_creator) {
+RBIPC_INLINE void rbipc_mpk_free_key(int *pkey) {
+    if (*pkey > 0) {
         pkey_free(*pkey);
         *pkey = -1;
     }
@@ -152,58 +158,59 @@ void rbipc_mpk_destroy(rbipc_ring_t *ring) {
     if (!ring) {
         return;
     }
-    rbipc_mpk_free_key(&ring->data_pkey, ring->is_creator);
-    rbipc_mpk_free_key(&ring->ctrl_pkey, ring->is_creator);
+    rbipc_mpk_free_key(&ring->data_pkey);
+    rbipc_mpk_free_key(&ring->ctrl_pkey);
 }
 
 /*
- * WRPKRU semantics: the PKRU register is per-thread state, so the allow/deny
- * write window only gates the calling thread's own accesses, not a
- * cross-process protection boundary. The allow/deny pair is side-effect-neutral
- * with respect to the enclosing thread's pre-existing PKU context: the original
- * PKRU is captured on the first allow_write() and restored on the matching
- * deny_write(). This prevents the window from permanently lifting (or
- * clobbering) write-deny bits that an enclosing MPK-aware application had set
- * for other protection keys.
- *
- * Constraint: a given thread must not hold multiple concurrent
- * write-reservation windows (i.e. allow_write() then deny_write()) on the same
- * ring without interleaving another ring's window; in that
- * single-window-per-thread model the save/restore pair is exact.
+ * Per-thread PKRU nesting state for all 16 x86-64 protection keys.
+ * Tracking depth and original write-disable state per key ensures nested or
+ * interleaved write windows across multiple isolated rings never clobber each
+ * other's protection bits, and always restore the enclosing thread's exact
+ * write-disable bit when the outermost window closes.
  */
-static _Thread_local uint32_t s_mpk_saved_pkru = 0U;
-static _Thread_local bool s_mpk_window_open = false;
+#define RBIPC_MPK_MAX_KEYS 16U
+static _Thread_local uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] = {0};
+static _Thread_local uint32_t s_mpk_saved_wd_mask = 0U;
 
 /**
  * @brief Temporarily enables write permissions to the data ring via WRPKRU.
  */
 void rbipc_mpk_allow_write(const rbipc_ring_t *ring) {
-    if (!ring || ring->data_pkey <= 0) {
+    if (!ring || ring->data_pkey <= 0 ||
+        (uint32_t)ring->data_pkey >= RBIPC_MPK_MAX_KEYS) {
         return;
     }
 
-    if (RBIPC_UNLIKELY(!s_mpk_window_open)) {
-        /* First window on this thread: snapshot the enclosing PKU context. */
-        s_mpk_saved_pkru = rbipc_rdpkru();
-        s_mpk_window_open = true;
+    uint32_t k = (uint32_t)ring->data_pkey;
+    uint32_t cur = rbipc_rdpkru();
+    if (s_mpk_key_depth[k] == 0U) {
+        if ((cur & RBIPC_PKRU_WRITE_BIT(k)) != 0U) {
+            s_mpk_saved_wd_mask |= (1U << k);
+        } else {
+            s_mpk_saved_wd_mask &= ~(1U << k);
+        }
     }
-    /* Clear bit (2 * pkey + 1) -> Disable Write cleared for the data key only.
-     */
-    uint32_t pkru = s_mpk_saved_pkru & ~RBIPC_PKRU_WRITE_BIT(ring->data_pkey);
-    rbipc_wrpkru(pkru);
+    s_mpk_key_depth[k]++;
+    rbipc_wrpkru(cur & ~RBIPC_PKRU_WRITE_BIT(k));
 }
 
 /**
  * @brief Disables write permissions to the data ring via WRPKRU.
  */
 void rbipc_mpk_deny_write(const rbipc_ring_t *ring) {
-    if (!ring || ring->data_pkey <= 0) {
+    if (!ring || ring->data_pkey <= 0 ||
+        (uint32_t)ring->data_pkey >= RBIPC_MPK_MAX_KEYS) {
         return;
     }
 
-    if (RBIPC_LIKELY(s_mpk_window_open)) {
-        /* Restore the exact PKU context captured by allow_write(). */
-        rbipc_wrpkru(s_mpk_saved_pkru);
-        s_mpk_window_open = false;
+    uint32_t k = (uint32_t)ring->data_pkey;
+    if (RBIPC_LIKELY(s_mpk_key_depth[k] > 0U)) {
+        s_mpk_key_depth[k]--;
+        if (s_mpk_key_depth[k] == 0U &&
+            ((s_mpk_saved_wd_mask & (1U << k)) != 0U)) {
+            uint32_t cur = rbipc_rdpkru();
+            rbipc_wrpkru(cur | RBIPC_PKRU_WRITE_BIT(k));
+        }
     }
 }

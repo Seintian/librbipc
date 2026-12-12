@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `474f25d` (Phase 1.1) → landing `1.2`
+- **Last Landed Commit**: `10ee2f0` (Phase 1.2) → landing `1.3`
 - **Active Phase**: Phase 1 — P0 Critical Fixes
-- **Next Uncompleted Iteration**: `1.3`
+- **Next Uncompleted Iteration**: `1.4`
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -55,7 +55,7 @@
     - Replace plain `atomic_load` on `consumer_pid` in `rbipc_batch_release_slots()` with CAS (`atomic_compare_exchange_strong_explicit`).
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `qemu-aarch64` batch test (weak memory ordering!), and `bench_librbipc_isolated --batch` (verify >= baseline throughput).
 
-- [x] **1.2** `fix(slot,audit): close ABA races in dead-consumer, lease-revocation, and poison recovery` — Commit: `_landing_`
+- [x] **1.2** `fix(slot,audit): close ABA races in dead-consumer, lease-revocation, and poison recovery` — Commit: `10ee2f0`
   - **Bugs**: `B08`
   - **Pre-Turn**: Add concurrent ABA + 48-bit wrap (`turn == 0`) tests in `tests/audit/test_unit_lease.c` and `tests/core/test_unit_slot.c`.
   - **Implementation**:
@@ -63,7 +63,7 @@
     - Fix `rbipc_audit_revoke_expired_leases()` `target_ticket` calculation for 48-bit wraparound (`(turn - 1) & RBIPC_PACKED_SEQ_TURN_MASK`) and stale-sequence detection.
   - **Post-Turn Gate**: `make asan`, `make tsan`, `make clang-tidy`, `test_e2e_chaos`, `test_e2e_crash`.
 
-- [ ] **1.3** `fix(mpk): close batch write-window leak, attach pkey leak, and nested WRPKRU clobber` — Commit: `_pending_`
+- [x] **1.3** `fix(mpk): close batch write-window leak, attach pkey leak, and nested WRPKRU clobber` — Commit: `_landing_`
   - **Bugs**: `B09`
   - **Pre-Turn**: Add tests in `tests/memory/test_unit_mpk_mseal.c` for batch write-deny, 20 attach/detach pkey-leak cycles, and nested two-ring write windows.
   - **Implementation**:
