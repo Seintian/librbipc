@@ -73,7 +73,7 @@ void rbipc_sync_state_init(rbipc_sync_state_t *RBIPC_RESTRICT state,
     }
 }
 
-static _Atomic int s_membarrier_cmd = -1;
+static RBIPC_ATOMIC(int) s_membarrier_cmd = -1;
 
 /**
  * @brief Initialize process-level synchronization capabilities (e.g.
@@ -146,7 +146,7 @@ void rbipc_sync_asymmetric_barrier(void) {
  * asymmetric barrier.
  */
 RBIPC_LEAF
-void rbipc_sync_register_waiter(_Atomic uint32_t *futex_waiters) {
+void rbipc_sync_register_waiter(RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     if (futex_waiters) {
         atomic_fetch_add_explicit(futex_waiters, 1, memory_order_seq_cst);
         rbipc_sync_asymmetric_barrier();
@@ -157,7 +157,7 @@ void rbipc_sync_register_waiter(_Atomic uint32_t *futex_waiters) {
  * @brief Deregister wait intent by decrementing waiter counter.
  */
 RBIPC_LEAF
-void rbipc_sync_deregister_waiter(_Atomic uint32_t *futex_waiters) {
+void rbipc_sync_deregister_waiter(RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     if (futex_waiters) {
         atomic_fetch_sub_explicit(futex_waiters, 1, memory_order_seq_cst);
     }
@@ -198,9 +198,10 @@ RBIPC_INLINE bool rbipc_sync_compute_remaining(const rbipc_sync_state_t *state,
  */
 RBIPC_LEAF
 int rbipc_sync_wait_registered_val_or_shutdown(
-    rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
-    uint32_t expected_val, _Atomic uint32_t *futex_waiters,
-    const _Atomic uint32_t *shutdown_flag) {
+    rbipc_sync_state_t *RBIPC_RESTRICT state,
+    RBIPC_ATOMIC(uint32_t *) futex_word, uint32_t expected_val,
+    RBIPC_ATOMIC(uint32_t *) futex_waiters,
+    const RBIPC_ATOMIC(uint32_t *) shutdown_flag) {
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
         rbipc_sync_deregister_waiter(futex_waiters);
         return RBIPC_ERR_INVAL;
@@ -252,8 +253,9 @@ int rbipc_sync_wait_registered_val_or_shutdown(
 
 RBIPC_LEAF
 int rbipc_sync_wait_registered_or_shutdown(
-    rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
-    _Atomic uint32_t *futex_waiters, const _Atomic uint32_t *shutdown_flag) {
+    rbipc_sync_state_t *RBIPC_RESTRICT state,
+    RBIPC_ATOMIC(uint32_t *) futex_word, RBIPC_ATOMIC(uint32_t *) futex_waiters,
+    const RBIPC_ATOMIC(uint32_t *) shutdown_flag) {
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
         rbipc_sync_deregister_waiter(futex_waiters);
         return RBIPC_ERR_INVAL;
@@ -266,11 +268,12 @@ int rbipc_sync_wait_registered_or_shutdown(
 
 RBIPC_LEAF
 int rbipc_sync_wait_slot_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                                    const _Atomic uint64_t *slot_seq,
+                                    const RBIPC_ATOMIC(uint64_t *) slot_seq,
                                     uint64_t expected_seq,
-                                    _Atomic uint32_t *proxy_seq,
-                                    _Atomic uint32_t *futex_waiters,
-                                    const _Atomic uint32_t *shutdown_flag) {
+                                    RBIPC_ATOMIC(uint32_t *) proxy_seq,
+                                    RBIPC_ATOMIC(uint32_t *) futex_waiters,
+                                    const RBIPC_ATOMIC(uint32_t *)
+                                        shutdown_flag) {
     if (RBIPC_UNLIKELY(!state || !slot_seq)) {
         rbipc_sync_deregister_waiter(futex_waiters);
         return RBIPC_ERR_INVAL;
@@ -302,8 +305,8 @@ int rbipc_sync_wait_slot_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
  */
 RBIPC_LEAF
 int rbipc_sync_wait_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                               _Atomic uint32_t *futex_word,
-                               _Atomic uint32_t *futex_waiters) {
+                               RBIPC_ATOMIC(uint32_t *) futex_word,
+                               RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     return rbipc_sync_wait_registered_or_shutdown(state, futex_word,
                                                   futex_waiters, nullptr);
 }
@@ -313,8 +316,8 @@ int rbipc_sync_wait_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
  */
 RBIPC_LEAF
 int rbipc_sync_backoff(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                       _Atomic uint32_t *futex_word,
-                       _Atomic uint32_t *futex_waiters) {
+                       RBIPC_ATOMIC(uint32_t *) futex_word,
+                       RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
         return RBIPC_ERR_INVAL;
     }
@@ -416,8 +419,8 @@ int rbipc_sync_hardware_wait(const void *monitored_addr, uint64_t timeout_ns,
  * @brief Adaptive two-phase spin-then-wait backoff engine.
  */
 int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                                _Atomic uint32_t *futex_word,
-                                _Atomic uint32_t *futex_waiters,
+                                RBIPC_ATOMIC(uint32_t *) futex_word,
+                                RBIPC_ATOMIC(uint32_t *) futex_waiters,
                                 uint32_t policy, uint32_t spin_budget,
                                 rbipc_spin_pred_t predicate, void *arg) {
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
@@ -470,8 +473,9 @@ int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
  * @param[in]     futex_waiters Atomic waiter count.
  * @param[in]     count         Number of tasks to awaken.
  */
-RBIPC_INLINE void rbipc_sync_dispatch_wake(_Atomic uint32_t *futex_word,
-                                           _Atomic uint32_t *futex_waiters,
+RBIPC_INLINE void rbipc_sync_dispatch_wake(RBIPC_ATOMIC(uint32_t *) futex_word,
+                                           RBIPC_ATOMIC(uint32_t *)
+                                               futex_waiters,
                                            int count) {
     if (RBIPC_UNLIKELY(!futex_word))
         return;
@@ -496,8 +500,8 @@ RBIPC_INLINE void rbipc_sync_dispatch_wake(_Atomic uint32_t *futex_word,
  * @brief Wake up to count waiting threads via sys_futex.
  */
 RBIPC_LEAF
-void rbipc_sync_wake_n(_Atomic uint32_t *futex_word,
-                       _Atomic uint32_t *futex_waiters, uint32_t count) {
+void rbipc_sync_wake_n(RBIPC_ATOMIC(uint32_t *) futex_word,
+                       RBIPC_ATOMIC(uint32_t *) futex_waiters, uint32_t count) {
     /*
      * Contract: wake up to @p count waiters. A zero count is a no-op (wake no
      * one); it must NOT be coerced into waking a waiter, which would produce a
@@ -514,8 +518,8 @@ void rbipc_sync_wake_n(_Atomic uint32_t *futex_word,
  * @brief Wake one waiting thread via sys_futex.
  */
 RBIPC_LEAF
-void rbipc_sync_wake_one(_Atomic uint32_t *futex_word,
-                         _Atomic uint32_t *futex_waiters) {
+void rbipc_sync_wake_one(RBIPC_ATOMIC(uint32_t *) futex_word,
+                         RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     rbipc_sync_dispatch_wake(futex_word, futex_waiters, 1);
 }
 
@@ -523,7 +527,7 @@ void rbipc_sync_wake_one(_Atomic uint32_t *futex_word,
  * @brief Wake all waiting threads via sys_futex broadcast.
  */
 RBIPC_LEAF
-void rbipc_sync_wake_all(_Atomic uint32_t *futex_word,
-                         _Atomic uint32_t *futex_waiters) {
+void rbipc_sync_wake_all(RBIPC_ATOMIC(uint32_t *) futex_word,
+                         RBIPC_ATOMIC(uint32_t *) futex_waiters) {
     rbipc_sync_dispatch_wake(futex_word, futex_waiters, INT32_MAX);
 }

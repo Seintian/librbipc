@@ -25,7 +25,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -218,7 +217,7 @@ int rbipc_shm_calc_layout_ex(uint32_t capacity, uint32_t slot_size,
     return RBIPC_OK;
 }
 
-static _Atomic int s_hugetlb_available = -1;
+static RBIPC_ATOMIC(int) s_hugetlb_available = -1;
 
 RBIPC_LEAF
 bool rbipc_shm_hugetlb_available(void) {

@@ -257,7 +257,7 @@ void rbipc_vmem_unmap_double(void *data_map, size_t data_size) {
  */
 bool rbipc_mseal_available(void) {
 #ifdef SYS_mseal
-    static _Atomic int cached_supported = -1;
+    static RBIPC_ATOMIC(int) cached_supported = -1;
     const int cd =
         atomic_load_explicit(&cached_supported, memory_order_relaxed);
     if (cd != -1) {

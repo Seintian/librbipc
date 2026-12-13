@@ -35,7 +35,7 @@ extern "C" {
  */
 #define RBIPC_HELP_WAIT_ROUNDS_MULT 4U
 
-enum rbipc_help_state : uint32_t {
+enum rbipc_help_state RBIPC_ENUM_TYPE(uint32_t) {
     RBIPC_HELP_IDLE = 0,
     RBIPC_HELP_POSTED = 1,
     RBIPC_HELP_IN_PROGRESS = 2,
@@ -44,7 +44,7 @@ enum rbipc_help_state : uint32_t {
     RBIPC_HELP_PREPARING = 5,
 };
 
-enum rbipc_help_op : uint32_t {
+enum rbipc_help_op RBIPC_ENUM_TYPE(uint32_t) {
     RBIPC_HELP_OP_WRITE = 1,
     RBIPC_HELP_OP_READ = 2,
 };
@@ -54,16 +54,17 @@ enum rbipc_help_op : uint32_t {
  * @brief Cache-aligned cooperative helper slot descriptor in shared memory.
  */
 typedef struct rbipc_help_slot {
-    alignas(RBIPC_CACHE_LINE) _Atomic uint64_t
-        ticket;                   /**< Target ring slot ticket */
-    _Atomic uint32_t state;       /**< enum rbipc_help_state */
-    _Atomic uint32_t op;          /**< enum rbipc_help_op */
-    _Atomic uint32_t payload_len; /**< Length of payload */
-    _Atomic uint32_t owner_pid;   /**< PID of requesting peer */
-    _Atomic uint32_t helper_pid;  /**< PID of peer that rendered assistance */
-    _Atomic uint32_t reserved0;
-    _Atomic uint64_t
-        payload_offset; /**< Byte offset in data ring for payload */
+    alignas(RBIPC_CACHE_LINE)
+        RBIPC_ATOMIC(uint64_t) ticket;  /**< Target ring slot ticket */
+    RBIPC_ATOMIC(uint32_t) state;       /**< enum rbipc_help_state */
+    RBIPC_ATOMIC(uint32_t) op;          /**< enum rbipc_help_op */
+    RBIPC_ATOMIC(uint32_t) payload_len; /**< Length of payload */
+    RBIPC_ATOMIC(uint32_t) owner_pid;   /**< PID of requesting peer */
+    RBIPC_ATOMIC(uint32_t)
+    helper_pid; /**< PID of peer that rendered assistance */
+    RBIPC_ATOMIC(uint32_t) reserved0;
+    RBIPC_ATOMIC(uint64_t)
+    payload_offset; /**< Byte offset in data ring for payload */
 #if RBIPC_CACHE_LINE > 40U
     uint8_t inline_staging[RBIPC_CACHE_LINE - 40U]; /**< Dynamic payload staging
                                                        up to cache line size */

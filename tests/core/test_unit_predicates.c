@@ -184,7 +184,7 @@ static void test_header_and_sync_predicates(void) {
            false);
     assert(rbipc_sync_is_expired(&sync_state, sync_state.deadline_ns) == true);
 
-    _Atomic uint32_t waiters;
+    RBIPC_ATOMIC(uint32_t) waiters;
     atomic_init(&waiters, 0);
     assert(rbipc_sync_has_waiters(&waiters) == false);
     assert(rbipc_sync_should_wake(&waiters) == false);

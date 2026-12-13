@@ -21,7 +21,6 @@
 
 #include <inttypes.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -40,10 +39,10 @@
 #define LEASE_TIMEOUT_NS (50ULL * 1000ULL * 1000ULL) /* 50 ms */
 
 static volatile sig_atomic_t g_stop = 0;
-static _Atomic uint64_t g_msgs_produced = 0;
-static _Atomic uint64_t g_msgs_consumed = 0;
+static RBIPC_ATOMIC(uint64_t) g_msgs_produced = 0;
+static RBIPC_ATOMIC(uint64_t) g_msgs_consumed = 0;
 
-static void handle_sig(int) {
+static void handle_sig(RBIPC_UNUSED_PARAM(int, sig)) {
     g_stop = 1;
 }
 
@@ -197,7 +196,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    struct sigaction sa = {};
+    struct sigaction sa = RBIPC_ZERO_INIT;
     sa.sa_handler = handle_sig;
     if (sigaction(SIGINT, &sa, nullptr) != 0 ||
         sigaction(SIGTERM, &sa, nullptr) != 0) {
@@ -212,8 +211,8 @@ int main(int argc, char **argv) {
     pthread_t audit_thread;
     worker_args_t p_args[NUM_PRODUCERS];
     worker_args_t c_args[NUM_CONSUMERS];
-    rbipc_ring_t *p_rings[NUM_PRODUCERS] = {};
-    rbipc_ring_t *c_rings[NUM_CONSUMERS] = {};
+    rbipc_ring_t *p_rings[NUM_PRODUCERS] = RBIPC_ZERO_INIT;
+    rbipc_ring_t *c_rings[NUM_CONSUMERS] = RBIPC_ZERO_INIT;
     int spawned_prods = 0;
     int spawned_cons = 0;
     bool audit_spawned = false;

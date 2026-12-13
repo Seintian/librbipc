@@ -147,7 +147,7 @@ static void test_circular_wrap(void) {
 
 static void test_stream_operations(void) {
     /* 1. NULL parameter checks */
-    char buf[128] = {};
+    char buf[128] = RBIPC_ZERO_INIT;
     assert(rbipc_stream_copy(nullptr, buf, 64) == RBIPC_ERR_INVAL);
     assert(rbipc_stream_copy(buf, nullptr, 64) == RBIPC_ERR_INVAL);
 
@@ -254,7 +254,7 @@ static void test_convenience_copy_io(void) {
      * actual_len */
     rc = rbipc_write_nonblock(ring, "1234567890", 10);
     assert(rc == RBIPC_OK);
-    char small_buf[5] = {};
+    char small_buf[5] = RBIPC_ZERO_INIT;
     rc = rbipc_read(ring, small_buf, 4, &out_len);
     assert(rc == RBIPC_ERR_OVERFLOW);
     assert(out_len == 10);

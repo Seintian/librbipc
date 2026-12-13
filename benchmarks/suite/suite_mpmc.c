@@ -10,7 +10,7 @@ typedef struct {
     uint32_t count;
 } thread_arg_t;
 
-static _Atomic uint32_t g_mpmc_consumed;
+static RBIPC_ATOMIC(uint32_t) g_mpmc_consumed;
 
 static void *mpmc_prod_thread(void *arg) {
     thread_arg_t *targ = (thread_arg_t *)arg;

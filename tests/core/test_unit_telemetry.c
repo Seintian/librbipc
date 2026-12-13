@@ -173,7 +173,7 @@ static void test_stats_lease_and_cumulative_counters(void) {
 }
 
 static void test_audit_recovery_counters(void) {
-    rbipc_shm_header_t hdr = {};
+    rbipc_shm_header_t hdr = RBIPC_ZERO_INIT;
     atomic_init(&hdr.futex_seq, 0);
     atomic_init(&hdr.futex_waiters, 0);
     atomic_init(&hdr.write_futex_seq, 0);

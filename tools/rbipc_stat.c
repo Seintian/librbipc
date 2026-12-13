@@ -38,7 +38,7 @@
 
 static volatile sig_atomic_t g_running = 1;
 
-static void handle_sigint(int) {
+static void handle_sigint(RBIPC_UNUSED_PARAM(int, sig)) {
     g_running = 0;
 }
 
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    struct sigaction sa = {};
+    struct sigaction sa = RBIPC_ZERO_INIT;
     sa.sa_handler = handle_sigint;
     if (sigaction(SIGINT, &sa, nullptr) != 0 ||
         sigaction(SIGTERM, &sa, nullptr) != 0) {

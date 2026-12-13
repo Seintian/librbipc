@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <assert.h>
 #include <errno.h>
-#include <stdatomic.h>
 #include <pthread.h>
 #include <time.h>
 
@@ -27,7 +26,7 @@ static void test_sync_state(void) {
 }
 
 static void test_asymmetric_waiter_registration(void) {
-    _Atomic uint32_t waiters;
+    RBIPC_ATOMIC(uint32_t) waiters;
     atomic_init(&waiters, 0);
 
     rbipc_sync_register_waiter(&waiters);
@@ -44,7 +43,7 @@ static void test_asymmetric_waiter_registration(void) {
     rbipc_sync_asymmetric_barrier();
 
     /* Test wait registered timeout */
-    _Atomic uint32_t futex_word;
+    RBIPC_ATOMIC(uint32_t) futex_word;
     atomic_init(&futex_word, 0);
     rbipc_sync_state_t state;
     rbipc_sync_state_init(&state, 1); /* 1ns timeout */
@@ -62,9 +61,9 @@ static void test_asymmetric_waiter_registration(void) {
 }
 
 static void test_sync_backoff_and_timeout(void) {
-    _Atomic uint32_t futex_word;
+    RBIPC_ATOMIC(uint32_t) futex_word;
     atomic_init(&futex_word, 0);
-    _Atomic uint32_t futex_waiters;
+    RBIPC_ATOMIC(uint32_t) futex_waiters;
     atomic_init(&futex_waiters, 0);
 
     rbipc_sync_state_t state;
@@ -126,7 +125,7 @@ static void test_sync_backoff_and_timeout(void) {
     rbipc_sync_wake_n(nullptr, nullptr, 5);
 }
 
-static bool dummy_pred_true(void *) {
+static bool dummy_pred_true(RBIPC_UNUSED_PARAM(void *, arg)) {
     return true;
 }
 
@@ -140,9 +139,9 @@ static bool dummy_pred_countdown(void *arg) {
 }
 
 static void test_adaptive_spin_backoff(void) {
-    _Atomic uint32_t futex_word;
+    RBIPC_ATOMIC(uint32_t) futex_word;
     atomic_init(&futex_word, 0);
-    _Atomic uint32_t futex_waiters;
+    RBIPC_ATOMIC(uint32_t) futex_waiters;
     atomic_init(&futex_waiters, 0);
 
     rbipc_sync_state_t state;
@@ -264,7 +263,7 @@ static void test_hardware_wait(void) {
     printf("  [test_hardware_wait] CPU features: waitpkg=%d, wfxt=%d\n",
            (int)has_waitpkg, (int)has_wfxt);
 
-    _Atomic uint64_t dummy_word;
+    RBIPC_ATOMIC(uint64_t) dummy_word;
     atomic_init(&dummy_word, 42);
 
     /* Invalid pointer check */
@@ -327,12 +326,12 @@ static void test_futex2_waitv(void) {
 
     /* Parameter validation */
     assert(rbipc_futex_waitv(nullptr, 1, 1000) == -EINVAL);
-    struct futex_waitv w_dummy = {};
+    struct futex_waitv w_dummy = RBIPC_ZERO_INIT;
     assert(rbipc_futex_waitv(&w_dummy, 0, 1000) == -EINVAL);
     assert(rbipc_futex_waitv(&w_dummy, 129, 1000) == -EINVAL);
 
     /* Value mismatch immediate return */
-    _Atomic uint32_t fword = 100;
+    RBIPC_ATOMIC(uint32_t) fword = 100;
     struct futex_waitv w_test = {
         .val = 99, /* Mismatch with actual 100 */
         .uaddr = (uintptr_t)&fword,
@@ -358,7 +357,7 @@ static void test_futex2_waitv(void) {
     /* Test rbipc_futex_wait_or_shutdown */
     assert(rbipc_futex_wait_or_shutdown(nullptr, 100, nullptr, 1000) ==
            RBIPC_ERR_INVAL);
-    _Atomic uint32_t sflag = 0;
+    RBIPC_ATOMIC(uint32_t) sflag = 0;
     /* Immediate return on mismatch */
     assert(rbipc_futex_wait_or_shutdown(&fword, 99, &sflag, 1000000) ==
            RBIPC_OK);
@@ -378,7 +377,7 @@ static void test_futex2_waitv(void) {
            RBIPC_ERR_TIMEOUT);
 
     /* Test rbipc_futex2_wait_slot_or_shutdown */
-    _Atomic uint64_t slot_seq = 200;
+    RBIPC_ATOMIC(uint64_t) slot_seq = 200;
     assert(rbipc_futex2_wait_slot_or_shutdown(nullptr, 200, &sflag, 1000) ==
            RBIPC_ERR_INVAL);
     /* Immediate return on mismatch */
@@ -400,7 +399,7 @@ static void test_futex2_waitv(void) {
            RBIPC_ERR_TIMEOUT);
 
     /* Test rbipc_sync_wait_registered_or_shutdown */
-    _Atomic uint32_t sync_waiters = 0;
+    RBIPC_ATOMIC(uint32_t) sync_waiters = 0;
     rbipc_sync_state_t state;
     rbipc_sync_state_init(&state, 1); /* 1ns */
     rbipc_sync_register_waiter(&sync_waiters);
@@ -439,10 +438,10 @@ static void test_futex2_waitv(void) {
 }
 
 static void test_futex2_slot_waiting(void) {
-    _Atomic uint64_t slot_seq = 500;
-    _Atomic uint32_t proxy_seq = 10;
-    _Atomic uint32_t shutdown_flag = 0;
-    _Atomic uint32_t waiters = 0;
+    RBIPC_ATOMIC(uint64_t) slot_seq = 500;
+    RBIPC_ATOMIC(uint32_t) proxy_seq = 10;
+    RBIPC_ATOMIC(uint32_t) shutdown_flag = 0;
+    RBIPC_ATOMIC(uint32_t) waiters = 0;
 
     /* 1. Parameter validation for rbipc_sync_wait_slot_registered */
     rbipc_sync_state_t state;
@@ -528,10 +527,10 @@ static void test_futex2_slot_waiting(void) {
 }
 
 typedef struct {
-    _Atomic uint32_t *futex_word;
-    _Atomic uint32_t *futex_waiters;
-    _Atomic bool started;
-    _Atomic bool woken;
+    RBIPC_ATOMIC(uint32_t *) futex_word;
+    RBIPC_ATOMIC(uint32_t *) futex_waiters;
+    RBIPC_ATOMIC(bool) started;
+    RBIPC_ATOMIC(bool) woken;
     uint32_t expected_val;
 } overflow_thread_arg_t;
 
@@ -539,7 +538,7 @@ static void *overflow_waiter_thread(void *arg) {
     overflow_thread_arg_t *targ = (overflow_thread_arg_t *)arg;
     rbipc_sync_register_waiter(targ->futex_waiters);
     atomic_store(&targ->started, true);
-    _Atomic uint32_t sflag = 0;
+    RBIPC_ATOMIC(uint32_t) sflag = 0;
     int rc = rbipc_futex_wait_or_shutdown(targ->futex_word, targ->expected_val,
                                           &sflag, 2000000000ULL);
     rbipc_sync_deregister_waiter(targ->futex_waiters);
@@ -550,8 +549,8 @@ static void *overflow_waiter_thread(void *arg) {
 }
 
 static void test_monotonic_counter_overflow_wake(void) {
-    _Atomic uint32_t futex_word = 0x7fffffffU; /* 2^31 - 1 */
-    _Atomic uint32_t futex_waiters = 0;
+    RBIPC_ATOMIC(uint32_t) futex_word = 0x7fffffffU; /* 2^31 - 1 */
+    RBIPC_ATOMIC(uint32_t) futex_waiters = 0;
 
     overflow_thread_arg_t arg = {.futex_word = &futex_word,
                                  .futex_waiters = &futex_waiters,

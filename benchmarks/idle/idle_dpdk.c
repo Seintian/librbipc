@@ -274,7 +274,7 @@ typedef struct {
     dpdk_ring_t *r;
     int strat;
     atomic_bool *stop;
-    _Atomic uint64_t *recv_ts;
+    RBIPC_ATOMIC(uint64_t *) recv_ts;
 } dpdk_wake_arg_t;
 
 static void *dpdk_wake_worker(void *p) {
@@ -297,7 +297,7 @@ static void *dpdk_wake_worker(void *p) {
 
 void run_dpdk_wake(dpdk_ring_t *r, int strat, uint64_t *wake_samples) {
     atomic_bool stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t recv_ts = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) recv_ts = 0;
     dpdk_wake_arg_t arg = {r, strat, &stop, &recv_ts};
 
     pthread_t th;
@@ -332,7 +332,7 @@ typedef struct {
     int strat;
     atomic_bool *start;
     atomic_bool *stop;
-    _Atomic uint64_t *cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } dpdk_idle_arg_t;
@@ -369,7 +369,7 @@ static void *dpdk_idle_worker(void *p) {
 double measure_dpdk_idle_cpu(dpdk_ring_t *r, int strat, long *vol_ctx,
                              long *invol_ctx) {
     atomic_bool start = false, stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t cpu_time_spent = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) cpu_time_spent = 0;
     dpdk_idle_arg_t arg = {r,       strat,    &start, &stop, &cpu_time_spent,
                            vol_ctx, invol_ctx};
 

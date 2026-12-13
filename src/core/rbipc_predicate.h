@@ -472,7 +472,8 @@ RBIPC_INLINE RBIPC_PURE bool rbipc_sync_is_expired(
  * @param[in] waiters Atomic counter of active futex waiters.
  * @return true if waiter count > 0, false otherwise.
  */
-RBIPC_INLINE bool rbipc_sync_has_waiters(const _Atomic uint32_t *waiters) {
+RBIPC_INLINE bool rbipc_sync_has_waiters(const RBIPC_ATOMIC(uint32_t *)
+                                             waiters) {
     return waiters != nullptr &&
            atomic_load_explicit(waiters, memory_order_acquire) > 0;
 }
@@ -484,7 +485,8 @@ RBIPC_INLINE bool rbipc_sync_has_waiters(const _Atomic uint32_t *waiters) {
  * @return true if @p waiters is NULL (defensive fallback) or waiter count > 0;
  * false if 0 waiters.
  */
-RBIPC_INLINE bool rbipc_sync_should_wake(const _Atomic uint32_t *waiters) {
+RBIPC_INLINE bool rbipc_sync_should_wake(const RBIPC_ATOMIC(uint32_t *)
+                                             waiters) {
     return !waiters || atomic_load_explicit(waiters, memory_order_acquire) > 0;
 }
 

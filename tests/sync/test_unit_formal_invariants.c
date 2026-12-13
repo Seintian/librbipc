@@ -37,7 +37,7 @@ typedef struct {
     uint32_t count;
 } inv_thread_ctx_t;
 
-static _Atomic uint64_t g_last_observed_read_ticket = 0;
+static RBIPC_ATOMIC(uint64_t) g_last_observed_read_ticket = 0;
 
 static void *inv_producer_thread(void *arg) {
     inv_thread_ctx_t *ctx = (inv_thread_ctx_t *)arg;
@@ -59,7 +59,7 @@ static void *inv_consumer_thread(void *arg) {
     rbipc_ring_t *ring = ctx->ring;
 
     for (uint32_t i = 0; i < ctx->count; ++i) {
-        uint64_t payload[2] = {};
+        uint64_t payload[2] = RBIPC_ZERO_INIT;
         uint32_t len = 0;
         int rc = rbipc_read(ring, payload, sizeof(payload), &len);
         assert(rc == RBIPC_OK);

@@ -147,7 +147,7 @@ void run_rbipc_lat(rbipc_env_t *env, uint64_t *samples) {
 typedef struct {
     rbipc_ring_t *r;
     atomic_bool *stop;
-    _Atomic uint64_t *recv_ts;
+    RBIPC_ATOMIC(uint64_t *) recv_ts;
 } rbipc_wake_arg_t;
 
 static void *rbipc_wake_worker(void *p) {
@@ -171,7 +171,7 @@ static void *rbipc_wake_worker(void *p) {
 
 void run_rbipc_wake(rbipc_env_t *env, uint64_t *wake_samples) {
     atomic_bool stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t recv_ts = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) recv_ts = 0;
     rbipc_wake_arg_t arg = {env->ring_ab_cons, &stop, &recv_ts};
 
     pthread_t th;
@@ -208,7 +208,7 @@ typedef struct {
     rbipc_ring_t *r;
     atomic_bool *start;
     atomic_bool *stop;
-    _Atomic uint64_t *cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } rbipc_idle_arg_t;
@@ -245,7 +245,7 @@ static void *rbipc_idle_worker(void *p) {
 double measure_rbipc_idle_cpu(rbipc_env_t *env, long *vol_ctx,
                               long *invol_ctx) {
     atomic_bool start = false, stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t cpu_time_spent = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) cpu_time_spent = 0;
     rbipc_idle_arg_t arg = {env->ring_ab_cons, &start,  &stop,
                             &cpu_time_spent,   vol_ctx, invol_ctx};
 

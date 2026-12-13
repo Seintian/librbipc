@@ -21,7 +21,6 @@
 #include <assert.h>
 #include <errno.h>
 #include <sched.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,10 +55,10 @@ static_assert(sizeof(proc_msg_t) == SLOT_SIZE,
               "proc_msg_t must match SLOT_SIZE");
 
 typedef struct {
-    _Atomic uint32_t start_flag;
-    _Atomic uint32_t total_consumed;
-    _Atomic uint32_t error_count;
-    _Atomic uint8_t received[NUM_PRODUCERS][MSGS_PER_PRODUCER];
+    RBIPC_ATOMIC(uint32_t) start_flag;
+    RBIPC_ATOMIC(uint32_t) total_consumed;
+    RBIPC_ATOMIC(uint32_t) error_count;
+    RBIPC_ATOMIC(uint8_t) received[NUM_PRODUCERS][MSGS_PER_PRODUCER];
 } proc_coordination_t;
 
 static void run_producer_process(uint32_t producer_id,

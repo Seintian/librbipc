@@ -6,7 +6,7 @@
 #include "comp_common.h"
 
 result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "%s", label ? label : "librbipc");
     r.msgsz = 8;
     r.iters = iters;
@@ -102,7 +102,7 @@ result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
 }
 
 result_t bench_rte_lat(uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "rte_ring (DPDK alg)");
     r.msgsz = 8;
     r.iters = iters;
@@ -147,7 +147,7 @@ result_t bench_rte_lat(uint64_t iters) {
 }
 
 result_t bench_disruptor_lat(uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "LMAX Disruptor");
     r.msgsz = 8;
     r.iters = iters;
@@ -198,7 +198,7 @@ result_t bench_disruptor_lat(uint64_t iters) {
 }
 
 result_t bench_mq_lat(uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "POSIX mqueue");
     r.msgsz = 8;
     r.iters = iters;
@@ -221,7 +221,7 @@ result_t bench_mq_lat(uint64_t iters) {
         mq_close(mba);
         _exit(0);
     } else {
-        char ping[8] = {};
+        char ping[8] = RBIPC_ZERO_INIT;
         for (uint64_t i = 0; i < iters; i++) {
             uint64_t t0 = comp_get_ns();
             mq_send(mab, ping, 8, MQ_PRIO);
@@ -251,7 +251,7 @@ result_t bench_mq_lat(uint64_t iters) {
 }
 
 result_t bench_uds_lat(uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "AF_UNIX DGRAM");
     r.msgsz = 8;
     r.iters = iters;
@@ -260,7 +260,7 @@ result_t bench_uds_lat(uint64_t iters) {
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
     assert(samp != nullptr);
     char buf[16];
-    char ping[8] = {};
+    char ping[8] = RBIPC_ZERO_INIT;
 
     pid_t pid = fork();
     if (pid == 0) {

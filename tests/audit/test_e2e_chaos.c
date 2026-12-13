@@ -108,8 +108,8 @@ int main(void) {
      */
     assert(rbipc_set_lease_timeout(ring, 30000000ULL) == RBIPC_OK);
 
-    pid_t producers[CHAOS_PRODUCERS] = {};
-    pid_t consumers[CHAOS_CONSUMERS] = {};
+    pid_t producers[CHAOS_PRODUCERS] = RBIPC_ZERO_INIT;
+    pid_t consumers[CHAOS_CONSUMERS] = RBIPC_ZERO_INIT;
 
     for (int i = 0; i < CHAOS_PRODUCERS; ++i) {
         pid_t p = fork();

@@ -343,7 +343,7 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
     pubsub_thread_arg_t arg1 = {.sub = sub,
                                 .timeout_ns = 2000000000ULL, /* 2s */
                                 .rc = -999,
-                                .payload = {},
+                                .payload = RBIPC_ZERO_INIT,
                                 .seq = 0};
     pthread_t th1;
     assert(pthread_create(&th1, nullptr, pubsub_waiter_thread, &arg1) == 0);
@@ -365,7 +365,7 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
     pubsub_thread_arg_t arg2 = {.sub = sub,
                                 .timeout_ns = 2000000000ULL, /* 2s */
                                 .rc = -999,
-                                .payload = {},
+                                .payload = RBIPC_ZERO_INIT,
                                 .seq = 0};
     pthread_t th2;
     assert(pthread_create(&th2, nullptr, pubsub_waiter_thread, &arg2) == 0);
@@ -570,7 +570,7 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
 
     /* Subsequent publish on ticket 5 works cleanly via rbipc_sub_read_copy */
     assert(rbipc_publish(ring, "after_abort", 12) == RBIPC_OK);
-    char copy_buf[32] = {};
+    char copy_buf[32] = RBIPC_ZERO_INIT;
     assert(rbipc_sub_read_copy(sub, copy_buf, sizeof(copy_buf), &len, &seq) ==
            RBIPC_OK);
     assert(seq == 5 && len == 12 && strcmp(copy_buf, "after_abort") == 0);

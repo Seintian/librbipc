@@ -7,10 +7,10 @@
 #include "comp_common.h"
 
 struct disruptor_ring {
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t prod_cursor;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t prod_claim;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t work_sequence;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t cons_gating;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) prod_cursor;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) prod_claim;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) work_sequence;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) cons_gating;
     uint32_t capacity;
     uint32_t mask;
 };

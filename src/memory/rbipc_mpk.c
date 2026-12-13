@@ -51,7 +51,7 @@ bool rbipc_mpk_available(void) {
      * invoked concurrently by multiple threads; the idempotent write (1 or 0)
      * converges so relaxed ordering is sufficient.
      */
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
     if (cd != -1) {
         return cd == 1;
@@ -190,8 +190,9 @@ void rbipc_mpk_destroy(rbipc_ring_t *ring) {
  * write-disable bit when the outermost window closes.
  */
 #define RBIPC_MPK_MAX_KEYS 16U
-static thread_local uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] = {};
-static thread_local uint32_t s_mpk_saved_wd_mask = 0U;
+static RBIPC_THREAD_LOCAL uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] =
+    RBIPC_ZERO_INIT;
+static RBIPC_THREAD_LOCAL uint32_t s_mpk_saved_wd_mask = 0U;
 
 /**
  * @brief Temporarily enables write permissions to the data ring via WRPKRU.

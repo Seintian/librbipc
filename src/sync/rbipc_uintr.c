@@ -40,6 +40,6 @@ bool rbipc_uintr_available(void) {
  *          #GP(0) (SIGSEGV). Until full UITT sender/receiver registration is
  *          wired, this function safely refuses to emit SENDUIPI.
  */
-bool rbipc_uintr_signal_peer(uint64_t) {
+bool rbipc_uintr_signal_peer(RBIPC_UNUSED_PARAM(uint64_t, target_vector)) {
     return false;
 }

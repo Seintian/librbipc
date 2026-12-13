@@ -34,14 +34,15 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
         }
     }
 
-    struct msghdr msg = {};
+    struct msghdr msg = RBIPC_ZERO_INIT;
     char dummy = 'R';
     struct iovec iov = {.iov_base = &dummy, .iov_len = sizeof(dummy)};
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    alignas(struct cmsghdr) char
-        stack_cmsg[CMSG_SPACE(RBIPC_IPC_STACK_FDS * sizeof(int))] = {};
+    alignas(alignof(struct cmsghdr)) char
+        stack_cmsg[CMSG_SPACE(RBIPC_IPC_STACK_FDS * sizeof(int))] =
+            RBIPC_ZERO_INIT;
     char *cmsg_buf = stack_cmsg;
     size_t control_len = CMSG_SPACE(count * sizeof(int));
     if (count > RBIPC_IPC_STACK_FDS) {
@@ -109,14 +110,14 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
         out_fds[i] = -1;
     }
 
-    struct msghdr msg = {};
+    struct msghdr msg = RBIPC_ZERO_INIT;
     char dummy = 0;
     struct iovec iov = {.iov_base = &dummy, .iov_len = sizeof(dummy)};
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    alignas(struct cmsghdr) char
-        cmsg_buf[CMSG_SPACE(RBIPC_IPC_MAX_FDS * sizeof(int))] = {};
+    alignas(alignof(struct cmsghdr)) char
+        cmsg_buf[CMSG_SPACE(RBIPC_IPC_MAX_FDS * sizeof(int))] = RBIPC_ZERO_INIT;
     msg.msg_control = cmsg_buf;
     msg.msg_controllen = sizeof(cmsg_buf);
 
@@ -337,7 +338,7 @@ int rbipc_ipc_get_peer_cred(int socket_fd, rbipc_peer_cred_t *out_cred) {
         return RBIPC_ERR_INVAL;
     }
 #ifdef SO_PEERCRED
-    struct ucred cred = {};
+    struct ucred cred = RBIPC_ZERO_INIT;
     socklen_t len = sizeof(cred);
     if (getsockopt(socket_fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
         return RBIPC_ERR_SYS;

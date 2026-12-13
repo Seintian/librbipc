@@ -13,6 +13,7 @@
 
 #include "rbipc.h"
 #include "../bench_common.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>

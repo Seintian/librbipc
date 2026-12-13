@@ -44,7 +44,6 @@ extern "C" {
  */
 #define RBIPC_CXL_DEV_MODE 0660
 
-#include <stdatomic.h>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <cpuid.h>
 #endif
@@ -97,7 +96,7 @@ static inline void rbipc_flush_clflush(const void *addr) {
 
 static inline void rbipc_clwb(RBIPC_MAYBE_UNUSED const void *addr) {
 #if defined(__x86_64__) || defined(_M_X64)
-    static _Atomic int clwb_cap = -1;
+    static RBIPC_ATOMIC(int) clwb_cap = -1;
     int cap = atomic_load_explicit(&clwb_cap, memory_order_acquire);
     if (RBIPC_UNLIKELY(cap == -1)) {
         unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;

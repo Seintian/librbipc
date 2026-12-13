@@ -163,8 +163,8 @@ static_assert(offsetof(rbipc_dma_desc_t, xfer_size) == 32U,
  *        hardware when an operation completes.
  */
 typedef struct rbipc_dma_completion {
-    alignas(32) _Atomic uint8_t
-        status;          /**< Completion status (0x01 = success, else error) */
+    alignas(32) RBIPC_ATOMIC(
+        uint8_t) status; /**< Completion status (0x01 = success, else error) */
     uint8_t reserved[7]; /**< Reserved */
     uint64_t bytes_completed; /**< Bytes successfully transferred */
     uint64_t reserved2;       /**< Reserved */

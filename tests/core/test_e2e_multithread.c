@@ -8,7 +8,6 @@
 #include <stdint.h>
 #include <assert.h>
 #include <pthread.h>
-#include <stdatomic.h>
 
 #define NUM_PRODUCERS 4
 #define NUM_CONSUMERS 2
@@ -25,7 +24,7 @@ typedef struct {
     uint32_t producer_id;
 } producer_arg_t;
 
-static _Atomic uint32_t g_consumed_count;
+static RBIPC_ATOMIC(uint32_t) g_consumed_count;
 
 static void *producer_worker(void *arg) {
     producer_arg_t *parg = (producer_arg_t *)arg;

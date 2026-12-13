@@ -328,8 +328,8 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
     }
 
     if (flags & RBIPC_FLAG_SOA) {
-        _Atomic uint64_t *soa_seqs = nullptr;
-        _Atomic uint32_t *soa_lens = nullptr;
+        RBIPC_ATOMIC(uint64_t *) soa_seqs = nullptr;
+        RBIPC_ATOMIC(uint32_t *) soa_lens = nullptr;
         size_t help_bytes =
             (flags & RBIPC_FLAG_WAIT_FREE)
                 ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
@@ -861,7 +861,7 @@ int rbipc_get_slot_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
      * into a single ALU load/add/store and eliminating branch misprediction
      * penalties.
      */
-    uint32_t state_counts[8] = {};
+    uint32_t state_counts[8] = RBIPC_ZERO_INIT;
 
     for (uint32_t i = 0; i < cap; ++i) {
         rbipc_slot_t *slot = &ring->slots[i];

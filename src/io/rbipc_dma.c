@@ -25,7 +25,6 @@
 
 #include <dirent.h>
 #include <fcntl.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -44,7 +43,7 @@
  */
 bool rbipc_dma_available(void) {
 #if defined(__x86_64__)
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
     if (cd != -1) {
         return cd == 1;
@@ -84,7 +83,7 @@ typedef struct rbipc_dsa_wq {
 
 static rbipc_dsa_wq_t g_dsa_wq = {.fd = -1, .portal = nullptr};
 /* 0 = uninitialized, 1 = initializing, 2 = ready, -1 = failed */
-static _Atomic int g_dsa_wq_state = 0;
+static RBIPC_ATOMIC(int) g_dsa_wq_state = 0;
 
 /**
  * @brief Initialize the DSA work-queue context.
@@ -172,7 +171,7 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
  */
 static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
                               size_t len) {
-    rbipc_dma_completion_t comp = {};
+    rbipc_dma_completion_t comp = RBIPC_ZERO_INIT;
     atomic_init(&comp.status, 0U);
 
     rbipc_dma_desc_t desc;

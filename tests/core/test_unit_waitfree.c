@@ -74,7 +74,7 @@ static void test_waitfree_lifecycle(void) {
     rc = rbipc_write(ring, test_msg, sizeof(test_msg));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[128] = {};
+    char recv_buf[128] = RBIPC_ZERO_INIT;
     uint32_t bytes_read = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &bytes_read);
     assert(rc == RBIPC_OK);
@@ -105,7 +105,7 @@ static void test_waitfree_cooperative_slow_path(void) {
     assert(rc == RBIPC_OK);
 
     /* Consume and verify */
-    char read_buf[64] = {};
+    char read_buf[64] = RBIPC_ZERO_INIT;
     uint32_t read_len = 0;
     rc = rbipc_read(ring, read_buf, sizeof(read_buf), &read_len);
     assert(rc == RBIPC_OK);
@@ -215,7 +215,7 @@ static void test_waitfree_packed_helping(void) {
     rc = rbipc_write(ring, packed_msg, sizeof(packed_msg));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[64] = {};
+    char recv_buf[64] = RBIPC_ZERO_INIT;
     uint32_t bytes_read = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &bytes_read);
     assert(rc == RBIPC_OK);

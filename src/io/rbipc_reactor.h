@@ -22,7 +22,6 @@
 #include "rbipc_attr.h"
 #include "rbipc_internal.h"
 
-#include <stdatomic.h>
 #include <unistd.h>
 
 /**

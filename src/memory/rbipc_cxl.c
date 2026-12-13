@@ -37,7 +37,7 @@
  * 0) converges so relaxed ordering is sufficient.
  */
 bool rbipc_cxl_available(void) {
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
     if (cd != -1) {
         return cd == 1;

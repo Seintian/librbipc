@@ -32,7 +32,7 @@ static void test_dma_param_validation(void) {
         rbipc_create(nullptr, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
 
-    char buf[64] = {};
+    char buf[64] = RBIPC_ZERO_INIT;
     assert(rbipc_write_dma(nullptr, buf, sizeof(buf)) == RBIPC_ERR_INVAL);
     assert(rbipc_write_dma(ring, nullptr, sizeof(buf)) == RBIPC_ERR_INVAL);
     assert(rbipc_write_dma(ring, buf, 0) == RBIPC_ERR_INVAL);
@@ -56,7 +56,7 @@ static void test_dma_small_payload(void) {
     rc = rbipc_write_dma(ring, msg, sizeof(msg));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[128] = {};
+    char recv_buf[128] = RBIPC_ZERO_INIT;
     uint32_t bytes_read = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &bytes_read);
     assert(rc == RBIPC_OK);

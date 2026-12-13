@@ -8,7 +8,7 @@
 result_t bench_rbipc_tput(size_t msgsz, uint64_t iters,
                           transfer_semantic_t mode, uint32_t flags,
                           const char *label) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "%s", label ? label : "librbipc");
     r.msgsz = msgsz;
     r.iters = iters;
@@ -94,7 +94,7 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters,
 
 result_t bench_rte_tput(size_t msgsz, uint64_t iters,
                         transfer_semantic_t mode) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "rte_ring (DPDK alg)");
     r.msgsz = msgsz;
     r.iters = iters;
@@ -151,7 +151,7 @@ result_t bench_rte_tput(size_t msgsz, uint64_t iters,
 
 result_t bench_disruptor_tput(size_t msgsz, uint64_t iters,
                               transfer_semantic_t mode) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "LMAX Disruptor");
     r.msgsz = msgsz;
     r.iters = iters;
@@ -209,7 +209,7 @@ result_t bench_disruptor_tput(size_t msgsz, uint64_t iters,
 }
 
 result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "POSIX mqueue");
     if (msgsz > 8192)
         msgsz = 8192;
@@ -269,7 +269,7 @@ result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
 }
 
 result_t bench_uds_tput(size_t msgsz, uint64_t iters) {
-    result_t r = {};
+    result_t r = RBIPC_ZERO_INIT;
     snprintf(r.name, sizeof(r.name), "AF_UNIX DGRAM");
     if (msgsz > 65536)
         msgsz = 65536;

@@ -151,7 +151,7 @@ RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_clock_monotonic_ns(void) {
  * @return System virtual memory page size in bytes.
  */
 RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_page_size(void) {
-    static _Atomic size_t s_page_size = 0;
+    static RBIPC_ATOMIC(size_t) s_page_size = 0;
     size_t ps = atomic_load_explicit(&s_page_size, memory_order_acquire);
     if (RBIPC_LIKELY(ps != 0)) {
         return ps;
@@ -177,7 +177,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_page_size(void) {
  * on ppc64le.
  */
 RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
-    static _Atomic size_t s_huge_page_size = 0;
+    static RBIPC_ATOMIC(size_t) s_huge_page_size = 0;
     size_t hps = atomic_load_explicit(&s_huge_page_size, memory_order_acquire);
     if (RBIPC_LIKELY(hps != 0)) {
         return hps;
@@ -249,7 +249,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
  * validation.
  */
 RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_cache_line_size(void) {
-    static _Atomic size_t s_cache_line = 0;
+    static RBIPC_ATOMIC(size_t) s_cache_line = 0;
     size_t cls = atomic_load_explicit(&s_cache_line, memory_order_acquire);
     if (RBIPC_LIKELY(cls != 0)) {
         return cls;
@@ -278,7 +278,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_cache_line_size(void) {
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
 RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l2_cache_size(void) {
-    static _Atomic int64_t s_l2 = -1;
+    static RBIPC_ATOMIC(int64_t) s_l2 = -1;
     int64_t l2 = atomic_load_explicit(&s_l2, memory_order_acquire);
     if (RBIPC_LIKELY(l2 >= 0)) {
         return (size_t)l2;
@@ -300,7 +300,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l2_cache_size(void) {
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
 RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l3_cache_size(void) {
-    static _Atomic int64_t s_l3 = -1;
+    static RBIPC_ATOMIC(int64_t) s_l3 = -1;
     int64_t l3 = atomic_load_explicit(&s_l3, memory_order_acquire);
     if (RBIPC_LIKELY(l3 >= 0)) {
         return (size_t)l3;
@@ -321,7 +321,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l3_cache_size(void) {
  *          the result atomically. Falls back to 1 when unavailable.
  */
 RBIPC_NODISCARD RBIPC_INLINE uint32_t rbipc_online_cores(void) {
-    static _Atomic uint32_t s_cores = 0;
+    static RBIPC_ATOMIC(uint32_t) s_cores = 0;
     uint32_t cores = atomic_load_explicit(&s_cores, memory_order_acquire);
     if (RBIPC_LIKELY(cores != 0)) {
         return cores;
@@ -353,7 +353,7 @@ RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_rdtsc(void) {
  * Zen 5+).
  */
 RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_waitpkg(void) {
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     int c = atomic_load_explicit(&cached, memory_order_acquire);
     if (RBIPC_LIKELY(c != -1)) {
         return c == 1;
@@ -416,7 +416,7 @@ RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_waitpkg(void) {
  * @return True if host CPU supports WFET (ARMv8.7-A / ARMv9.2-A+).
  */
 RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_wfxt(void) {
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     int c = atomic_load_explicit(&cached, memory_order_acquire);
     if (RBIPC_LIKELY(c != -1)) {
         return c == 1;

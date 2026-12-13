@@ -53,7 +53,7 @@ void rbipc_ns_to_timespec(uint64_t ns, struct timespec *RBIPC_RESTRICT ts) {
  * address.
  */
 RBIPC_LEAF
-int rbipc_futex_wait(_Atomic uint32_t *uaddr, uint32_t val,
+int rbipc_futex_wait(RBIPC_ATOMIC(uint32_t *) uaddr, uint32_t val,
                      const struct timespec *RBIPC_RESTRICT timeout) {
     if (RBIPC_UNLIKELY(rbipc_is_null(uaddr))) {
         return -EINVAL;
@@ -71,7 +71,7 @@ int rbipc_futex_wait(_Atomic uint32_t *uaddr, uint32_t val,
  * @brief Wakes up to @p count waiters on process-shared futex address.
  */
 RBIPC_LEAF
-int rbipc_futex_wake(_Atomic uint32_t *uaddr, int count) {
+int rbipc_futex_wake(RBIPC_ATOMIC(uint32_t *) uaddr, int count) {
     if (RBIPC_UNLIKELY(rbipc_is_null(uaddr))) {
         return -EINVAL;
     }
@@ -84,7 +84,7 @@ int rbipc_futex_wake(_Atomic uint32_t *uaddr, int count) {
 }
 
 static inline const uint32_t *rbipc_futex_low32_addr(
-    const _Atomic uint64_t *slot_seq) {
+    const RBIPC_ATOMIC(uint64_t *) slot_seq) {
     const char *base = (const char *)slot_seq;
 #if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
     return (const uint32_t *)(base + RBIPC_U64_LOW32_OFFSET);
@@ -94,7 +94,7 @@ static inline const uint32_t *rbipc_futex_low32_addr(
 }
 
 RBIPC_LEAF
-int rbipc_futex_wake_slot(const _Atomic uint64_t *slot_seq, int count) {
+int rbipc_futex_wake_slot(const RBIPC_ATOMIC(uint64_t *) slot_seq, int count) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot_seq))) {
         return -EINVAL;
     }
@@ -110,7 +110,7 @@ int rbipc_futex_wake_slot(const _Atomic uint64_t *slot_seq, int count) {
 RBIPC_LEAF
 bool rbipc_futex_has_waitv(void) {
 #if defined(__linux__) && defined(SYS_futex_waitv)
-    static _Atomic int s_has_waitv = -1;
+    static RBIPC_ATOMIC(int) s_has_waitv = -1;
     int cached = atomic_load_explicit(&s_has_waitv, memory_order_acquire);
     if (RBIPC_LIKELY(cached != -1)) {
         return cached == 1;
@@ -139,7 +139,7 @@ bool rbipc_futex_has_waitv(void) {
 RBIPC_LEAF
 bool rbipc_futex2_has_u64(void) {
 #if defined(__linux__) && defined(SYS_futex_waitv)
-    static _Atomic int s_has_u64 = -1;
+    static RBIPC_ATOMIC(int) s_has_u64 = -1;
     int cached = atomic_load_explicit(&s_has_u64, memory_order_acquire);
     if (RBIPC_LIKELY(cached != -1)) {
         return cached == 1;
@@ -233,8 +233,8 @@ RBIPC_INLINE int rbipc_futex_normalize_wait_status(int rc) {
 }
 
 RBIPC_LEAF
-int rbipc_futex_wait_or_shutdown(_Atomic uint32_t *uaddr, uint32_t val,
-                                 const _Atomic uint32_t *shutdown_flag,
+int rbipc_futex_wait_or_shutdown(RBIPC_ATOMIC(uint32_t *) uaddr, uint32_t val,
+                                 const RBIPC_ATOMIC(uint32_t *) shutdown_flag,
                                  uint64_t timeout_ns) {
     if (RBIPC_UNLIKELY(rbipc_is_null(uaddr))) {
         return RBIPC_ERR_INVAL;
@@ -276,9 +276,9 @@ int rbipc_futex_wait_or_shutdown(_Atomic uint32_t *uaddr, uint32_t val,
 
 RBIPC_LEAF
 int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-    const _Atomic uint64_t *slot_seq, uint64_t expected_seq,
-    _Atomic uint32_t *proxy_seq, const _Atomic uint32_t *shutdown_flag,
-    uint64_t timeout_ns) {
+    const RBIPC_ATOMIC(uint64_t *) slot_seq, uint64_t expected_seq,
+    RBIPC_ATOMIC(uint32_t *) proxy_seq,
+    const RBIPC_ATOMIC(uint32_t *) shutdown_flag, uint64_t timeout_ns) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot_seq))) {
         return RBIPC_ERR_INVAL;
     }
@@ -355,9 +355,10 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
 }
 
 RBIPC_LEAF
-int rbipc_futex2_wait_slot_or_shutdown(const _Atomic uint64_t *slot_seq,
+int rbipc_futex2_wait_slot_or_shutdown(const RBIPC_ATOMIC(uint64_t *) slot_seq,
                                        uint64_t expected_seq,
-                                       const _Atomic uint32_t *shutdown_flag,
+                                       const RBIPC_ATOMIC(uint32_t *)
+                                           shutdown_flag,
                                        uint64_t timeout_ns) {
     return rbipc_futex2_wait_slot_or_proxy_or_shutdown(
         slot_seq, expected_seq, nullptr, shutdown_flag, timeout_ns);

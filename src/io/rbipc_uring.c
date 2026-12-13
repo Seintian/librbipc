@@ -102,13 +102,13 @@ bool rbipc_uring_available(void) {
      * invoked concurrently by multiple threads; the idempotent write (1 or 0)
      * converges so relaxed ordering is sufficient.
      */
-    static _Atomic int cached = -1;
+    static RBIPC_ATOMIC(int) cached = -1;
     const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
     if (cd != -1) {
         return cd == 1;
     }
 
-    struct rbipc_io_uring_params p = {};
+    struct rbipc_io_uring_params p = RBIPC_ZERO_INIT;
     long fd = syscall(SYS_io_uring_setup, RBIPC_URING_DEFAULT_ENTRIES, &p);
     bool supported = (fd >= 0);
     if (supported) {
@@ -179,7 +179,7 @@ int rbipc_uring_create_ex(
         return RBIPC_ERR_INVAL;
     }
 
-    struct rbipc_io_uring_params p = {};
+    struct rbipc_io_uring_params p = RBIPC_ZERO_INIT;
     p.flags = flags;
 
     long fd = syscall(SYS_io_uring_setup, entries, &p);

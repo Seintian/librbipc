@@ -47,7 +47,7 @@ static void test_isolated_ring_lifecycle(void) {
     rc = rbipc_write(ring, test_data, sizeof(test_data));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[128] = {};
+    char recv_buf[128] = RBIPC_ZERO_INIT;
     uint32_t bytes_read = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &bytes_read);
     assert(rc == RBIPC_OK);

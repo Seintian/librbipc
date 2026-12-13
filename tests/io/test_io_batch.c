@@ -24,8 +24,8 @@ static void test_batch_validation(void) {
     uint32_t reserved = 0;
     rbipc_rovec_t rovecs[BATCH_CAPACITY];
     uint32_t acquired = 0;
-    uint64_t tickets[16] = {};
-    uint32_t lens[16] = {};
+    uint64_t tickets[16] = RBIPC_ZERO_INIT;
+    uint32_t lens[16] = RBIPC_ZERO_INIT;
 
     /* NULL / invalid argument tests */
     assert(rbipc_reserve_write_batch(nullptr, 4, iovecs, &reserved) ==

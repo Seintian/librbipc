@@ -139,6 +139,15 @@
 #endif
 #endif
 #if defined(__GNUC__) || defined(__clang__)
+typedef bool atomic_bool;
+typedef int atomic_int;
+typedef unsigned int atomic_uint;
+typedef long atomic_long;
+typedef unsigned long atomic_ulong;
+typedef long long atomic_llong;
+typedef unsigned long long atomic_ullong;
+typedef size_t atomic_size_t;
+typedef uintptr_t atomic_uintptr_t;
 typedef enum rbipc_memory_order {
     memory_order_relaxed = __ATOMIC_RELAXED,
     memory_order_consume = __ATOMIC_CONSUME,

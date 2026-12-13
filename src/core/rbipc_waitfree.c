@@ -25,7 +25,6 @@
 #include "rbipc_sync.h"
 #include "rbipc_arch.h"
 
-#include <stdatomic.h>
 #include <string.h>
 
 /**

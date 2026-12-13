@@ -6,10 +6,10 @@
 #include "idle_common.h"
 
 struct lmax_ring {
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t prod_cursor;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t prod_claim;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t work_sequence;
-    alignas(CACHE_LINE_SIZE) _Atomic int64_t cons_gating;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) prod_cursor;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) prod_claim;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) work_sequence;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(int64_t) cons_gating;
     uint32_t capacity;
     uint32_t mask;
 
@@ -304,7 +304,7 @@ typedef struct {
     lmax_ring_t *d;
     lmax_strat_t strat;
     atomic_bool *stop;
-    _Atomic uint64_t *recv_ts;
+    RBIPC_ATOMIC(uint64_t *) recv_ts;
 } lmax_wake_arg_t;
 
 static void *lmax_wake_worker(void *p) {
@@ -322,7 +322,7 @@ static void *lmax_wake_worker(void *p) {
 
 void run_lmax_wake(lmax_ring_t *d, lmax_strat_t strat, uint64_t *wake_samples) {
     atomic_bool stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t recv_ts = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) recv_ts = 0;
     lmax_wake_arg_t arg = {d, strat, &stop, &recv_ts};
 
     pthread_t th;
@@ -354,7 +354,7 @@ typedef struct {
     lmax_strat_t strat;
     atomic_bool *start;
     atomic_bool *stop;
-    _Atomic uint64_t *cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } lmax_idle_arg_t;
@@ -403,7 +403,7 @@ static void *lmax_idle_worker(void *p) {
 double measure_lmax_idle_cpu(lmax_ring_t *d, lmax_strat_t strat, long *vol_ctx,
                              long *invol_ctx) {
     atomic_bool start = false, stop = false;
-    alignas(CACHE_LINE_SIZE) _Atomic uint64_t cpu_time_spent = 0;
+    alignas(CACHE_LINE_SIZE) RBIPC_ATOMIC(uint64_t) cpu_time_spent = 0;
     lmax_idle_arg_t arg = {d,       strat,    &start, &stop, &cpu_time_spent,
                            vol_ctx, invol_ctx};
 

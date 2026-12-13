@@ -21,7 +21,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdatomic.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -35,8 +34,8 @@
 #endif
 
 static rbipc_hardware_profile_t s_profile;
-static _Atomic int s_profile_state =
-    0; /* 0 = uninit, 1 = initializing, 2 = ready */
+static RBIPC_ATOMIC(int)
+    s_profile_state = 0; /* 0 = uninit, 1 = initializing, 2 = ready */
 
 static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \

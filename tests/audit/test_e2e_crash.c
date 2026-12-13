@@ -12,7 +12,6 @@
 #include <signal.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <stdatomic.h>
 
 #define TEST_CRASH_NAME "/rbipc_crash_test"
 
