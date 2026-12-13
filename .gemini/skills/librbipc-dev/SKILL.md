@@ -1,38 +1,7 @@
 ---
 name: librbipc-dev
-description: Development, verification, QEMU emulation, and Remote SLURM benchmarking workflow for librbipc.
+description: >-
+  Mirror of .agents/skills/librbipc-dev/SKILL.md for legacy .gemini/skills lookup.
 ---
 
-# `librbipc` Development & Verification Skill
-
-## 1. Resume & Atomic Commit Discipline
-- Always read `ROADMAP.md` first and check `git status -s && git log --oneline -n 5`.
-- Every logical fix/feature/optimization MUST be a single atomic conventional commit (`fix(scope): ...`, `perf(scope): ...`, `refactor(scope): ...`, `build(scope): ...`, `docs(scope): ...`).
-- Update `ROADMAP.md` checkboxes and commit SHAs after each landed iteration.
-- Update `ARCHITECTURE.md` and Doxygen comments whenever layout, concurrency invariants, or hardware assumptions change.
-
-## 2. Token-Efficient Verification Commands
-Strip verbose build/test logs to final summary lines:
-- Host GCC + tests: `make CC=gcc clean all test | tail -n 25`
-- Host Clang build: `make CC=clang clean all | tail -n 15`
-- Sanitizers: `make asan | tail -n 25` and `make tsan | tail -n 25`
-- Static analysis: `make clang-tidy | tail -n 20`
-- Formatting: `clang-format --dry-run --Werror <files>`
-
-## 3. Hardware-Specific QEMU Verification (Docker)
-Use `Dockerfile.qemu` (`librbipc-qemu` image) to test ISA/arch paths unavailable on the host PC:
-- `make qemu-x86-avx512` — `qemu-x86_64 -cpu max` (CLWB, WAITPKG, PKU, AVX2, SSE4.2)
-- `make qemu-arm64` — `aarch64-linux-gnu-gcc` + `qemu-aarch64` (ARM64 NEON, weak memory ordering)
-- `make qemu-arm64-128b` — ARM64 with `-DRBIPC_CACHE_LINE=128U` (Apple/ThunderX cache-line geometry)
-
-## 4. Remote SLURM Cluster Protocol (Compute Nodes)
-- Access: `ssh <user>@<slurm-host>` (off-hours only, never during daytime lessons).
-- **STRICT QUOTA RULE**: `$HOME` has strict GB and inode limits. Stage builds/benchmarks ONLY in node-local `/tmp` or `$TMPDIR`.
-- Check `quota -v` before and after every session.
-- **MANDATORY CLEANUP**: `rm -rf` all temporary build/benchmark directories on both frontend and compute nodes before disconnecting.
-
-## 5. Git Hooks
-Enable repository hooks locally:
-```bash
-git config core.hooksPath .githooks
-```
+See `.agents/skills/librbipc-dev/SKILL.md` and root `AGENTS.md` for the authoritative workspace workflow, pre/post-iteration benchmark protocol, QEMU verification matrix, and SLURM cluster rules.

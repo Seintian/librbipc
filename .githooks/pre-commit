@@ -6,9 +6,9 @@ if ! command -v clang-format >/dev/null 2>&1; then
     exit 0
 fi
 
-STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(c|h|cpp|hpp)$' || true)
-if [ -z "${STAGED_FILES}" ]; then
+mapfile -t STAGED_FILES < <(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(c|h|cpp|hpp)$' || true)
+if [ "${#STAGED_FILES[@]}" -eq 0 ]; then
     exit 0
 fi
 
-clang-format --dry-run --Werror ${STAGED_FILES}
+clang-format --dry-run --Werror "${STAGED_FILES[@]}"

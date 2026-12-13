@@ -1,0 +1,22 @@
+# `librbipc` Workspace Agent Rules
+
+These rules apply automatically to all agent sessions in `/home/chrst/repos/librbipc`.
+
+## 1. Resumable Roadmap & Atomic Commit Discipline
+- **Single Source of Truth**: Always read `ROADMAP.md` and run `git status -s && git log --oneline -n 5` before making edits.
+- **Resumable State**: Mark the active iteration `[/]` while in progress and `[x]` with its commit SHA once verified. Record pre- and post-iteration test & benchmark summaries.
+- **Atomic Conventional Commits**: Every logical fix, feature, refactor, or optimization MUST be its own atomic conventional commit (`fix(scope): ...`, `perf(scope): ...`, `refactor(scope): ...`, `build(scope): ...`, `docs(scope): ...`, `chore(scope): ...`).
+
+## 2. Pre- & Post-Iteration Verification Gates
+- Every code iteration MUST be tested and benchmarked **before and after** changes:
+  - Build & unit/E2E tests: `make CC=gcc clean all test` and `make CC=clang clean all test`
+  - Sanitizers: `make asan` and `make tsan`
+  - Static analysis & formatting: `make clang-tidy` and `clang-format --dry-run --Werror <changed-files>`
+  - Benchmarks: run targeted `bin/bench_librbipc_isolated` workloads and restore `benchmarks/results/home_pc/isolated_benchmark.json` unless intentionally updating published results.
+
+## 3. Core Engineering & Hardware Portability Invariants
+- **ABI v2 Geometry**: `rbipc_shm_header_t` is 11 cache lines (`11 * RBIPC_CACHE_LINE`, 704 B on 64 B hosts) with 2x-cache-line separation for hot `write_ticket` / `read_ticket`. Control region layout order is `header -> slots -> [help_slots] -> [soa_seqs -> soa_lens] -> data_map`.
+- **SoA Parity**: Any mutation to `slot->sequence` (including audit/crash recovery, lease revocation, poison, abort, PubSub) MUST keep `ring->soa_seqs[idx]` synchronized (and flush via `rbipc_clwb` + `rbipc_clwb_fence` when `ring->is_cxl`).
+- **Hardware Adaptability**: Never hardcode host-specific geometry (cache line size, page size, huge page size, TSC GHz, PAUSE cycles, ISA extensions). Respect `RBIPC_CACHE_LINE` (64 B and 128 B), endianness (`le32toh`/`le64toh`), musl/glibc portability, and ARM64/RISC-V weak memory ordering.
+- **Public ABI Parity**: Every `RBIPC_API` function in `include/*.h` MUST match `scripts/librbipc.sym` 1-to-1.
+- **Documentation Parity**: Keep `ARCHITECTURE.md`, `README.md`, `BENCHMARKS.md`, `CHANGELOG.md`, and Doxygen comments synchronized with code changes.

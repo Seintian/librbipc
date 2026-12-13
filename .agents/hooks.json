@@ -1,0 +1,16 @@
+{
+  "clang-format-guard": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./hooks/check_format.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

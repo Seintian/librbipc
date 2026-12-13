@@ -6,9 +6,14 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `v1.2.0` (`b90ab94`) published → `v2.0.0` (`01d3c8c`, `82d5422`, `988cb8c`, `099d99b`, `5bb58c8` + release.yml fix)
-- **Active Phase**: Complete (`v1.2.0` + `v2.0.0` published)
-- **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
+- **Last Landed Commit**: `e70c1e8` (`perf(soa): add contiguous soa_lens array for zero-slot-touch unpacked SoA`)
+- **Active Phase**: Phase 5 — Exhaustive Multi-Layer Audit Remediation, SoA Completion & DevOps Hardening (v2.1.0-dev)
+- **Next Uncompleted Iteration**: `5.1` (`fix(platform,memory): ...`)
+- **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
+  - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
+  - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
+  - Ptr-8B `[TRUSTED][PACKED]` 2P-2C: **17.66 Mops/s** (56.63 ns/op)
+  - Batch-32 `[TRUSTED][PACKED]` 2P-2C: **17.31 Mops/s** (57.78 ns/op)
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -180,7 +185,84 @@
   - **Implementation**: Update `ARCHITECTURE.md`, `BENCHMARKS.md`, `README.md`, and Doxygen comments; verify `make docs` (via Docker Doxygen) emits 0 warnings.
   - **Post-Turn Gate**: Clean Doxygen build, markdownlint-clean docs, full CI matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `valgrind`, `qemu-x86-avx512`, `qemu-arm64`, `qemu-arm64-128b`).
 
-- [x] **3.6 / 4.x (`v2.0.0` MAJOR ABI v2)** — Commits: `01d3c8c` (compacted header + 128B hot-ticket separation, batch-32: 89.59 Mops/s / 11.16 ns/op), `82d5422` (`rbipc_uring_create_ex`), `988cb8c` (opt-in `RBIPC_FLAG_SOA` single-load SIMD), `099d99b` + `5bb58c8` (`v2.0.0` release).
+- [x] **3.6 / 4.x (`v2.0.0` MAJOR ABI v2)** — Commits: `01d3c8c` (compacted header + 128B hot-ticket separation, batch-32: 89.59 Mops/s / 11.16 ns/op), `82d5422` (`rbipc_uring_create_ex`), `988cb8c` (opt-in `RBIPC_FLAG_SOA` single-load SIMD), `099d99b` + `5bb58c8` (`v2.0.0` release), `ce11b92` (release CI SONAME), `564768f` (`soa_seqs` authoritative in trusted mode), `e70c1e8` (`soa_lens` contiguous unpacked SoA).
   - **Opts**: `O8`, `O1`
   - **Pre-Turn**: Branch `rfc/abi-v2-soa`; prototype SoA `sequence[capacity]` (8 B/slot) + compacted `rbipc_shm_header_t` + 128 B hot-ticket spacing.
   - **Post-Turn Gate**: Benchmark on WSL2 + Remote SLURM cluster (multi-socket `perf c2c`); merge only if empirical gains justify `RBIPC_VERSION = 2`.
+
+---
+
+### Phase 5 — Exhaustive Multi-Layer Audit Remediation, SoA Completion & DevOps Hardening
+
+> Every iteration below is atomic, resumable (`[ ]` pending, `[/]` in progress, `[x]` landed + SHA), and gated by pre- and post-iteration tests & benchmarks.
+
+- [x] **5.0** `chore(agent,hooks): add AGENTS.md, migrate skill to .agents/skills, add hooks.json, and harden git hooks` — Commit: `_pending_this_turn_`
+  - **Findings**: Workspace discovery gap (`.gemini/skills/` not auto-discovered by Antigravity; missing root `AGENTS.md` and `.agents/hooks.json`), unquoted `${STAGED_FILES}` in `.githooks/pre-commit`, missing Clang test & `pkg-config --validate` in `.githooks/pre-push`.
+  - **Implementation**: Add `AGENTS.md`, `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json` + `.agents/hooks/check_format.sh`, harden `.githooks/*`, and record Phase 5 resumable plan in `ROADMAP.md`.
+  - **Post-Turn Gate**: Verify `hooks.json` syntax, hook executable permissions, and clean `git status`.
+
+- [ ] **5.1** `fix(platform,memory): fix WRPKRU memory clobber, MPK mseal/MT/musl, CRC32C endian/UB, HugeTLB vmem/shm, and TSC/RISC-V portability` — Commit: `_pending_`
+  - **Pre-Turn**: Baseline GCC/Clang tests + `bench_librbipc_isolated`.
+  - **Implementation**:
+    - `src/memory/rbipc_mpk.h`: add `"memory"` clobber to `rdpkru`/`wrpkru`.
+    - `src/memory/rbipc_mpk.c`: skip `pkey_free(data_pkey)` when `is_sealed`; guard glibc `pkey_*` for musl/non-x86_64; handle `ENOSPC` in `rbipc_mpk_available()`; clear `AD` bit alongside `WD` in `rbipc_mpk_allow_write()`.
+    - `src/platform/rbipc_arch.h`: eliminate strict aliasing UB & big-endian corruption in `rbipc_crc32c_sw`/`arm` (`memcpy` + `le32toh`/`le64toh`); guard `_SC_LEVEL*` with `#ifdef`; fix RISC-V `pause` HINT encoding; check `clock_gettime`; save/restore `errno` in `rbipc_huge_page_size()`.
+    - `src/platform/rbipc_hardware.c`: clamp Method 1/2 `tsc_ticks_per_ns >= 1`; guard `l3 * 3` overflow; reject `0` in `ONLINE_CORES`/`TSC_FREQ` overrides.
+    - `src/memory/rbipc_shm.c/.h`: track `used_hugetlb` on `memfd_create` fallback; check `trunc_size < total_size` overflow; fix off-by-one `slot_size` bound; align `rbipc_shm_seal` docstring.
+    - `src/memory/rbipc_vmem.c`: hugepage-aligned double-mapping reservation when `data_size >= huge_page_size`; add `SIZE_MAX / 2` guard & `mseal`-tolerant unmap in `rbipc_vmem_unmap_double()`.
+    - `src/memory/rbipc_cxl.c/.h`: add `O_CLOEXEC`, add `RBIPC_FLAG_SOA` to `known_flags`, include `<stdatomic.h>` unconditionally.
+    - `src/memory/rbipc_stream.c`: scope `rbipc_stream_copy_avx2_blocks` inside `#if defined(__GNUC__) || defined(__clang__)`.
+    - Tests: exercise actual streaming threshold (`>= 256 KB`) in `test_unit_stream.c`; replace hardcoded `RBIPC_HUGE_PAGE_2MB` in `test_unit_shm.c`.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make clang-tidy`, and `bench_librbipc_isolated`.
+
+- [ ] **5.2** `fix(sync,futex,uintr): fix Dekker wake fence, futex_word TOCTOU, -EINTR collision, ARM64 LDAXR alignment, deadline overflow, and UINTR guard` — Commit: `_pending_`
+  - **Pre-Turn**: Capture pre-iteration `test_unit_sync` + `bench_librbipc_isolated`.
+  - **Implementation**:
+    - `src/sync/rbipc_sync.c/.h`: insert `rbipc_sync_fast_wake_fence()` in `rbipc_sync_dispatch_wake()`; saturate `deadline_ns` addition in `rbipc_sync_state_init()`; enforce deadline in `rbipc_sync_backoff_adaptive()`; move `rbipc_get_tsc_ticks_per_ns()` before `UMONITOR`; fix ARM64 `ldaxr %w0` 32-bit alignment + `sevl; wfe`; pass pre-scan `expected_futex_val` into `rbipc_sync_wait_registered_or_shutdown()`.
+    - `src/sync/rbipc_futex.c/.h`: map `-EINTR` to `RBIPC_OK` and unknown negative errnos to `RBIPC_ERR_SYS` (closing `-EINTR == RBIPC_ERR_FULL` collision); fix `rbipc_futex_has_waitv()` seccomp `EPERM` probe; snapshot `proxy_seq` before re-check in fallback path; avoid `FUTEX2_SIZE_U64` wait/wake mismatch; fix 32-bit `time_t` saturation.
+    - `src/sync/rbipc_uintr.c`: guard `SENDUIPI` against unregistered `#GP(0)` and allow valid vector `0` when registered.
+    - Tests: revive dead NULL-waiters sub-test in `test_unit_sync.c:86`, replace `{}` with `{0}`, add `-EINTR` & deadline-overflow tests.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
+
+- [ ] **5.3** `fix(core,io,audit): fix Zero-Trust SoA recovery hangs, release lease guard, batch stale-ticket deadlock, FAA shutdown deadlock, and WAIT_FREE+ISOLATED` — Commit: `_pending_`
+  - **Pre-Turn**: Capture pre-iteration tests + `bench_librbipc_isolated` (1P-1C & 2P-2C).
+  - **Implementation**:
+    - `src/audit/rbipc_audit.c/.h`: mirror `soa_seqs[idx]` (+ CXL `clwb`/`clwb_fence`) on every recovery/poison/lease-revocation; fix `rbipc_audit_check_and_heal_ticket_hole()` packed `slot->state` check; use `le32toh`/`le64toh`.
+    - `src/io/rbipc_batch.c`: fix line 693 `rbipc_batch_scan_ready()`; reload stale ticket on `avail == 0` in write/read batch loops; snapshot `futex_seq` before post-registration scan; call `rbipc_waitfree_cooperative_help(ring)`; fix CXL flushes (`soa_seqs` in Zero-Trust+SoA, drop redundant `soa_lens` flush on release).
+    - `src/io/rbipc_io.c/.h`: guard `soa_seqs` store/flush/wake on `if (!released) return RBIPC_ERR_TIMEOUT;`; avoid clobbering `soa_lens`/`slot->state` before CAS check in `rbipc_abort_write()`; fix FAA shutdown abandonment; return `RBIPC_ERR_POISONED` in `TRUSTED|PACKED` single-slot read; prefetch `seq_ptr`/`len_ptr` in `TRUSTED|SOA`; stamp/CAS `consumer_pid` in Zero-Trust+Packed; fix CXL flushes.
+    - `src/core/rbipc_waitfree.c`: wrap payload `memcpy` in MPK allow/deny when `ring->is_isolated`; prevent help-slot leak on timeout and reclaim dead `owner_pid` entries.
+    - `src/core/rbipc_ring.c`: fix `rbipc_get_slot_stats()` for `TRUSTED|PACKED|SOA` and `TRUSTED` unpacked; reject invalid wait policy `3`; flush `shutdown_flag` on CXL.
+    - `src/io/rbipc_simd.c`, `rbipc_dma.c`, `rbipc_uring.c`: TSan-safe SoA SIMD guard; fix signed `start_t + k` overflow UB; bounded spin + `IDXD_OP_FLAG_CC` in DSA dispatch; zero `io_uring_params` on retry.
+    - Tests: add Zero-Trust+SoA, `TRUSTED|SOA` unpacked (`soa_lens`), `abort_write`+SoA, `get_slot_stats`+SoA, MPMC batch contention, `WAIT_FREE|ISOLATED`, `test_e2e_chaos` progress check, and SoA SIMD parity tests.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
+
+- [ ] **5.4** `fix(ipc,pubsub): fix PubSub wrap-around abort deadlock, seqlock torn reads, NULL-arg hang, SoA/CXL support, and SCM_RIGHTS MSG_CTRUNC FD leak` — Commit: `_pending_`
+  - **Pre-Turn**: Capture pre-iteration `test_unit_pubsub` / `test_unit_ipc` + `bench_librbipc_isolated`.
+  - **Implementation**:
+    - `src/ipc/rbipc_pubsub.c`: PubSub-specific poison helper for wrap-around `rbipc_publish_abort()`; seqlock pre-write sequence invalidation for tear-free `rbipc_sub_validate()`/`rbipc_sub_read_copy()`; NULL output validation in `rbipc_sub_read()`; `RBIPC_FLAG_SOA` and full `RBIPC_FLAG_CXL` support.
+    - `src/ipc/rbipc_ipc.c`: close all received FDs on `MSG_CTRUNC`; add `MSG_NOSIGNAL`, `#include <stdlib.h>`, `CMSG_LEN(0)`, and `errno` preservation.
+    - `include/rbipc_pubsub.h` & `include/rbipc.h`: align `rbipc_sub_create()` docstring, add `RBIPC_NODISCARD` on `rbipc_stream_copy()`, remove `RBIPC_PURE` from `rbipc_shm_hugetlb_available()`, fix Doxygen blocks & `RBIPC_CACHE_LINE` comment.
+    - Tests: add wrap-around abort, concurrent seqlock copy, NULL-arg `rbipc_sub_read`, SoA PubSub, and `MSG_CTRUNC` FD-leak tests.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
+
+- [ ] **5.5** `fix(tools,benchmarks): add ABI v2 SoA support, fix hugepages MADV_DONTNEED corruption, MPMC benchmark deadlocks, and portability` — Commit: `_pending_`
+  - **Pre-Turn**: Build all tools & benchmarks cleanly.
+  - **Implementation**:
+    - `tools/rbipc_stat.c`: add `is_soa` to JSON/Prometheus/Human output; default `opt_slots = false` + `--no-slots`; fix `-w` missing-arg handling; run `--audit` inside `--watch`.
+    - `tools/rbipc_telemetry_stress.c`: clean up resources on error and check `pthread_create()`.
+    - `benchmarks/architecture/arch_hugepages.c`: fix `data_base` mask corruption and pre-fault `ring_std` before timer `t2`.
+    - `benchmarks/bench_librbipc_isolated.c` & `benchmarks/suite/suite_mpmc.c`: fix `lcm(num_prods, num_cons)` / `(total/np)*np` MPMC deadlocks; add `--soa` flag; guard x86 `pause`; fix `BENCH_MODE_COPY` & volatile sink.
+    - `benchmarks/architecture/arch_pubsub.c`, `arch_simd.c`, `arch_batching.c`, `comp_throughput.c`, `comp_latency.c`, `idle/idle_common.h`: fix 8B multiplier & delivered count, guard x86 SIMD/asm, fix core pinning, attach rings after `fork()`.
+  - **Post-Turn Gate**: Build & smoke-test all benchmarks (including `--soa`) and tools; `make clang-tidy`.
+
+- [ ] **5.6** `fix(build,ci,scripts): fix Makefile C++ EXTRA_CFLAGS/valgrind/docs/changelog/format/LTO, Doxyfile, Dockerfiles, CI, and Python scripts` — Commit: `_pending_`
+  - **Pre-Turn**: Capture pre-iteration build/install/pkg-config checks.
+  - **Implementation**:
+    - `Makefile`: pass `$(EXTRA_CFLAGS)` + `CXXFLAGS` to C++ test rule; fix `valgrind`/`docs`/`format` error masking; add `| $(BUILDDIR)` to `docs`; make `changelog` non-destructive; remove `-flto` from sanitizer/coverage `LDFLAGS` & fix parallel `clean test` race; remove hardcoded `-checks=` in `clang-tidy`; fix `compile_commands.json` prereqs & `CXX`/`MARCH`; update `DIST_FILES` & comment; remove duplicate `.PHONY` and stray `.d` files in `bin/`.
+    - `librbipc.pc.in`, `Doxyfile`, `Dockerfile`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/*`, `.editorconfig`, `.gitignore`, `.clangd`.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make install/uninstall` + `pkg-config --validate`, `make clang-tidy`, `python3 scripts/inspect_codebase.py`.
+
+- [ ] **5.7** `docs(arch,readme,changelog): synchronize README, ARCHITECTURE, BENCHMARKS, PROFILING_ANALYSIS, and CHANGELOG with ABI v2 + SoA` — Commit: `_pending_`
+  - **Pre-Turn**: Verify code/API/benchmark parity against docs.
+  - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
+  - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).
