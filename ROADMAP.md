@@ -14,6 +14,13 @@
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 2P-2C: **17.66 Mops/s** (56.63 ns/op)
   - Batch-32 `[TRUSTED][PACKED]` 2P-2C: **17.31 Mops/s** (57.78 ns/op)
+- **Post-Phase-5 Verified Results (WSL2 i5-10400F 5C/10T, GCC 14.2.0 `-flto=auto`, Clang 19.1.7, ASan/UBSan, TSan, clang-tidy, clang-format)**:
+  - Batch-32 `[TRUSTED][PACKED][SOA]` 1P-1C: **110.34 Mops/s** (9.06 ns/op, **+21.6%** vs AoS baseline)
+  - Batch-32 `[TRUSTED][SOA]` (unpacked `soa_lens`) 1P-1C: **105.89 Mops/s** (9.44 ns/op)
+  - Batch-32 `[TRUSTED][PACKED]` (AoS) 1P-1C: **89.41 Mops/s** (11.18 ns/op)
+  - Ptr-8B `[TRUSTED][PACKED]` 2P-2C: **18.75 Mops/s** (53.32 ns/op, **+6.2%** vs baseline)
+  - Batch-32 `[TRUSTED][PACKED]` 2P-2C: **17.38 Mops/s** (57.55 ns/op)
+  - Full CI matrix: GCC 38/38, Clang 38/38, ASan/UBSan 38/38, TSan 38/38 (with UB-free atomic SoA SIMD), `clang-tidy` 0 errors, `clang-format` 0 violations, `inspect_codebase.py` 99/99 symbols (0 leaks).
 - **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
@@ -262,7 +269,7 @@
     - `librbipc.pc.in`, `Doxyfile`, `Dockerfile`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/*`, `.editorconfig`, `.gitignore`, `.clangd`.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make install/uninstall` + `pkg-config --validate`, `make clang-tidy`, `python3 scripts/inspect_codebase.py`.
 
-- [x] **5.7** `docs(arch,readme,changelog): synchronize README, ARCHITECTURE, BENCHMARKS, PROFILING_ANALYSIS, and CHANGELOG with ABI v2 + SoA` — Commit: `_landing_`
+- [x] **5.7** `docs(arch,readme,changelog): synchronize README, ARCHITECTURE, BENCHMARKS, PROFILING_ANALYSIS, and CHANGELOG with ABI v2 + SoA` — Commit: `61fdbb1`
   - **Pre-Turn**: Verify code/API/benchmark parity against docs.
   - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
   - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).

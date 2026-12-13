@@ -20,13 +20,18 @@
 #include <vector>
 
 // Enforce layout invariants in C++
-static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE, "rbipc_slot_t size mismatch in C++");
-static_assert(alignof(rbipc_slot_t) == RBIPC_CACHE_LINE, "rbipc_slot_t alignment mismatch in C++");
-static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0, "rbipc_shm_header_t size mismatch in C++");
-static_assert(alignof(rbipc_shm_header_t) == RBIPC_CACHE_LINE, "rbipc_shm_header_t alignment mismatch in C++");
+static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE,
+              "rbipc_slot_t size mismatch in C++");
+static_assert(alignof(rbipc_slot_t) == RBIPC_CACHE_LINE,
+              "rbipc_slot_t alignment mismatch in C++");
+static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0,
+              "rbipc_shm_header_t size mismatch in C++");
+static_assert(alignof(rbipc_shm_header_t) == RBIPC_CACHE_LINE,
+              "rbipc_shm_header_t alignment mismatch in C++");
 
 int main() {
-    std::cout << "[test_unit_cpp_compat] Testing C++ public API integration..." << '\n';
+    std::cout << "[test_unit_cpp_compat] Testing C++ public API integration..."
+              << '\n';
 
     const std::string ring_name = "/rbipc_cpp_compat_test";
     const size_t capacity = 64;
@@ -46,7 +51,8 @@ int main() {
         for (int i = 0; i < msg_count; ++i) {
             char buf[256] = {};
             uint32_t len = 0;
-            int ret = rbipc_read_timeout(ring, buf, sizeof(buf), &len, 1000000000ULL);
+            int ret =
+                rbipc_read_timeout(ring, buf, sizeof(buf), &len, 1000000000ULL);
             assert(ret == RBIPC_OK);
             assert(len == sizeof(int));
             int val = 0;
@@ -62,7 +68,8 @@ int main() {
     }
 
     consumer_thread.join();
-    std::cout << "  [cpp_spsc] Transmitted " << msg_count << " messages across C++ threads successfully." << '\n';
+    std::cout << "  [cpp_spsc] Transmitted " << msg_count
+              << " messages across C++ threads successfully." << '\n';
 
     // 3. Test PubSub subscriber integration in C++
     rbipc_sub_t *sub = nullptr;
@@ -78,7 +85,7 @@ int main() {
     uint64_t sub_ticket = 0;
     rc = rbipc_sub_poll(sub, &sub_data, &sub_len, &sub_ticket);
     assert(rc == RBIPC_OK && sub_data != nullptr);
-    assert(std::string(static_cast<const char*>(sub_data)) == pub_msg);
+    assert(std::string(static_cast<const char *>(sub_data)) == pub_msg);
 
     rbipc_sub_destroy(sub);
     std::cout << "  [cpp_pubsub] Multicast broadcast validated." << '\n';
@@ -89,6 +96,8 @@ int main() {
     rc = rbipc_destroy(ring_name.c_str());
     assert(rc == RBIPC_OK);
 
-    std::cout << "[test_unit_cpp_compat] All C++ compatibility checks passed successfully." << '\n';
+    std::cout << "[test_unit_cpp_compat] All C++ compatibility checks passed "
+                 "successfully."
+              << '\n';
     return 0;
 }

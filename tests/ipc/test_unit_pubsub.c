@@ -546,7 +546,7 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
 
     /* Fill one full lap (4 messages) so slot 0..3 hold sequences 1..4 */
     for (int i = 0; i < 4; ++i) {
-        char msg[16];
+        char msg[32];
         snprintf(msg, sizeof(msg), "lap0_%d", i);
         assert(rbipc_publish(ring, msg, (uint32_t)strlen(msg) + 1) == RBIPC_OK);
         assert(rbipc_sub_poll(sub, &buf, &len, &seq) == RBIPC_OK);

@@ -515,8 +515,25 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
         if (RBIPC_UNLIKELY(idx + 8 > mask + 1)) {
             break;
         }
-        /* Single 512-bit contiguous load (1 cache line = 8 sequences!) */
-        __m512i vseq = _mm512_loadu_si512((const void *)&seqs[idx]);
+        /* Load 8 contiguous sequences from a single 64-byte cache line via
+         * standard C11/C23 relaxed atomics (UB-free & TSan-clean). */
+        __m512i vseq =
+            _mm512_set_epi64((long long)atomic_load_explicit(
+                                 &seqs[idx + 7], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 6], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 5], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 4], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 3], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 2], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 1], memory_order_relaxed),
+                             (long long)atomic_load_explicit(
+                                 &seqs[idx + 0], memory_order_relaxed));
         if (is_packed) {
             vseq = _mm512_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
         }
@@ -553,8 +570,17 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
         if (RBIPC_UNLIKELY(idx + 4 > mask + 1)) {
             break;
         }
-        /* Single 256-bit contiguous load (half cache line = 4 sequences!) */
-        __m256i vseq = _mm256_loadu_si256((const __m256i *)&seqs[idx]);
+        /* Load 4 contiguous sequences from half a cache line via standard
+         * C11/C23 relaxed atomics (UB-free & TSan-clean). */
+        __m256i vseq =
+            _mm256_set_epi64x((long long)atomic_load_explicit(
+                                  &seqs[idx + 3], memory_order_relaxed),
+                              (long long)atomic_load_explicit(
+                                  &seqs[idx + 2], memory_order_relaxed),
+                              (long long)atomic_load_explicit(
+                                  &seqs[idx + 1], memory_order_relaxed),
+                              (long long)atomic_load_explicit(
+                                  &seqs[idx + 0], memory_order_relaxed));
         if (is_packed) {
             vseq = _mm256_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
         }
@@ -588,7 +614,10 @@ static uint32_t rbipc_simd_scan_soa_neon(const _Atomic uint64_t *seqs,
         if (RBIPC_UNLIKELY(idx + 2 > mask + 1)) {
             break;
         }
-        uint64x2_t vseq = vld1q_u64((const uint64_t *)&seqs[idx]);
+        uint64x2_t vseq = {
+            atomic_load_explicit(&seqs[idx + 0], memory_order_relaxed),
+            atomic_load_explicit(&seqs[idx + 1], memory_order_relaxed),
+        };
         if (is_packed) {
             vseq = vshrq_n_u64(vseq, RBIPC_PACKED_SEQ_SHIFT);
         }
@@ -625,7 +654,6 @@ typedef uint32_t (*rbipc_simd_soa_fn)(const _Atomic uint64_t *seqs,
                                       uint64_t offset, bool is_packed);
 
 static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
-#if !defined(__SANITIZE_THREAD__)
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
     if (__builtin_cpu_supports("avx512f")) {
@@ -637,7 +665,6 @@ static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
 #endif
 #elif defined(__aarch64__)
     return rbipc_simd_scan_soa_neon;
-#endif
 #endif
     return rbipc_simd_scan_soa_scalar;
 }
