@@ -23,8 +23,10 @@
 #include "rbipc_arch.h"
 #include "rbipc_sync.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -91,26 +93,39 @@ static _Atomic int g_dsa_wq_state = 0;
  *          (no device, open/mmap error).
  */
 static int rbipc_dsa_wq_init(rbipc_dsa_wq_t *wq) {
-    /* Locate the first work-queue device node. The accel-config driver exposes
-     * one character device per configured work queue under /dev/dsa/. */
-    const char *wq_path = RBIPC_DSA_WQ_PATH;
-    int fd = open(wq_path, O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
+    /* Enumerate /dev/dsa/wq* character devices exposed by the idxd driver and
+     * open the first accessible shared work queue. */
+    DIR *dir = opendir(RBIPC_DSA_DEV_DIR);
+    if (!dir) {
         return -1;
     }
-
-    /* The submission portal is the WQ's MMIO region, exposed via mmap on the
-     * device fd. The portal size is one page. */
-    void *portal = mmap(NULL, RBIPC_DSA_PORTAL_SIZE, PROT_READ | PROT_WRITE,
-                        MAP_SHARED, fd, 0);
-    if (portal == MAP_FAILED) {
+    struct dirent *ent = NULL;
+    char wq_path[256];
+    while ((ent = readdir(dir)) != NULL) {
+        if (strncmp(ent->d_name, "wq", 2) != 0) {
+            continue;
+        }
+        int n = snprintf(wq_path, sizeof(wq_path), "%s/%s", RBIPC_DSA_DEV_DIR,
+                         ent->d_name);
+        if (n <= 0 || (size_t)n >= sizeof(wq_path)) {
+            continue;
+        }
+        int fd = open(wq_path, O_RDWR | O_CLOEXEC);
+        if (fd < 0) {
+            continue;
+        }
+        void *portal = mmap(NULL, RBIPC_DSA_PORTAL_SIZE, PROT_READ | PROT_WRITE,
+                            MAP_SHARED, fd, 0);
+        if (portal != MAP_FAILED) {
+            closedir(dir);
+            wq->fd = fd;
+            wq->portal = portal;
+            return 0;
+        }
         close(fd);
-        return -1;
     }
-
-    wq->fd = fd;
-    wq->portal = portal;
-    return 0;
+    closedir(dir);
+    return -1;
 }
 
 /**
@@ -177,14 +192,12 @@ static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
         return -1; /* SWQ full; caller falls back to streaming */
     }
 
-    /* Bounded poll on completion status byte to avoid infinite spin on HW
-     * reset/fault. */
+    /* Wait until hardware reports completion status (non-zero). The completion
+     * record resides on the stack, so we must not return while hardware holds
+     * its address. */
     uint8_t status = 0U;
-    for (uint32_t spins = 0; spins < 10000000U; ++spins) {
-        status = atomic_load_explicit(&comp.status, memory_order_acquire);
-        if (status != 0U) {
-            break;
-        }
+    while ((status = atomic_load_explicit(&comp.status,
+                                          memory_order_acquire)) == 0U) {
         rbipc_cpu_pause();
     }
 
@@ -192,29 +205,21 @@ static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
 }
 
 /**
- * @brief Reserve a slot, copy the payload, and commit the write.
- * @details Shared by the blocking and bounded-timeout DMA write paths. The
- *          reserve callback abstracts the timeout variant; the payload is
- *          copied with the hardware DMA pipeline when DSA is available, else
- *          the non-temporal streaming pipeline.
+ * @brief Reserve a slot, copy the payload via Intel DSA (or streaming
+ *        fallback), and commit the write.
  */
-typedef int (*rbipc_dma_reserve_fn)(rbipc_ring_t *ring, uint32_t len,
-                                    uint64_t timeout_ns, void **out_buf,
-                                    uint64_t *out_ticket);
-
 static int rbipc_dma_reserve_copy_commit(rbipc_ring_t *ring, const void *buf,
-                                         size_t len, uint64_t timeout_ns,
-                                         rbipc_dma_reserve_fn reserve) {
+                                         size_t len, uint64_t timeout_ns) {
     void *slot_buf = NULL;
     uint64_t ticket = 0;
-    int rc = reserve(ring, (uint32_t)len, timeout_ns, &slot_buf, &ticket);
+    int rc = rbipc_reserve_write_timeout(ring, (uint32_t)len, timeout_ns,
+                                         &slot_buf, &ticket);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         return rc;
     }
 
     /* Attempt hardware DMA dispatch when DSA is available; fall back to the
-     * streaming pipeline on any failure (no WQ, dispatch error, completion
-     * error). */
+     * streaming pipeline on any failure (no WQ, SWQ full, completion error). */
     rbipc_dsa_wq_t *wq = rbipc_dsa_wq_get();
     if (RBIPC_LIKELY(wq != NULL)) {
         if (rbipc_dma_dispatch(wq, slot_buf, buf, len) == 0) {
@@ -241,8 +246,7 @@ int rbipc_write_dma(rbipc_ring_t *ring, const void *buf, size_t len) {
         return rbipc_write_stream(ring, buf, (uint32_t)len, &stream_ticket);
     }
 
-    return rbipc_dma_reserve_copy_commit(ring, buf, len, UINT64_MAX,
-                                         rbipc_reserve_write_timeout);
+    return rbipc_dma_reserve_copy_commit(ring, buf, len, UINT64_MAX);
 }
 
 /**
@@ -260,6 +264,5 @@ int rbipc_write_dma_timeout(rbipc_ring_t *ring, const void *buf, size_t len,
                                           &stream_ticket);
     }
 
-    return rbipc_dma_reserve_copy_commit(ring, buf, len, timeout_ns,
-                                         rbipc_reserve_write_timeout);
+    return rbipc_dma_reserve_copy_commit(ring, buf, len, timeout_ns);
 }

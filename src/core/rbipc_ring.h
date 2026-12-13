@@ -62,10 +62,11 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_init_and_format_fd(
  * @return Pointer to the allocated and initialized ring handle, or @c NULL if
  * heap allocation fails.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD rbipc_ring_t *rbipc_ring_alloc_handle(
+RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_alloc_handle(
     int fd, const char *RBIPC_RESTRICT name, rbipc_shm_header_t *hdr,
     rbipc_slot_t *slots, void *ctrl_map, size_t ctrl_map_size, void *data_map,
-    size_t data_size, uint32_t roles, bool is_creator);
+    size_t data_size, uint32_t roles, bool is_creator,
+    rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
 /**
  * @brief Probes, inspects, and validates a shared memory object's header and

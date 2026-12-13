@@ -298,18 +298,21 @@ RBIPC_INLINE int rbipc_shm_create_anonymous(const char *name, mode_t mode,
 
     int fd = -1;
     bool used_hugetlb = false;
-    if ((flags & RBIPC_FLAG_HUGETLB) && rbipc_shm_hugetlb_available()) {
+    if (flags & RBIPC_FLAG_HUGETLB) {
+        if (!rbipc_shm_hugetlb_available()) {
+            return RBIPC_ERR_NOTSUP;
+        }
         fd = memfd_create(desc_name,
                           MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_HUGETLB);
-        if (fd >= 0) {
-            used_hugetlb = true;
+        if (fd < 0) {
+            return (errno == ENOMEM) ? RBIPC_ERR_NOMEM : RBIPC_ERR_NOTSUP;
         }
-    }
-    if (fd < 0) {
+        used_hugetlb = true;
+    } else {
         fd = memfd_create(desc_name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    }
-    if (fd < 0) {
-        return RBIPC_ERR_SYS;
+        if (fd < 0) {
+            return RBIPC_ERR_SYS;
+        }
     }
     int rc = rbipc_shm_fchmod_or_close(fd, rbipc_shm_resolve_mode(mode));
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
@@ -423,24 +426,6 @@ int rbipc_shm_create_ex(const char *RBIPC_RESTRICT name, size_t total_size,
 
     rc = rbipc_shm_truncate_file(fd, trunc_size);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-        /* If truncation failed on hugetlb fd, fallback gracefully to standard
-         * memfd */
-        if (used_hugetlb && !is_named) {
-            close(fd);
-            rc = rbipc_shm_create_anonymous(name, mode, 0, &fd, NULL);
-            if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-                return rc;
-            }
-            rc = rbipc_shm_truncate_file(fd, total_size);
-            if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-                int err = errno;
-                close(fd);
-                errno = err;
-                return rc;
-            }
-            *out_fd = fd;
-            return RBIPC_OK;
-        }
         int err = errno;
         close(fd);
         if (is_named && name)

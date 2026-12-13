@@ -171,15 +171,20 @@ static int rbipc_ring_map_regions(int fd, const rbipc_layout_t *layout,
     return RBIPC_OK;
 }
 
-rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
-                                      rbipc_shm_header_t *hdr,
-                                      rbipc_slot_t *slots, void *ctrl_map,
-                                      size_t ctrl_map_size, void *data_map,
-                                      size_t data_size, uint32_t roles,
-                                      bool is_creator) {
+int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
+                            rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
+                            void *ctrl_map, size_t ctrl_map_size,
+                            void *data_map, size_t data_size, uint32_t roles,
+                            bool is_creator,
+                            rbipc_ring_t **RBIPC_RESTRICT out_ring) {
+    if (RBIPC_UNLIKELY(!out_ring)) {
+        return RBIPC_ERR_INVAL;
+    }
+    *out_ring = NULL;
+
     rbipc_ring_t *ring = (rbipc_ring_t *)calloc(1, sizeof(rbipc_ring_t));
     if (RBIPC_UNLIKELY(!ring)) {
-        return NULL;
+        return RBIPC_ERR_NOMEM;
     }
 
     ring->fd = fd;
@@ -214,18 +219,14 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->soa_seqs = NULL;
     ring->soa_lens = NULL;
     if (ring->is_soa && ring->hdr && ring->slots) {
-        size_t soa_off = (size_t)ring->cached_capacity * sizeof(rbipc_slot_t);
-        if (ring->is_wait_free) {
-            soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
-        }
-        size_t seq_bytes = rbipc_align_up(
-            (size_t)ring->cached_capacity * sizeof(uint64_t), RBIPC_CACHE_LINE);
-        ring->soa_seqs = (_Atomic uint64_t *)((char *)ring->slots + soa_off);
-        ring->soa_lens =
-            (_Atomic uint32_t *)((char *)ring->soa_seqs + seq_bytes);
+        size_t help_bytes =
+            ring->is_wait_free
+                ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
+                : 0U;
+        rbipc_calc_soa_ptrs(ring->slots, ring->cached_capacity, help_bytes,
+                            &ring->soa_seqs, &ring->soa_lens);
     }
     ring->data_pkey = -1;
-    ring->ctrl_pkey = -1;
     ring->help_slot_index = UINT32_MAX;
 
     if (ring->is_wait_free && ring->hdr && ring->slots) {
@@ -236,7 +237,7 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
         int wf_rc = rbipc_waitfree_register_peer(ring);
         if (RBIPC_UNLIKELY(wf_rc != RBIPC_OK)) {
             free(ring);
-            return NULL;
+            return wf_rc;
         }
     }
 
@@ -247,13 +248,14 @@ rbipc_ring_t *rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
                 rbipc_waitfree_unregister_peer(ring);
             }
             free(ring);
-            return NULL;
+            return mpk_rc;
         }
     }
 
     rbipc_sync_init_process();
 
-    return ring;
+    *out_ring = ring;
+    return RBIPC_OK;
 }
 
 static void rbipc_ring_abort_create(int fd, const char *name, void *ctrl_map,
@@ -326,16 +328,13 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
     }
 
     if (flags & RBIPC_FLAG_SOA) {
-        size_t soa_off = (size_t)cap * sizeof(rbipc_slot_t);
-        if (flags & RBIPC_FLAG_WAIT_FREE) {
-            soa_off += (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
-        }
-        size_t seq_bytes =
-            rbipc_align_up((size_t)cap * sizeof(uint64_t), RBIPC_CACHE_LINE);
-        _Atomic uint64_t *soa_seqs =
-            (_Atomic uint64_t *)((char *)slots + soa_off);
-        _Atomic uint32_t *soa_lens =
-            (_Atomic uint32_t *)((char *)soa_seqs + seq_bytes);
+        _Atomic uint64_t *soa_seqs = NULL;
+        _Atomic uint32_t *soa_lens = NULL;
+        size_t help_bytes =
+            (flags & RBIPC_FLAG_WAIT_FREE)
+                ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
+                : 0U;
+        rbipc_calc_soa_ptrs(slots, cap, help_bytes, &soa_seqs, &soa_lens);
         bool is_packed = (flags & RBIPC_FLAG_PACKED) != 0;
         for (uint32_t i = 0; i < cap; ++i) {
             uint64_t init_seq = is_packed
@@ -355,13 +354,14 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
         rbipc_clwb_fence();
     }
 
-    rbipc_ring_t *ring = rbipc_ring_alloc_handle(fd, name, hdr, slots, ctrl_map,
-                                                 layout.data_offset, data_map,
-                                                 layout.data_size, roles, true);
-    if (RBIPC_UNLIKELY(!ring)) {
+    rbipc_ring_t *ring = NULL;
+    rc = rbipc_ring_alloc_handle(fd, name, hdr, slots, ctrl_map,
+                                 layout.data_offset, data_map, layout.data_size,
+                                 roles, true, &ring);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         rbipc_ring_abort_create(fd, name, ctrl_map, layout.data_offset,
                                 data_map, layout.data_size);
-        return RBIPC_ERR_NOMEM;
+        return rc;
     }
 
     /* Publish magic sentinel as the final step with release semantics */
@@ -401,7 +401,15 @@ static int rbipc_ring_create_instance(const char *name, size_t capacity,
         return rc;
     }
 
-    rbipc_shm_seal(fd);
+    int seal_rc = rbipc_shm_seal(fd);
+    if (RBIPC_UNLIKELY(seal_rc != RBIPC_OK && seal_rc != RBIPC_ERR_NOTSUP)) {
+        close(fd);
+        if ((flags & RBIPC_SHM_NAMED) ||
+            (!(flags & RBIPC_SHM_ANON) && name != NULL)) {
+            rbipc_shm_unlink(name);
+        }
+        return seal_rc;
+    }
 
     bool is_named = (flags & RBIPC_SHM_NAMED) ||
                     (!(flags & RBIPC_SHM_ANON) && name != NULL);
@@ -419,13 +427,7 @@ int rbipc_create_ex(const char *RBIPC_RESTRICT name, size_t capacity,
     if (RBIPC_UNLIKELY(!out_ring)) {
         return RBIPC_ERR_INVAL;
     }
-    uint32_t known_flags =
-        RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
-        RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |
-        RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |
-        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
-        RBIPC_FLAG_SOA;
-    if (RBIPC_UNLIKELY((flags & ~known_flags) != 0)) {
+    if (RBIPC_UNLIKELY((flags & ~RBIPC_KNOWN_CREATE_FLAGS) != 0)) {
         return RBIPC_ERR_INVAL;
     }
     if (RBIPC_UNLIKELY((flags & RBIPC_SHM_ANON) && (flags & RBIPC_SHM_NAMED))) {
@@ -446,14 +448,16 @@ int rbipc_create_ex(const char *RBIPC_RESTRICT name, size_t capacity,
     }
 
     /* Handle HugeTLB (dynamic system huge-page size) request with graceful
-     * fallback */
+     * fallback only on HugeTLB unavailability/allocation errors. */
     if (flags & RBIPC_FLAG_HUGETLB) {
         if (rbipc_shm_hugetlb_available()) {
             int h_rc = rbipc_ring_create_instance(
                 name, capacity, slot_size, flags, mode, roles,
                 rbipc_huge_page_size(), out_ring);
-            if (h_rc == RBIPC_OK) {
-                return RBIPC_OK;
+            if (h_rc == RBIPC_OK ||
+                (h_rc != RBIPC_ERR_NOTSUP && h_rc != RBIPC_ERR_NOMEM &&
+                 h_rc != RBIPC_ERR_SYS)) {
+                return h_rc;
             }
         }
         /* Graceful fallback: clear RBIPC_FLAG_HUGETLB and proceed with standard
@@ -550,13 +554,14 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
     rbipc_slot_t *slots =
         (rbipc_slot_t *)((char *)ctrl_map + sizeof(rbipc_shm_header_t));
 
-    rbipc_ring_t *ring = rbipc_ring_alloc_handle(
-        fd, NULL, hdr, slots, ctrl_map, layout.data_offset, data_map,
-        layout.data_size, role_flags, false);
-    if (RBIPC_UNLIKELY(!ring)) {
+    rbipc_ring_t *ring = NULL;
+    rc = rbipc_ring_alloc_handle(fd, NULL, hdr, slots, ctrl_map,
+                                 layout.data_offset, data_map, layout.data_size,
+                                 role_flags, false, &ring);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         rbipc_vmem_unmap_data(data_map, layout.data_size);
         rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
-        return RBIPC_ERR_NOMEM;
+        return rc;
     }
 
     rbipc_ring_register_roles(hdr, role_flags);

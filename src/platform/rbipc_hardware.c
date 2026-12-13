@@ -83,8 +83,7 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
     }
 
     /* Method 4: Calibrate against CLOCK_MONOTONIC with memory barriers */
-    struct timespec ts1, ts2;
-    clock_gettime(CLOCK_MONOTONIC, &ts1);
+    uint64_t t1_ns = rbipc_clock_monotonic_ns();
     __asm__ __volatile__("lfence" ::: "memory");
     uint64_t tsc1 = rbipc_rdtsc();
     __asm__ __volatile__("lfence" ::: "memory");
@@ -96,12 +95,10 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
     __asm__ __volatile__("lfence" ::: "memory");
     uint64_t tsc2 = rbipc_rdtsc();
     __asm__ __volatile__("lfence" ::: "memory");
-    clock_gettime(CLOCK_MONOTONIC, &ts2);
+    uint64_t t2_ns = rbipc_clock_monotonic_ns();
 
-    uint64_t elapsed_ns =
-        (uint64_t)(ts2.tv_sec - ts1.tv_sec) * RBIPC_NSEC_PER_SEC +
-        (uint64_t)(ts2.tv_nsec - ts1.tv_nsec);
-    if (elapsed_ns > 0 && tsc2 > tsc1) {
+    if (t2_ns > t1_ns && tsc2 > tsc1) {
+        uint64_t elapsed_ns = t2_ns - t1_ns;
         uint64_t computed = (tsc2 - tsc1) / elapsed_ns;
         if (computed > 0)
             return computed;

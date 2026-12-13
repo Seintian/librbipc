@@ -36,32 +36,9 @@
  *          reporting support.
  */
 bool rbipc_uintr_available(void) {
-#if defined(__x86_64__)
-    static _Atomic int cached = -1;
-    const int cd = atomic_load_explicit(&cached, memory_order_relaxed);
-    if (cd != -1) {
-        return cd == 1;
-    }
-
-    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
-    bool supported = false;
-    if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) {
-        /* EDX bit 5: UINTR (User Interrupts) */
-        if (edx & RBIPC_CPUID_EDX_UINTR_BIT) {
-#if defined(__NR_uintr_register_sender)
-            long rc = syscall(__NR_uintr_register_sender, -1, 0);
-            if (rc >= 0 || (errno != ENOSYS && errno != EOPNOTSUPP)) {
-                supported = true;
-            }
-#endif
-        }
-    }
-
-    atomic_store_explicit(&cached, supported ? 1 : 0, memory_order_relaxed);
-    return supported;
-#else
+    /* Mainline Linux does not yet merge UINTR UITT registration syscalls;
+     * report unavailable until full UITT sender/receiver lifecycle is wired. */
     return false;
-#endif
 }
 
 /**

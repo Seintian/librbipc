@@ -97,7 +97,6 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
     }
 
     ring->data_pkey = -1;
-    ring->ctrl_pkey = -1;
 
 #if RBIPC_HAS_GLIBC_PKEY
     if (rbipc_mpk_available()) {
@@ -130,22 +129,22 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
      * supports and applied the seal. This keeps teardown munmap() working for
      * the unsealed (no-mseal) case and avoids leaking real VMAs.
      */
-    if (rbipc_mseal_available() && ring->ctrl_map && ring->ctrl_map_size > 0 &&
-        ring->data_map && ring->data_size > 0) {
+    ring->is_sealed = false;
+    if (ring->ctrl_map && ring->ctrl_map_size > 0 && ring->data_map &&
+        ring->data_size > 0) {
         int seal_ctrl = rbipc_vmem_seal(ring->ctrl_map, ring->ctrl_map_size);
-        if (RBIPC_UNLIKELY(seal_ctrl != RBIPC_OK)) {
+        if (seal_ctrl == RBIPC_OK) {
+            int seal_data = rbipc_vmem_seal(ring->data_map, ring->data_size);
+            if (RBIPC_UNLIKELY(seal_data != RBIPC_OK)) {
+                ring->is_sealed = true;
+                rbipc_mpk_destroy(ring);
+                return seal_data;
+            }
+            ring->is_sealed = true;
+        } else if (RBIPC_UNLIKELY(seal_ctrl != RBIPC_ERR_NOTSUP)) {
             rbipc_mpk_destroy(ring);
             return seal_ctrl;
         }
-        int seal_data = rbipc_vmem_seal(ring->data_map, ring->data_size);
-        if (RBIPC_UNLIKELY(seal_data != RBIPC_OK)) {
-            ring->is_sealed = true;
-            rbipc_mpk_destroy(ring);
-            return seal_data;
-        }
-        ring->is_sealed = true;
-    } else {
-        ring->is_sealed = false;
     }
 
     return RBIPC_OK;
@@ -181,11 +180,9 @@ void rbipc_mpk_destroy(rbipc_ring_t *ring) {
      * pkey_alloc() to alias it to a future ring and break domain isolation. */
     if (ring->is_sealed) {
         ring->data_pkey = -1;
-        ring->ctrl_pkey = -1;
         return;
     }
     rbipc_mpk_free_key(&ring->data_pkey);
-    rbipc_mpk_free_key(&ring->ctrl_pkey);
 }
 
 /*

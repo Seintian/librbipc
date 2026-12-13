@@ -52,42 +52,6 @@ extern "C" {
 #define RBIPC_TSC_FREQ_SYSFS "/sys/devices/system/cpu/cpu0/tsc_freq_khz"
 
 /**
- * @def RBIPC_SPIN_COUNT_SKYLAKE
- * @brief PAUSE spin budget for Skylake/Ice Lake microarchitectures.
- */
-#define RBIPC_SPIN_COUNT_SKYLAKE 16U
-
-/**
- * @def RBIPC_CPU_MODEL_SKYLAKE_MOBILE
- * @brief CPUID model ID for Skylake mobile (family 6).
- */
-#define RBIPC_CPU_MODEL_SKYLAKE_MOBILE 0x4EU
-
-/**
- * @def RBIPC_CPU_MODEL_SKYLAKE_DESKTOP
- * @brief CPUID model ID for Skylake desktop (family 6).
- */
-#define RBIPC_CPU_MODEL_SKYLAKE_DESKTOP 0x5EU
-
-/**
- * @def RBIPC_CPU_MODEL_KABYLAKE_MOBILE
- * @brief CPUID model ID for Kaby Lake mobile (family 6).
- */
-#define RBIPC_CPU_MODEL_KABYLAKE_MOBILE 0x8EU
-
-/**
- * @def RBIPC_CPU_MODEL_KABYLAKE_DESKTOP
- * @brief CPUID model ID for Kaby Lake desktop (family 6).
- */
-#define RBIPC_CPU_MODEL_KABYLAKE_DESKTOP 0x9EU
-
-/**
- * @def RBIPC_CPU_MODEL_SKYLAKE_X
- * @brief CPUID model ID for Skylake-X (family 6).
- */
-#define RBIPC_CPU_MODEL_SKYLAKE_X 0x55U
-
-/**
  * @def RBIPC_STREAM_THRESHOLD_FLOOR
  * @brief Minimum non-temporal streaming threshold (bytes) to avoid L1/L2
  * thrashing.

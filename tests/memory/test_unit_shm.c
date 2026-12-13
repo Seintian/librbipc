@@ -183,15 +183,20 @@ static void test_shm_hugetlb_support_and_fallback(void) {
     printf("  [hugetlb] Kernel HugeTLB 2MB availability: %d\n",
            (int)hugetlb_avail);
 
-    /* 2. Direct shm_create_ex with RBIPC_FLAG_HUGETLB: must succeed (backed by
-     * hugetlb or graceful fallback) */
+    /* 2. Direct shm_create_ex with RBIPC_FLAG_HUGETLB: succeeds only when
+     * HugeTLB is actually available (graceful fallback lives in
+     * rbipc_create_ex so ring->is_hugetlb is never mis-stamped). */
     int fd_huge = -1;
     int rc = rbipc_shm_create_ex(
         NULL, 4096, RBIPC_SHM_ANON | RBIPC_FLAG_HUGETLB, 0, &fd_huge);
-    assert(rc == RBIPC_OK);
-    assert(fd_huge >= 0);
-    assert(rbipc_shm_seal(fd_huge) == RBIPC_OK);
-    rbipc_shm_close(fd_huge);
+    if (hugetlb_avail) {
+        assert(rc == RBIPC_OK);
+        assert(fd_huge >= 0);
+        assert(rbipc_shm_seal(fd_huge) == RBIPC_OK);
+        rbipc_shm_close(fd_huge);
+    } else {
+        assert(rc == RBIPC_ERR_NOTSUP || rc == RBIPC_ERR_NOMEM);
+    }
 
     /* 3. Incompatible flags: named shm + RBIPC_FLAG_HUGETLB must return
      * RBIPC_ERR_INVAL */

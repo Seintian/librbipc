@@ -213,8 +213,8 @@ int rbipc_write_stream_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
     int copy_rc = rbipc_stream_copy(buf, src, len);
     if (RBIPC_UNLIKELY(copy_rc != RBIPC_OK)) {
-        rbipc_abort_write(ring, *out_ticket);
-        return copy_rc;
+        int abort_rc = rbipc_abort_write(ring, *out_ticket);
+        return (abort_rc != RBIPC_OK) ? abort_rc : copy_rc;
     }
     return rbipc_commit_write(ring, *out_ticket, len);
 }

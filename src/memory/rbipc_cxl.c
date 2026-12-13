@@ -76,13 +76,7 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
                        capacity > RBIPC_MAX_CAPACITY)) {
         return RBIPC_ERR_INVAL;
     }
-    uint32_t known_flags =
-        RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
-        RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |
-        RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |
-        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
-        RBIPC_FLAG_SOA;
-    if (RBIPC_UNLIKELY((flags & ~known_flags) != 0)) {
+    if (RBIPC_UNLIKELY((flags & ~RBIPC_KNOWN_CREATE_FLAGS) != 0)) {
         return RBIPC_ERR_INVAL;
     }
     if (RBIPC_UNLIKELY((flags & RBIPC_FLAG_PACKED) &&

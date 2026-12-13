@@ -236,7 +236,7 @@
     - Tests: add Zero-Trust+SoA, `TRUSTED|SOA` unpacked (`soa_lens`), `abort_write`+SoA, `get_slot_stats`+SoA, MPMC batch contention, `WAIT_FREE|ISOLATED`, `test_e2e_chaos` progress check, and SoA SIMD parity tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [x] **5.4** `fix(ipc,pubsub): fix PubSub wrap-around abort deadlock, seqlock torn reads, NULL-arg hang, SoA/CXL support, and SCM_RIGHTS MSG_CTRUNC FD leak` — Commit: `_landing_`
+- [x] **5.4** `fix(ipc,pubsub): fix PubSub wrap-around abort deadlock, seqlock torn reads, NULL-arg hang, SoA/CXL support, and SCM_RIGHTS MSG_CTRUNC FD leak` — Commit: `5fbb95e`
   - **Pre-Turn**: Capture pre-iteration `test_unit_pubsub` / `test_unit_ipc` + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/ipc/rbipc_pubsub.c`: PubSub-specific poison helper for wrap-around `rbipc_publish_abort()`; seqlock pre-write sequence invalidation for tear-free `rbipc_sub_validate()`/`rbipc_sub_read_copy()`; NULL output validation in `rbipc_sub_read()`; `RBIPC_FLAG_SOA` and full `RBIPC_FLAG_CXL` support.
@@ -267,7 +267,7 @@
   - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
   - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).
 
-- [ ] **5.8** `refactor(core,memory,io,sync,platform): strip all remaining structural and logical workarounds across src/` — Commit: `_pending_`
+- [x] **5.8** `refactor(core,memory,io,sync,platform): strip all remaining structural and logical workarounds across src/` — Commit: `_landing_`
   - **Pre-Turn**: Capture pre-iteration tests & benchmarks.
   - **Implementation**:
     - `src/core/rbipc_ring.c` & `rbipc_internal.h`: return exact `int` status from `rbipc_ring_alloc_handle()` (no `NULL` -> `RBIPC_ERR_NOMEM` masking); unify HugeTLB fallback cleanly in `rbipc_create_ex()` (no silent fallback inside `rbipc_shm_create_ex()` that mis-stamps `is_hugetlb`); extract single-source-of-truth `RBIPC_KNOWN_CREATE_FLAGS` and `rbipc_calc_soa_ptrs()`; check `rbipc_shm_seal(fd)` return value properly.

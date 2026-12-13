@@ -276,14 +276,15 @@ int rbipc_vmem_seal(void *addr, size_t len) {
         return RBIPC_ERR_INVAL;
     }
 #ifdef SYS_mseal
-    if (rbipc_mseal_available()) {
-        long ret = syscall(SYS_mseal, addr, len, 0);
-        if (ret != 0) {
-            return RBIPC_ERR_SYS;
-        }
+    if (!rbipc_mseal_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+    long ret = syscall(SYS_mseal, addr, len, 0);
+    if (ret != 0) {
+        return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
     }
     return RBIPC_OK;
 #else
-    return RBIPC_OK;
+    return RBIPC_ERR_NOTSUP;
 #endif
 }

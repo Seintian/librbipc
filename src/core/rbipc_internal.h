@@ -87,8 +87,6 @@ struct rbipc_ring {
                                    is_soa). */
     int data_pkey; /**< Hardware protection key for data payload buffer (-1 if
                       unused). */
-    int ctrl_pkey; /**< Hardware protection key for control metadata (-1 if
-                      unused). */
     bool
         is_sealed; /**< True if ctrl/data VMAs were permanently sealed via Linux
                       mseal(2) and therefore can no longer be munmap()ed; the
@@ -136,6 +134,31 @@ RBIPC_INLINE void rbipc_str_copy(char *RBIPC_RESTRICT dest, size_t dest_size,
         i++;
     }
     dest[i] = '\0';
+}
+
+/* Single source of truth for all valid ring creation flags. */
+#define RBIPC_KNOWN_CREATE_FLAGS                                               \
+    (RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |      \
+     RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |                   \
+     RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |             \
+     RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |             \
+     RBIPC_FLAG_SOA)
+
+/**
+ * @brief Compute the cache-line-aligned SoA sequence and length array pointers
+ *        within the shared memory control region.
+ */
+RBIPC_INLINE void rbipc_calc_soa_ptrs(rbipc_slot_t *slots, uint32_t capacity,
+                                      size_t help_bytes,
+                                      _Atomic uint64_t **out_seqs,
+                                      _Atomic uint32_t **out_lens) {
+    size_t soa_off = ((size_t)capacity * sizeof(rbipc_slot_t)) + help_bytes;
+    size_t seq_bytes =
+        (((size_t)capacity * sizeof(uint64_t)) + (RBIPC_CACHE_LINE - 1U)) &
+        ~((size_t)RBIPC_CACHE_LINE - 1U);
+    _Atomic uint64_t *seqs = (_Atomic uint64_t *)((char *)slots + soa_off);
+    *out_seqs = seqs;
+    *out_lens = (_Atomic uint32_t *)((char *)seqs + seq_bytes);
 }
 
 RBIPC_INLINE _Atomic uint64_t *rbipc_ring_seq_ptr(

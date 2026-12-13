@@ -129,34 +129,15 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
             out_len);
         return RBIPC_OK;
     }
-    if (rbipc_slot_state_is_poisoned(state)) {
-        rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-        *out_buf = NULL;
-        *out_len = 0;
-        return RBIPC_ERR_POISONED;
-    }
-
-    /* Defensive bounded micro-pause if state observation lagged behind slot
-     * sequence */
-    for (uint32_t p = 0; p < RBIPC_SPIN_COUNT_DEFAULT; ++p) {
-        rbipc_cpu_pause();
-        state = atomic_load_explicit(&slot->state, memory_order_acquire);
-        if (rbipc_slot_state_is_committed(state)) {
-            rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-            rbipc_io_finish_read(
-                ring, ticket,
-                atomic_load_explicit(&slot->len, memory_order_acquire), out_buf,
-                out_len);
-            return RBIPC_OK;
-        }
-        if (rbipc_slot_state_is_poisoned(state)) {
-            rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-            *out_buf = NULL;
-            *out_len = 0;
-            return RBIPC_ERR_POISONED;
-        }
-    }
-    return RBIPC_ERR_BUSY;
+    /* Release-acquire ordering on slot->sequence guarantees slot->state is
+     * already visible once sequence == ticket + 1. Any non-committed state
+     * (POISONED or corrupted) must still mark the slot acquired and return
+     * RBIPC_ERR_POISONED so the caller releases it instead of leaking the
+     * claimed read_ticket. */
+    rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
+    *out_buf = NULL;
+    *out_len = 0;
+    return RBIPC_ERR_POISONED;
 }
 
 typedef struct {
@@ -298,11 +279,15 @@ static int rbipc_io_handle_write_backoff(
  * empty ring.
  */
 static int rbipc_io_handle_read_backoff(
-    const rbipc_ring_t *ring, rbipc_sync_state_t *RBIPC_RESTRICT sync_state,
+    rbipc_ring_t *ring, rbipc_sync_state_t *RBIPC_RESTRICT sync_state,
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t t,
     uint64_t timeout_ns, uint64_t *RBIPC_RESTRICT out_next_t) {
     if (RBIPC_UNLIKELY(timeout_ns == 0)) {
         return RBIPC_ERR_EMPTY;
+    }
+
+    if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+        rbipc_waitfree_cooperative_help(ring);
     }
 
     uint32_t idx = (uint32_t)(t & ring->cached_capacity_mask);
