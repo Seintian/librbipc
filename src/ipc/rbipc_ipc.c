@@ -19,6 +19,42 @@
 #include <unistd.h>
 
 /**
+ * @brief Bounds-checked helper equivalent to POSIX `CMSG_NXTHDR`.
+ *
+ * @details Delegates to `CMSG_NXTHDR` on glibc (where it is an inline
+ * function) and performs explicit unsigned bounds arithmetic via `CMSG_ALIGN`
+ * on musl libc (avoiding musl's signed/unsigned `ptrdiff_t` macro comparison
+ * diagnostic under Clang `-Wextra -Werror`).
+ */
+static struct cmsghdr *rbipc_cmsg_nxthdr(struct msghdr *mhdr,
+                                         struct cmsghdr *cmsg) {
+#if defined(__GLIBC__)
+    return CMSG_NXTHDR(mhdr, cmsg);
+#else
+    if (cmsg->cmsg_len < sizeof(struct cmsghdr)) {
+        return nullptr;
+    }
+    const unsigned char *base = (const unsigned char *)mhdr->msg_control;
+    const unsigned char *end = base + (size_t)mhdr->msg_controllen;
+    const unsigned char *cur = (const unsigned char *)cmsg;
+    size_t step = CMSG_ALIGN((size_t)cmsg->cmsg_len);
+    if (cur < base || cur > end || step > (size_t)(end - cur)) {
+        return nullptr;
+    }
+    const unsigned char *next = cur + step;
+    if ((size_t)(end - next) < sizeof(struct cmsghdr)) {
+        return nullptr;
+    }
+    struct cmsghdr *hdr = (struct cmsghdr *)(void *)next;
+    if ((size_t)hdr->cmsg_len < sizeof(struct cmsghdr) ||
+        (size_t)hdr->cmsg_len > (size_t)(end - next)) {
+        return nullptr;
+    }
+    return hdr;
+#endif
+}
+
+/**
  * @brief Transmit multiple file descriptors across a UNIX domain socket via
  * SCM_RIGHTS.
  */
@@ -148,7 +184,7 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
     const size_t control_len = (size_t)msg.msg_controllen;
 
     for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr;
-         cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+         cmsg = rbipc_cmsg_nxthdr(&msg, cmsg)) {
         /* Validate the header against the actual received control length so a
          * malformed/oversized cmsg_len cannot drive reads past the buffer that
          * the kernel set up. */
