@@ -18,35 +18,27 @@
 
 /**
  * @def RBIPC_MAYBE_UNUSED
- * @brief Standard ISO C23 / C++17 attribute indicating an entity may be unused.
+ * @brief ISO C23 standard attribute indicating an entity may be unused.
  */
 #ifndef RBIPC_MAYBE_UNUSED
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201703L)
 #define RBIPC_MAYBE_UNUSED [[maybe_unused]]
-#elif defined(__GNUC__) || defined(__clang__)
-#define RBIPC_MAYBE_UNUSED __attribute__((unused))
-#else
-#define RBIPC_MAYBE_UNUSED
-#endif
 #endif
 
 /**
  * @def RBIPC_NORETURN
- * @brief Standard ISO C23 / C++11 attribute indicating a function does not
- * return.
+ * @brief ISO C23 standard attribute indicating a function does not return.
  */
 #ifndef RBIPC_NORETURN
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201103L)
 #define RBIPC_NORETURN [[noreturn]]
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-#define RBIPC_NORETURN _Noreturn
-#elif defined(__GNUC__) || defined(__clang__)
-#define RBIPC_NORETURN __attribute__((noreturn))
-#else
-#define RBIPC_NORETURN
 #endif
+
+/**
+ * @def RBIPC_NODISCARD
+ * @brief ISO C23 standard attribute requiring callers to inspect the return
+ * value.
+ */
+#ifndef RBIPC_NODISCARD
+#define RBIPC_NODISCARD [[nodiscard]]
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -91,15 +83,6 @@
  */
 #ifndef RBIPC_FLATTEN
 #define RBIPC_FLATTEN __attribute__((flatten))
-#endif
-
-/**
- * @def RBIPC_NODISCARD
- * @brief Directs the compiler to emit a compilation diagnostic if the returned
- * value is ignored.
- */
-#ifndef RBIPC_NODISCARD
-#define RBIPC_NODISCARD __attribute__((warn_unused_result))
 #endif
 
 /**
@@ -235,13 +218,7 @@
  * isolation.
  */
 #ifndef RBIPC_RESTRICT
-#if defined(__cplusplus)
-#define RBIPC_RESTRICT __restrict__
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
 #define RBIPC_RESTRICT restrict
-#else
-#define RBIPC_RESTRICT __restrict__
-#endif
 #endif
 
 /**

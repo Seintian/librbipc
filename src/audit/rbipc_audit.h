@@ -25,7 +25,6 @@
 #include "rbipc_attr.h"
 #include "rbipc_sync.h"
 
-#include <stdbool.h>
 #include <sys/types.h>
 
 /**
@@ -45,7 +44,7 @@
  * @param[in] pid Process identifier to audit.
  * @return true if process exists; false if confirmed terminated (ESRCH).
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF bool rbipc_audit_is_peer_alive(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_is_peer_alive(
     pid_t pid);
 
 /**

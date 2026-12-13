@@ -19,7 +19,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -36,7 +35,7 @@ extern "C" {
  */
 #define RBIPC_HELP_WAIT_ROUNDS_MULT 4U
 
-enum rbipc_help_state {
+enum rbipc_help_state : uint32_t {
     RBIPC_HELP_IDLE = 0,
     RBIPC_HELP_POSTED = 1,
     RBIPC_HELP_IN_PROGRESS = 2,
@@ -45,7 +44,7 @@ enum rbipc_help_state {
     RBIPC_HELP_PREPARING = 5,
 };
 
-enum rbipc_help_op {
+enum rbipc_help_op : uint32_t {
     RBIPC_HELP_OP_WRITE = 1,
     RBIPC_HELP_OP_READ = 2,
 };
@@ -95,7 +94,7 @@ RBIPC_INTERNAL void rbipc_waitfree_init_table(rbipc_help_slot_t *table,
  * @return @ref RBIPC_OK on success, @ref RBIPC_ERR_FULL if helper array is
  * saturated.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_waitfree_register_peer(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_waitfree_register_peer(
     rbipc_ring_t *ring);
 
 /**
@@ -126,7 +125,7 @@ RBIPC_INTERNAL void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring);
  * @param[in] timeout_ns Maximum timeout in nanoseconds (or UINT64_MAX).
  * @return @ref RBIPC_OK on success, error code on timeout/failure.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_waitfree_post_and_wait(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_waitfree_post_and_wait(
     rbipc_ring_t *ring, uint64_t ticket, uint32_t op, const void *buf,
     size_t len, uint64_t timeout_ns);
 

@@ -34,7 +34,7 @@
  * @return RBIPC_OK on success, RBIPC_ERR_INVAL if parameters invalid,
  * RBIPC_ERR_SYS on syscall failure.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_reactor_enable(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_enable(
     rbipc_ring_t *RBIPC_RESTRICT ring, int *RBIPC_RESTRICT out_fd);
 
 /**
@@ -45,7 +45,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_reactor_enable(
  *
  * @return RBIPC_OK on success, or RBIPC_ERR_INVAL if arguments invalid.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_reactor_set_fd(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_set_fd(
     rbipc_ring_t *RBIPC_RESTRICT ring, int event_fd);
 
 /**
@@ -57,7 +57,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_reactor_set_fd(
  *
  * @return RBIPC_OK on success, RBIPC_ERR_NOTSUP if no eventfd is enabled.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_reactor_get_fd(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_get_fd(
     const rbipc_ring_t *RBIPC_RESTRICT ring, int *RBIPC_RESTRICT out_fd);
 
 /**

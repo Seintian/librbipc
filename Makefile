@@ -17,7 +17,10 @@ else
   LTO_FLAGS ?= -flto=auto
 endif
 
-CSTD ?= $(shell echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1 && echo -std=c23 || (echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1 && echo -std=c2x || echo -std=c11))
+CSTD ?= $(shell echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1 && echo -std=c23 || (echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1 && echo -std=c2x))
+ifeq ($(strip $(CSTD)),)
+  $(error librbipc requires an ISO C23-capable compiler (-std=c23 or -std=c2x, e.g. GCC 13+ or Clang 18+))
+endif
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
 COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)

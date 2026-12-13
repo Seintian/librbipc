@@ -72,19 +72,27 @@ extern "C" {
  * ============================================================================
  */
 
+/**
+ * @def RBIPC_NODISCARD
+ * @brief Directs the compiler to emit a warning or error if the function return
+ * value is discarded. Uses ISO C23 / C++17 `[[nodiscard]]`, with a GNU
+ * attribute fallback for downstream C11/C17 consumers of the public headers.
+ */
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201703L)
+#define RBIPC_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_NODISCARD __attribute__((warn_unused_result))
+#else
+#define RBIPC_NODISCARD
+#endif
+
 #if defined(__GNUC__) || defined(__clang__)
 /**
  * @def RBIPC_API
  * @brief Public shared library symbol export attribute.
  */
 #define RBIPC_API __attribute__((visibility("default")))
-
-/**
- * @def RBIPC_NODISCARD
- * @brief Directs the compiler to emit a warning or error if the function return
- * value is discarded.
- */
-#define RBIPC_NODISCARD __attribute__((warn_unused_result))
 
 /**
  * @def RBIPC_RETURNS_NONNULL
@@ -170,7 +178,6 @@ extern "C" {
 #endif
 #else
 #define RBIPC_API
-#define RBIPC_NODISCARD
 #define RBIPC_RETURNS_NONNULL
 #define RBIPC_PURE
 #define RBIPC_CONST
@@ -569,7 +576,12 @@ extern "C" {
  * @enum rbipc_slot_state
  * @brief Lifecycle progression states of a ring buffer slot descriptor.
  */
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
+    defined(__cplusplus)
+enum rbipc_slot_state : uint32_t {
+#else
 enum rbipc_slot_state {
+#endif
     RBIPC_SLOT_EMPTY =
         0, /**< Slot is vacant and available for write ticket reservation. */
     RBIPC_SLOT_RESERVING = 1, /**< Slot is being reserved by producer;
@@ -791,7 +803,7 @@ typedef struct {
  *
  * @return Immutable pointer to cached hardware profile.
  */
-RBIPC_API RBIPC_NODISCARD const rbipc_hardware_profile_t *
+RBIPC_NODISCARD RBIPC_API const rbipc_hardware_profile_t *
 rbipc_get_hardware_profile(void);
 
 /**
@@ -962,7 +974,7 @@ typedef struct rbipc_ring rbipc_ring_t;
  * @see rbipc_create_anon
  * @see rbipc_destroy
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create_ex(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_ex(
     const char *RBIPC_RESTRICT name, size_t capacity, uint32_t slot_size,
     uint32_t flags, mode_t mode, rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
@@ -991,7 +1003,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create_ex(
  * @see rbipc_create_anon
  * @see rbipc_destroy
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create(
     const char *RBIPC_RESTRICT name, size_t capacity, uint32_t slot_size,
     rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
@@ -1015,7 +1027,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create(
  * @see rbipc_create
  * @see rbipc_create_ex
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create_anon(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_anon(
     size_t capacity, uint32_t slot_size,
     rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
@@ -1039,7 +1051,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_create_anon(
  * @see rbipc_create
  * @see rbipc_detach
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach_ex(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_ex(
     const char *RBIPC_RESTRICT name, uint32_t role_flags,
     rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
@@ -1070,7 +1082,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach_ex(
  * @see rbipc_attach_fd
  * @see rbipc_detach
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach(
     const char *RBIPC_RESTRICT name, rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
 /**
@@ -1093,7 +1105,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach(
  * @see rbipc_attach
  * @see rbipc_get_fd
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach_fd_ex(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_fd_ex(
     int fd, uint32_t role_flags, rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
 /**
@@ -1119,7 +1131,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach_fd_ex(
  * @see rbipc_attach
  * @see rbipc_get_fd
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_attach_fd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_fd(
     int fd, rbipc_ring_t **RBIPC_RESTRICT out_ring);
 
 /**
@@ -1185,7 +1197,7 @@ RBIPC_API RBIPC_LEAF int rbipc_set_wait_policy(rbipc_ring_t *ring,
  * @return Active policy flag mask, or @ref RBIPC_WAIT_ADAPTIVE if @p ring is
  * NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF uint32_t
 rbipc_get_wait_policy(const rbipc_ring_t *ring);
 
 /**
@@ -1219,7 +1231,7 @@ rbipc_get_wait_policy(const rbipc_ring_t *ring);
  * @see rbipc_reserve_write_timeout
  * @see rbipc_reserve_write_nonblock
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
     void **RBIPC_RESTRICT out_buf, uint64_t *RBIPC_RESTRICT ticket);
 
@@ -1247,7 +1259,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write(
  *
  * @see rbipc_reserve_write
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_reserve_write_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_reserve_write_timeout(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len, uint64_t timeout_ns,
     void **RBIPC_RESTRICT out_buf, uint64_t *RBIPC_RESTRICT ticket);
 
@@ -1269,7 +1281,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_reserve_write_timeout(
  *
  * @see rbipc_reserve_write
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_nonblock(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_nonblock(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
     void **RBIPC_RESTRICT out_buf, uint64_t *RBIPC_RESTRICT ticket);
 
@@ -1343,7 +1355,7 @@ RBIPC_API RBIPC_COLD RBIPC_LEAF int rbipc_abort_write(
  * @see rbipc_read_acquire_timeout
  * @see rbipc_read_acquire_nonblock
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void **RBIPC_RESTRICT out_buf,
     uint32_t *RBIPC_RESTRICT out_len, uint64_t *RBIPC_RESTRICT ticket);
 
@@ -1369,7 +1381,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire(
  *
  * @see rbipc_read_acquire
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_acquire_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_acquire_timeout(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t timeout_ns,
     const void **RBIPC_RESTRICT out_buf, uint32_t *RBIPC_RESTRICT out_len,
     uint64_t *RBIPC_RESTRICT ticket);
@@ -1393,7 +1405,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_acquire_timeout(
  *
  * @see rbipc_read_acquire
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_nonblock(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_nonblock(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void **RBIPC_RESTRICT out_buf,
     uint32_t *RBIPC_RESTRICT out_len, uint64_t *RBIPC_RESTRICT ticket);
 
@@ -1444,7 +1456,7 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release(
  * @see rbipc_write_nonblock
  * @see rbipc_reserve_write
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_timeout(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT buf,
     uint32_t len, uint64_t timeout_ns);
 
@@ -1463,7 +1475,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_timeout(
  * @see rbipc_write_timeout
  * @see rbipc_write_nonblock
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT buf,
     uint32_t len);
 
@@ -1483,7 +1495,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write(
  * @see rbipc_write
  * @see rbipc_write_timeout
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_nonblock(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_nonblock(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT buf,
     uint32_t len);
 
@@ -1516,7 +1528,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_nonblock(
  * @see rbipc_read_nonblock
  * @see rbipc_read_acquire
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_timeout(
     rbipc_ring_t *RBIPC_RESTRICT ring, void *RBIPC_RESTRICT buf,
     uint32_t max_len, uint32_t *RBIPC_RESTRICT out_len, uint64_t timeout_ns);
 
@@ -1541,7 +1553,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_timeout(
  * @see rbipc_read_timeout
  * @see rbipc_read_nonblock
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read(
     rbipc_ring_t *RBIPC_RESTRICT ring, void *RBIPC_RESTRICT buf,
     uint32_t max_len, uint32_t *RBIPC_RESTRICT out_len);
 
@@ -1567,7 +1579,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read(
  * @see rbipc_read
  * @see rbipc_read_timeout
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_nonblock(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_nonblock(
     rbipc_ring_t *RBIPC_RESTRICT ring, void *RBIPC_RESTRICT buf,
     uint32_t max_len, uint32_t *RBIPC_RESTRICT out_len);
 
@@ -1594,7 +1606,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_read_nonblock(
  * @see rbipc_commit_write_batch
  * @see rbipc_read_acquire_batch
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_batch(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_batch(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     rbipc_iovec_t *RBIPC_RESTRICT iovecs,
     uint32_t *RBIPC_RESTRICT out_reserved);
@@ -1610,7 +1622,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_batch(
  * @return RBIPC_OK on success, RBIPC_ERR_FULL if no slots available
  * immediately.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int
 rbipc_reserve_write_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
                                    uint32_t count,
                                    rbipc_iovec_t *RBIPC_RESTRICT iovecs,
@@ -1629,7 +1641,7 @@ rbipc_reserve_write_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
  * @return RBIPC_OK on success, RBIPC_ERR_TIMEOUT on expiry, RBIPC_ERR_FULL if
  * nonblock full.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int
 rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                   uint32_t count, uint64_t timeout_ns,
                                   rbipc_iovec_t *RBIPC_RESTRICT iovecs,
@@ -1684,7 +1696,7 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write_batch(
  *
  * @see rbipc_read_release_batch
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_batch(
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_batch(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     rbipc_rovec_t *RBIPC_RESTRICT rovecs,
     uint32_t *RBIPC_RESTRICT out_acquired);
@@ -1702,7 +1714,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_batch(
  * @return RBIPC_OK on success, RBIPC_ERR_EMPTY if no messages available
  * immediately.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int
 rbipc_read_acquire_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
                                   uint32_t count,
                                   rbipc_rovec_t *RBIPC_RESTRICT rovecs,
@@ -1723,7 +1735,7 @@ rbipc_read_acquire_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
  * @return RBIPC_OK on success, RBIPC_ERR_TIMEOUT on expiry, RBIPC_ERR_EMPTY if
  * nonblock empty.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_HOT RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int
 rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                  uint32_t count, uint64_t timeout_ns,
                                  rbipc_rovec_t *RBIPC_RESTRICT rovecs,
@@ -1770,7 +1782,7 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_batch(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p dst or @p src is NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_stream_copy(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_stream_copy(
     void *RBIPC_RESTRICT dst, const void *RBIPC_RESTRICT src, size_t size);
 
 /**
@@ -1786,7 +1798,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_stream_copy(
  * @retval RBIPC_ERR_INVAL if arguments are invalid or @p len exceeds slot
  * capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_stream(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_stream(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT src,
     uint32_t len, uint64_t *RBIPC_RESTRICT out_ticket);
 
@@ -1804,7 +1816,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_stream(
  * @retval RBIPC_ERR_INVAL if arguments are invalid or @p len exceeds slot
  * capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_stream_nonblock(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_stream_nonblock(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT src,
     uint32_t len, uint64_t *RBIPC_RESTRICT out_ticket);
 
@@ -1825,7 +1837,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_stream_nonblock(
  * @retval RBIPC_ERR_INVAL   if arguments are invalid or @p len exceeds slot
  * capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_write_stream_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_stream_timeout(
     rbipc_ring_t *RBIPC_RESTRICT ring, const void *RBIPC_RESTRICT src,
     uint32_t len, uint64_t timeout_ns, uint64_t *RBIPC_RESTRICT out_ticket);
 /** @} */
@@ -1873,7 +1885,7 @@ RBIPC_API RBIPC_LEAF int rbipc_shutdown(rbipc_ring_t *ring);
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if arguments are null or descriptor creation fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_enable_eventfd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_enable_eventfd(
     rbipc_ring_t *RBIPC_RESTRICT ring, int *RBIPC_RESTRICT out_fd);
 
 /**
@@ -1894,7 +1906,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_enable_eventfd(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if ring is null or event_fd is negative.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_set_eventfd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_set_eventfd(
     rbipc_ring_t *RBIPC_RESTRICT ring, int event_fd);
 
 /**
@@ -1908,7 +1920,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_set_eventfd(
  * @retval RBIPC_ERR_INVAL if arguments are null.
  * @retval RBIPC_ERR_NOTSUP if no eventfd is currently bound to the ring handle.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_eventfd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_get_eventfd(
     const rbipc_ring_t *RBIPC_RESTRICT ring, int *RBIPC_RESTRICT out_fd);
 
 /**
@@ -1920,7 +1932,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_eventfd(
  * @retval RBIPC_ERR_INVAL if ring is null.
  * @retval RBIPC_ERR_NOTSUP if no eventfd is bound.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_eventfd_drain(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_eventfd_drain(
     const rbipc_ring_t *RBIPC_RESTRICT ring);
 
 /**
@@ -1929,7 +1941,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_eventfd_drain(
  * @param[in] ring Pointer to active ring buffer handle.
  * @return Slot payload capacity in bytes, or 0 if ring is null.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF uint32_t
 rbipc_get_slot_size(const rbipc_ring_t *ring);
 
 /**
@@ -1941,7 +1953,7 @@ rbipc_get_slot_size(const rbipc_ring_t *ring);
  *
  * @see rbipc_attach_fd
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF int rbipc_get_fd(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF int rbipc_get_fd(
     const rbipc_ring_t *ring);
 
 /**
@@ -1950,7 +1962,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF int rbipc_get_fd(
  * @param[in] ring Ring buffer handle.
  * @return true if trusted mode is active, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_trusted(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_trusted(
     const rbipc_ring_t *ring);
 
 /**
@@ -1959,7 +1971,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_trusted(
  * @param[in] ring Ring buffer handle.
  * @return true if packed mode is active, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_packed(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_packed(
     const rbipc_ring_t *ring);
 
 /**
@@ -1968,7 +1980,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_packed(
  * @param[in] ring Ring buffer handle.
  * @return true if HugeTLB pages back the ring buffer, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_hugetlb(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_hugetlb(
     const rbipc_ring_t *ring);
 
 /**
@@ -1978,7 +1990,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_hugetlb(
  * @return true if HugeTLB 2MB pages can be allocated in the current
  * kernel/container, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_shm_hugetlb_available(void);
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF bool rbipc_shm_hugetlb_available(void);
 
 /**
  * @brief Collect a point-in-time snapshot of ring buffer telemetry metrics.
@@ -1992,7 +2004,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_shm_hugetlb_available(void);
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p ring or @p out_stats is NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_stats(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_get_stats(
     const rbipc_ring_t *RBIPC_RESTRICT ring,
     rbipc_stats_t *RBIPC_RESTRICT out_stats);
 
@@ -2012,7 +2024,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_stats(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p ring or @p out_slot_stats is NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_slot_stats(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_get_slot_stats(
     const rbipc_ring_t *RBIPC_RESTRICT ring,
     rbipc_slot_stats_t *RBIPC_RESTRICT out_slot_stats);
 
@@ -2033,7 +2045,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_get_slot_stats(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_set_lease_timeout(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_set_lease_timeout(
     rbipc_ring_t *ring, uint64_t lease_timeout_ns);
 
 /**
@@ -2043,7 +2055,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_set_lease_timeout(
  *
  * @return Lease timeout in nanoseconds (0 if disabled or invalid ring).
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF uint64_t
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF uint64_t
 rbipc_get_lease_timeout(const rbipc_ring_t *ring);
 
 /**
@@ -2053,7 +2065,7 @@ rbipc_get_lease_timeout(const rbipc_ring_t *ring);
  *
  * @return Number of expired leases revoked (>= 0), or negative error code.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_revoke_expired_leases(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_revoke_expired_leases(
     rbipc_ring_t *ring);
 /** @} */
 
@@ -2082,7 +2094,7 @@ rbipc_strerror(int err);
  * @param[in] ring Ring buffer handle.
  * @return true if wait-free helping is active, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_wait_free(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_wait_free(
     const rbipc_ring_t *ring);
 
 /**
@@ -2093,7 +2105,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_wait_free(
  * @return true if hardware MPK / mseal domain isolation is active, false
  * otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_isolated(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_isolated(
     const rbipc_ring_t *ring);
 
 /**
@@ -2103,13 +2115,13 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_isolated(
  * @param[in] ring Ring buffer handle.
  * @return true if backed by a CXL DAX device, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_cxl(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_cxl(
     const rbipc_ring_t *ring);
 
 /**
  * @brief Query whether the ring uses the ABI v2 SoA contiguous sequence array.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
     const rbipc_ring_t *ring);
 
 /**
@@ -2118,7 +2130,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
  *
  * @return true if hardware protection keys are available and functional.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_mpk_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_mpk_available(void);
 
 /**
  * @brief Probe whether host Linux kernel supports virtual memory sealing
@@ -2126,7 +2138,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_mpk_available(void);
  *
  * @return true if mseal system call is functional.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_mseal_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_mseal_available(void);
 
 /**
  * @brief Probe whether host hardware supports Intel Data Streaming Accelerator
@@ -2134,7 +2146,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_mseal_available(void);
  *
  * @return true if on-chip DSA accelerators and user work queues are accessible.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_dma_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_dma_available(void);
 
 /**
  * @brief Writes payload via asynchronous hardware DMA offload (Intel DSA) or
@@ -2145,7 +2157,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_dma_available(void);
  * @param[in]     len  Payload byte count.
  * @return @ref RBIPC_OK on success, negative error code on failure.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_write_dma(rbipc_ring_t *ring,
+RBIPC_NODISCARD RBIPC_API int rbipc_write_dma(rbipc_ring_t *ring,
                                               const void *buf, size_t len);
 
 /**
@@ -2158,7 +2170,7 @@ RBIPC_API RBIPC_NODISCARD int rbipc_write_dma(rbipc_ring_t *ring,
  * @param[in]     timeout_ns Maximum deadline in nanoseconds.
  * @return @ref RBIPC_OK on success, negative error code on failure.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_write_dma_timeout(rbipc_ring_t *ring,
+RBIPC_NODISCARD RBIPC_API int rbipc_write_dma_timeout(rbipc_ring_t *ring,
                                                       const void *buf,
                                                       size_t len,
                                                       uint64_t timeout_ns);
@@ -2169,7 +2181,7 @@ RBIPC_API RBIPC_NODISCARD int rbipc_write_dma_timeout(rbipc_ring_t *ring,
  *
  * @return true if user interrupts are supported.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_uintr_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_uintr_available(void);
 
 /**
  * @brief Probe whether host system has accessible CXL memory devices or DAX
@@ -2177,7 +2189,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_uintr_available(void);
  *
  * @return true if CXL topology devices are detected.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_cxl_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_cxl_available(void);
 
 /**
  * @brief Creates a shared memory ring mapped over a persistent CXL DAX device.
@@ -2190,7 +2202,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_cxl_available(void);
  * @param[out] out_ring  Pointer receiving initialized ring handle.
  * @return @ref RBIPC_OK on success, error code otherwise.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_create_cxl(const char *dax_path,
+RBIPC_NODISCARD RBIPC_API int rbipc_create_cxl(const char *dax_path,
                                                size_t capacity,
                                                size_t slot_size, uint32_t flags,
                                                rbipc_ring_t **out_ring);
@@ -2201,7 +2213,7 @@ RBIPC_API RBIPC_NODISCARD int rbipc_create_cxl(const char *dax_path,
  *
  * @return true if io_uring is functional.
  */
-RBIPC_API RBIPC_NODISCARD bool rbipc_uring_available(void);
+RBIPC_NODISCARD RBIPC_API bool rbipc_uring_available(void);
 
 /**
  * @brief Pre-registers ring buffer memory slices with an existing Linux
@@ -2211,7 +2223,7 @@ RBIPC_API RBIPC_NODISCARD bool rbipc_uring_available(void);
  * @param[in] uring_fd Open io_uring file descriptor.
  * @return @ref RBIPC_OK on success, error code otherwise.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_uring_register_ring(
+RBIPC_NODISCARD RBIPC_API int rbipc_uring_register_ring(
     const rbipc_ring_t *ring, int uring_fd);
 
 /**
@@ -2239,7 +2251,7 @@ typedef struct {
  * @brief Creates an io_uring instance pre-bound to the ring's fixed buffers
  *        and optionally returns SQ/CQ mmap geometry offsets.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_uring_create_ex(
+RBIPC_NODISCARD RBIPC_API int rbipc_uring_create_ex(
     const rbipc_ring_t *ring, unsigned int entries, uint32_t flags,
     int *out_uring_fd, rbipc_uring_ring_info_t *out_info);
 
@@ -2253,7 +2265,7 @@ RBIPC_API RBIPC_NODISCARD int rbipc_uring_create_ex(
  * @param[out] out_uring_fd Pointer receiving created io_uring file descriptor.
  * @return @ref RBIPC_OK on success, error code otherwise.
  */
-RBIPC_API RBIPC_NODISCARD int rbipc_uring_create(const rbipc_ring_t *ring,
+RBIPC_NODISCARD RBIPC_API int rbipc_uring_create(const rbipc_ring_t *ring,
                                                  unsigned int entries,
                                                  uint32_t flags,
                                                  int *out_uring_fd);

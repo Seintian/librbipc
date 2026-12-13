@@ -20,7 +20,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,7 +73,7 @@ extern "C" {
  * @brief Initialize and retrieve process-cached hardware profile.
  * Zero-overhead atomic acquire on fast path.
  */
-RBIPC_API RBIPC_NODISCARD const rbipc_hardware_profile_t *
+RBIPC_NODISCARD RBIPC_API const rbipc_hardware_profile_t *
 rbipc_get_hardware_profile(void);
 
 #ifdef __cplusplus

@@ -19,7 +19,6 @@
 #include "rbipc_attr.h"
 #include "rbipc_audit.h"
 
-#include <stdbool.h>
 #include <sys/types.h>
 
 /**
@@ -118,7 +117,7 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
  * process is alive); false if ESRCH is returned (confirming process is
  * dead/terminated).
  */
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_slot_is_peer_alive(pid_t pid) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_slot_is_peer_alive(pid_t pid) {
     return rbipc_audit_is_peer_alive(pid);
 }
 

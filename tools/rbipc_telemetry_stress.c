@@ -22,7 +22,6 @@
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdatomic.h>
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,8 +43,7 @@ static volatile sig_atomic_t g_stop = 0;
 static _Atomic uint64_t g_msgs_produced = 0;
 static _Atomic uint64_t g_msgs_consumed = 0;
 
-static void handle_sig(int sig) {
-    (void)sig;
+static void handle_sig(int) {
     g_stop = 1;
 }
 

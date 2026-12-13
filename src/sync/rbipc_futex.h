@@ -19,7 +19,6 @@
 #include "rbipc_attr.h"
 
 #include <stdatomic.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <time.h>
 

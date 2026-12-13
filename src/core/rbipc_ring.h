@@ -13,7 +13,6 @@
 #include "rbipc_internal.h"
 #include "rbipc_shm.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 
 /**
@@ -32,7 +31,7 @@
  * @param[out] out_ring   Pointer to receive initialized ring handle.
  * @return @ref RBIPC_OK on success, error code otherwise.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_init_and_format_fd(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_init_and_format_fd(
     int fd, const char *name, size_t capacity, uint32_t slot_size,
     uint32_t flags, uint32_t roles, size_t page_size, rbipc_ring_t **out_ring);
 
@@ -62,7 +61,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_init_and_format_fd(
  * @return Pointer to the allocated and initialized ring handle, or @c NULL if
  * heap allocation fails.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_alloc_handle(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_alloc_handle(
     int fd, const char *RBIPC_RESTRICT name, rbipc_shm_header_t *hdr,
     rbipc_slot_t *slots, void *ctrl_map, size_t ctrl_map_size, void *data_map,
     size_t data_size, uint32_t roles, bool is_creator,
@@ -87,7 +86,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_alloc_handle(
  * geometry fields.
  * @retval RBIPC_ERR_SYS   Failed to map the probe page.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_ring_probe_and_validate_header(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_probe_and_validate_header(
     int fd, size_t page_size, rbipc_layout_t *RBIPC_RESTRICT out_layout);
 
 /**

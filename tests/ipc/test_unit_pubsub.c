@@ -8,7 +8,6 @@
 #include <string.h>
 #include <assert.h>
 #include <pthread.h>
-#include <stdbool.h>
 #include <unistd.h>
 
 static void test_pubsub_basic_multicast(void) {

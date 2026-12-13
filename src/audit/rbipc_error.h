@@ -11,7 +11,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 #include <stddef.h>
-#include <stdbool.h>
 
 /**
  * @brief Check if a return status represents an error.

@@ -174,8 +174,9 @@ bool rbipc_futex2_has_u64(void) {
 }
 
 RBIPC_LEAF
-int rbipc_futex_waitv(const struct futex_waitv *waiters,
-                      unsigned int nr_waiters, uint64_t timeout_ns) {
+int rbipc_futex_waitv(RBIPC_MAYBE_UNUSED const struct futex_waitv *waiters,
+                      RBIPC_MAYBE_UNUSED unsigned int nr_waiters,
+                      RBIPC_MAYBE_UNUSED uint64_t timeout_ns) {
 #if defined(__linux__) && defined(SYS_futex_waitv)
     if (RBIPC_UNLIKELY(rbipc_is_null(waiters) || nr_waiters == 0 ||
                        nr_waiters > FUTEX_WAITV_MAX)) {
@@ -211,9 +212,6 @@ int rbipc_futex_waitv(const struct futex_waitv *waiters,
     }
     return (int)ret;
 #else
-    (void)waiters;
-    (void)nr_waiters;
-    (void)timeout_ns;
     return -ENOSYS;
 #endif
 }

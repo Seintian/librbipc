@@ -54,7 +54,7 @@ extern "C" {
  * @retval RBIPC_ERR_INVAL if @p socket_fd or @p fd_to_send is negative.
  * @retval RBIPC_ERR_SYS   if sendmsg fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_send_fd(int socket_fd,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_send_fd(int socket_fd,
                                                            int fd_to_send);
 
 /**
@@ -70,7 +70,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_send_fd(int socket_fd,
  * @retval RBIPC_ERR_INVAL if arguments are invalid or any fd is negative.
  * @retval RBIPC_ERR_SYS   if sendmsg fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_send_fds(int socket_fd,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_send_fds(int socket_fd,
                                                             const int *fds,
                                                             size_t count);
 
@@ -87,7 +87,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_send_fds(int socket_fd,
  * @retval RBIPC_ERR_SYS   if recvmsg fails or ancillary SCM_RIGHTS payload is
  * missing.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_recv_fd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_recv_fd(
     int socket_fd, int *out_received_fd);
 
 /**
@@ -106,7 +106,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_recv_fd(
  * @retval RBIPC_ERR_SYS   if recvmsg fails or ancillary SCM_RIGHTS payload is
  * missing.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_recv_fds(int socket_fd,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_recv_fds(int socket_fd,
                                                             int *out_fds,
                                                             size_t max_count,
                                                             size_t *out_count);
@@ -122,7 +122,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_recv_fds(int socket_fd,
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative or @p ring is NULL.
  * @retval RBIPC_ERR_SYS   if sendmsg fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_send_fd(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_send_fd(
     int socket_fd, const rbipc_ring_t *ring);
 
 /**
@@ -139,7 +139,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_send_fd(
  * invalid, or @p out_ring is NULL.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or attachment fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_recv_fd_ex(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_ex(
     int socket_fd, uint32_t role_flags, rbipc_ring_t **out_ring);
 
 /**
@@ -153,7 +153,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_recv_fd_ex(
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative or @p out_ring is NULL.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or attachment fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_recv_fd(int socket_fd,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd(int socket_fd,
                                                        rbipc_ring_t **out_ring);
 
 /**
@@ -178,7 +178,7 @@ typedef struct {
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative or @p out_cred is NULL.
  * @retval RBIPC_ERR_SYS   if getsockopt fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_get_peer_cred(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_get_peer_cred(
     int socket_fd, rbipc_peer_cred_t *out_cred);
 
 /**
@@ -193,7 +193,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_get_peer_cred(
  * @retval RBIPC_ERR_INVAL if credentials do not match or arguments are invalid.
  * @retval RBIPC_ERR_SYS   if getsockopt fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_verify_peer(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_verify_peer(
     int socket_fd, uid_t expected_uid, gid_t expected_gid);
 
 /**
@@ -209,7 +209,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_ipc_verify_peer(
  * @retval RBIPC_ERR_INVAL if verification fails or parameters are invalid.
  * @retval RBIPC_ERR_SYS   if system calls fail.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_send_fd_auth(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_send_fd_auth(
     int socket_fd, const rbipc_ring_t *ring, uid_t expected_uid,
     gid_t expected_gid);
 
@@ -227,7 +227,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_send_fd_auth(
  * @retval RBIPC_ERR_INVAL if verification fails or parameters are invalid.
  * @retval RBIPC_ERR_SYS   if system calls fail.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_recv_fd_auth(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_auth(
     int socket_fd, uint32_t role_flags, uid_t expected_uid, gid_t expected_gid,
     rbipc_ring_t **out_ring);
 

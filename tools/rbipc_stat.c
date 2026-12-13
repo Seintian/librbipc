@@ -22,7 +22,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdbool.h>
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
@@ -39,8 +38,7 @@
 
 static volatile sig_atomic_t g_running = 1;
 
-static void handle_sigint(int sig) {
-    (void)sig;
+static void handle_sigint(int) {
     g_running = 0;
 }
 

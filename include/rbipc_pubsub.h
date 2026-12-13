@@ -38,7 +38,7 @@ typedef struct rbipc_sub rbipc_sub_t;
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if parameters are NULL or len exceeds slot capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish(rbipc_ring_t *ring,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish(rbipc_ring_t *ring,
                                                        const void *buf,
                                                        uint32_t len);
 
@@ -61,7 +61,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish(rbipc_ring_t *ring,
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if parameters are NULL or len exceeds slot capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_reserve(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_reserve(
     rbipc_ring_t *ring, uint32_t len, void **out_buf, uint64_t *out_ticket);
 
 /**
@@ -79,7 +79,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_reserve(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if parameters are NULL or len exceeds slot capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_commit(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_commit(
     rbipc_ring_t *ring, uint64_t ticket, uint32_t len);
 
 /**
@@ -95,7 +95,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_commit(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
                                                              uint64_t ticket);
 
 /**
@@ -117,7 +117,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
  * @retval RBIPC_ERR_INVAL if parameters are NULL, count is 0, or any length
  * exceeds slot capacity.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_batch(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_batch(
     rbipc_ring_t *ring, uint32_t count, const void *const *bufs,
     const uint32_t *lens);
 
@@ -133,7 +133,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_publish_batch(
  * @retval RBIPC_ERR_INVAL if @p ring or @p out_sub is NULL.
  * @retval RBIPC_ERR_NOMEM if allocation fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_create_ex(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_create_ex(
     rbipc_ring_t *ring, bool from_oldest, rbipc_sub_t **out_sub);
 
 /**
@@ -147,7 +147,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_create_ex(
  * @retval RBIPC_ERR_INVAL if @p ring or @p out_sub is NULL.
  * @retval RBIPC_ERR_NOMEM if allocation fails.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_create(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_create(
     rbipc_ring_t *ring, rbipc_sub_t **out_sub);
 
 /**
@@ -172,7 +172,7 @@ RBIPC_API RBIPC_LEAF void rbipc_sub_destroy(rbipc_sub_t *sub);
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_poll(rbipc_sub_t *sub,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll(rbipc_sub_t *sub,
                                                         const void **out_buf,
                                                         uint32_t *out_len,
                                                         uint64_t *out_seq);
@@ -200,7 +200,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_poll(rbipc_sub_t *sub,
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_poll_batch(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll_batch(
     rbipc_sub_t *sub, uint32_t max_count, const void **out_bufs,
     uint32_t *out_lens, uint64_t *out_seqs, uint32_t *out_polled);
 
@@ -222,7 +222,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_poll_batch(
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_read(rbipc_sub_t *sub,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_read(rbipc_sub_t *sub,
                                                         uint64_t timeout_ns,
                                                         const void **out_buf,
                                                         uint32_t *out_len,
@@ -236,7 +236,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_read(rbipc_sub_t *sub,
  *
  * @return Pending message count (lag distance).
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF uint64_t
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF uint64_t
 rbipc_sub_get_lag(const rbipc_sub_t *sub);
 
 /**
@@ -248,7 +248,7 @@ rbipc_sub_get_lag(const rbipc_sub_t *sub);
  * rbipc_sub_read.
  * @return true if the slot still holds @p seq intact; false if overwritten.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_sub_validate(
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF bool rbipc_sub_validate(
     const rbipc_sub_t *sub, uint64_t seq);
 
 /**
@@ -267,7 +267,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_sub_validate(
  *         @ref RBIPC_ERR_OVERFLOW if @p max_len was exceeded or a torn read
  *         occurred, or @ref RBIPC_ERR_POISONED if the slot was aborted.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_read_copy(rbipc_sub_t *sub,
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_read_copy(rbipc_sub_t *sub,
                                                              void *dst,
                                                              uint32_t max_len,
                                                              uint32_t *out_len,

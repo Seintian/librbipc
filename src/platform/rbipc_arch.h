@@ -42,7 +42,7 @@
  *
  * @return 64-bit integer timestamp in nanoseconds.
  */
-RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_clock_monotonic_ns(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_clock_monotonic_ns(void) {
     struct timespec ts = {0, 0};
     if (RBIPC_UNLIKELY(clock_gettime(CLOCK_MONOTONIC, &ts) != 0)) {
         return 0;
@@ -150,7 +150,7 @@ RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_clock_monotonic_ns(void) {
  *
  * @return System virtual memory page size in bytes.
  */
-RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_page_size(void) {
+RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_page_size(void) {
     static _Atomic size_t s_page_size = 0;
     size_t ps = atomic_load_explicit(&s_page_size, memory_order_acquire);
     if (RBIPC_LIKELY(ps != 0)) {
@@ -176,7 +176,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_page_size(void) {
  * resolving 2 MB on x86, 32 MB on 16 KB ARM64, 512 MB on 64 KB ARM64, or 16 MB
  * on ppc64le.
  */
-RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_huge_page_size(void) {
+RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
     static _Atomic size_t s_huge_page_size = 0;
     size_t hps = atomic_load_explicit(&s_huge_page_size, memory_order_acquire);
     if (RBIPC_LIKELY(hps != 0)) {
@@ -248,7 +248,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_huge_page_size(void) {
  * @brief Query physical L1 data cache line size in bytes with runtime hardware
  * validation.
  */
-RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_cache_line_size(void) {
+RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_cache_line_size(void) {
     static _Atomic size_t s_cache_line = 0;
     size_t cls = atomic_load_explicit(&s_cache_line, memory_order_acquire);
     if (RBIPC_LIKELY(cls != 0)) {
@@ -277,7 +277,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_cache_line_size(void) {
  * @details Queries sysconf(_SC_LEVEL2_CACHE_SIZE) on first invocation and
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
-RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l2_cache_size(void) {
+RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l2_cache_size(void) {
     static _Atomic int64_t s_l2 = -1;
     int64_t l2 = atomic_load_explicit(&s_l2, memory_order_acquire);
     if (RBIPC_LIKELY(l2 >= 0)) {
@@ -299,7 +299,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l2_cache_size(void) {
  * @details Queries sysconf(_SC_LEVEL3_CACHE_SIZE) on first invocation and
  * caches the result atomically. Returns 0 when the size is unavailable.
  */
-RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l3_cache_size(void) {
+RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_l3_cache_size(void) {
     static _Atomic int64_t s_l3 = -1;
     int64_t l3 = atomic_load_explicit(&s_l3, memory_order_acquire);
     if (RBIPC_LIKELY(l3 >= 0)) {
@@ -320,7 +320,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l3_cache_size(void) {
  * @details Queries sysconf(_SC_NPROCESSORS_ONLN) on first invocation and caches
  *          the result atomically. Falls back to 1 when unavailable.
  */
-RBIPC_INLINE RBIPC_NODISCARD uint32_t rbipc_online_cores(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint32_t rbipc_online_cores(void) {
     static _Atomic uint32_t s_cores = 0;
     uint32_t cores = atomic_load_explicit(&s_cores, memory_order_acquire);
     if (RBIPC_LIKELY(cores != 0)) {
@@ -342,7 +342,7 @@ RBIPC_INLINE RBIPC_NODISCARD uint32_t rbipc_online_cores(void) {
  * @brief Query Time-Stamp Counter (TSC) tick value.
  * @return 64-bit current TSC cycle counter.
  */
-RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_rdtsc(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_rdtsc(void) {
     return __rdtsc();
 }
 
@@ -352,7 +352,7 @@ RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_rdtsc(void) {
  * @return True if host CPU supports WAITPKG (Intel Tremont, Alder Lake+, AMD
  * Zen 5+).
  */
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_waitpkg(void) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_waitpkg(void) {
     static _Atomic int cached = -1;
     int c = atomic_load_explicit(&cached, memory_order_acquire);
     if (RBIPC_LIKELY(c != -1)) {
@@ -396,11 +396,11 @@ RBIPC_INLINE uint8_t rbipc_cpu_umwait(uint32_t state, uint64_t tsc_deadline) {
 
 #else
 
-RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_rdtsc(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_rdtsc(void) {
     return rbipc_clock_monotonic_ns();
 }
 
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_waitpkg(void) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_waitpkg(void) {
     return false;
 }
 
@@ -415,7 +415,7 @@ RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_waitpkg(void) {
  * @brief Dynamic runtime check for ARM64 FEAT_WFxT (WFET instruction).
  * @return True if host CPU supports WFET (ARMv8.7-A / ARMv9.2-A+).
  */
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_wfxt(void) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_wfxt(void) {
     static _Atomic int cached = -1;
     int c = atomic_load_explicit(&cached, memory_order_acquire);
     if (RBIPC_LIKELY(c != -1)) {
@@ -431,7 +431,7 @@ RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_wfxt(void) {
  * @brief Read ARM64 virtual system counter frequency (CNTFRQ_EL0).
  * @return Virtual counter frequency in Hz.
  */
-RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_arm_cntfrq(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_arm_cntfrq(void) {
     uint64_t freq = 0;
     __asm__ __volatile__("mrs %0, cntfrq_el0" : "=r"(freq));
     return freq;
@@ -441,7 +441,7 @@ RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_arm_cntfrq(void) {
  * @brief Read ARM64 virtual system counter (CNTVCT_EL0).
  * @return Current virtual counter value.
  */
-RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_arm_cntvct(void) {
+RBIPC_NODISCARD RBIPC_INLINE uint64_t rbipc_arm_cntvct(void) {
     uint64_t cnt = 0;
     __asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(cnt));
     return cnt;
@@ -449,7 +449,7 @@ RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_arm_cntvct(void) {
 
 #else
 
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_wfxt(void) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_wfxt(void) {
     return false;
 }
 
@@ -671,7 +671,7 @@ static inline uint32_t rbipc_crc32c_sw(uint32_t crc, const void *data,
  *
  * @return True if hardware CRC32C instructions are available; false otherwise.
  */
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_crc32c(void) {
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_crc32c(void) {
 #if defined(__x86_64__) || defined(__i386__)
     return __builtin_cpu_supports("sse4.2") != 0;
 #elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)

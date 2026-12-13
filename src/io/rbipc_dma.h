@@ -20,7 +20,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -188,8 +187,9 @@ static_assert(
  * @param[in] desc    Pointer to the 64-byte aligned descriptor.
  * @return 0 on successful submission (ZF=0), -1 if the SWQ is full (ZF=1).
  */
-RBIPC_INLINE int rbipc_dma_enqcmd(void *RBIPC_RESTRICT portal,
-                                  const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
+RBIPC_INLINE int rbipc_dma_enqcmd(
+    RBIPC_MAYBE_UNUSED void *RBIPC_RESTRICT portal,
+    RBIPC_MAYBE_UNUSED const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
 #if defined(__x86_64__)
     uint8_t retry = 0U;
     __asm__ volatile(".byte 0xf2, 0x0f, 0x38, 0xf8, 0x02\n\t"
@@ -199,8 +199,6 @@ RBIPC_INLINE int rbipc_dma_enqcmd(void *RBIPC_RESTRICT portal,
                      : "cc", "memory");
     return retry ? -1 : 0;
 #else
-    (void)portal;
-    (void)desc;
     return -1;
 #endif
 }

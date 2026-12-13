@@ -39,10 +39,10 @@
  *
  * @return Number of contiguous vacant slots available (0 to @p count).
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t rbipc_simd_scan_vacant_slots(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_vacant_slots(
     const rbipc_slot_t *slots, uint32_t mask, uint64_t t, uint32_t count);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_vacant_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
                                 uint64_t t, uint32_t count, bool is_packed);
 
@@ -61,32 +61,32 @@ rbipc_simd_scan_vacant_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
  *
  * @return Number of contiguous ready slots available (0 to @p count).
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t rbipc_simd_scan_ready_slots(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_ready_slots(
     const rbipc_slot_t *slots, uint32_t mask, uint64_t t, uint32_t count);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_ready_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
                                uint64_t t, uint32_t count, bool is_packed);
 
 #if defined(__x86_64__) || defined(_M_X64)
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_avx512(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                        uint32_t count, uint64_t offset, bool is_packed);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_avx2(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                      uint32_t count, uint64_t offset, bool is_packed);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_avx(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                     uint32_t count, uint64_t offset, bool is_packed);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_sse41(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                       uint32_t count, uint64_t offset, bool is_packed);
 #endif
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t
 rbipc_simd_scan_scalar(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
                        uint32_t count, uint64_t offset, bool is_packed);
 
@@ -94,7 +94,7 @@ rbipc_simd_scan_scalar(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
  * @brief Single-instruction contiguous SIMD scanner over an ABI v2 SoA
  *        `_Atomic uint64_t sequences[capacity]` array (8 sequences/cache line).
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
     const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
     uint64_t offset, bool is_packed);
 

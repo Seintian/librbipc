@@ -21,7 +21,6 @@
 #include "rbipc_attr.h"
 
 #include <stdatomic.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 /**
@@ -155,7 +154,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_deregister_waiter(
  * @return 0 on continued wait / successful wake.
  * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_wait_registered(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_registered(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
     _Atomic uint32_t *futex_waiters);
 
@@ -173,13 +172,13 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_wait_registered(
  * @return 0 on continued wait / successful wake.
  * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int
 rbipc_sync_wait_registered_val_or_shutdown(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
     uint32_t expected_val, _Atomic uint32_t *futex_waiters,
     const _Atomic uint32_t *shutdown_flag);
 
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int
 rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
                                        _Atomic uint32_t *futex_word,
                                        _Atomic uint32_t *futex_waiters,
@@ -200,7 +199,7 @@ rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
  * @return 0 on continued wait / successful wake, RBIPC_ERR_TIMEOUT on
  * expiration.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_wait_slot_registered(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_slot_registered(
     rbipc_sync_state_t *RBIPC_RESTRICT state, const _Atomic uint64_t *slot_seq,
     uint64_t expected_seq, _Atomic uint32_t *proxy_seq,
     _Atomic uint32_t *futex_waiters, const _Atomic uint32_t *shutdown_flag);
@@ -221,7 +220,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_wait_slot_registered(
  * @return 0 on continued wait / successful wake.
  * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_backoff(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_backoff(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
     _Atomic uint32_t *futex_waiters);
 
@@ -243,7 +242,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_backoff(
  * @return 0 on success / condition met, @ref RBIPC_ERR_TIMEOUT on expiration,
  * or error code.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_backoff_adaptive(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_backoff_adaptive(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
     _Atomic uint32_t *futex_waiters, uint32_t policy, uint32_t spin_budget,
     rbipc_spin_pred_t predicate, void *arg);
@@ -261,7 +260,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_backoff_adaptive(
  * @return 0 on condition met, RBIPC_ERR_TIMEOUT on deadline, or -ENOSYS if
  * unsupported.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_hardware_wait(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_hardware_wait(
     const void *monitored_addr, uint64_t timeout_ns,
     rbipc_spin_pred_t predicate, void *arg);
 
@@ -280,7 +279,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_hardware_wait(
  * @return 0 on condition met, RBIPC_ERR_TIMEOUT on deadline, or -ENOSYS if
  * unsupported.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_sync_hardware_wait_substate(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_hardware_wait_substate(
     const void *monitored_addr, uint64_t timeout_ns,
     rbipc_spin_pred_t predicate, void *arg, uint32_t substate);
 

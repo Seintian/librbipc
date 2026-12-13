@@ -19,7 +19,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -54,14 +53,12 @@ static inline uint32_t rbipc_rdpkru(void) {
  * @brief Write a new 32-bit value to the thread-local PKRU register.
  * @param[in] pkru New PKRU register configuration.
  */
-static inline void rbipc_wrpkru(uint32_t pkru) {
+static inline void rbipc_wrpkru(RBIPC_MAYBE_UNUSED uint32_t pkru) {
 #if defined(__x86_64__)
     uint32_t eax = pkru;
     uint32_t edx = 0;
     uint32_t ecx = 0;
     __asm__ volatile("wrpkru" : : "a"(eax), "c"(ecx), "d"(edx) : "memory");
-#else
-    (void)pkru;
 #endif
 }
 
@@ -71,7 +68,7 @@ static inline void rbipc_wrpkru(uint32_t pkru) {
  * @param[in,out] ring Attached ring buffer handle.
  * @return @ref RBIPC_OK on success, error code on failure.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_mpk_init(rbipc_ring_t *ring);
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_mpk_init(rbipc_ring_t *ring);
 
 /**
  * @brief Releases hardware protection keys allocated for an isolated ring.

@@ -19,7 +19,6 @@
 #include "rbipc_attr.h"
 #include "rbipc_arch.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -96,7 +95,7 @@ static inline void rbipc_flush_clflush(const void *addr) {
 }
 #endif
 
-static inline void rbipc_clwb(const void *addr) {
+static inline void rbipc_clwb(RBIPC_MAYBE_UNUSED const void *addr) {
 #if defined(__x86_64__) || defined(_M_X64)
     static _Atomic int clwb_cap = -1;
     int cap = atomic_load_explicit(&clwb_cap, memory_order_acquire);
@@ -129,8 +128,6 @@ static inline void rbipc_clwb(const void *addr) {
     }
 #elif defined(__aarch64__)
     __asm__ volatile("dc cvac, %0" : : "r"(addr) : "memory");
-#else
-    (void)addr;
 #endif
 }
 

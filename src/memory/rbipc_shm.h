@@ -18,7 +18,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -63,7 +62,7 @@ typedef struct {
  * page_size is invalid.
  * @retval RBIPC_ERR_OVERFLOW if arithmetic multiplication overflows size_t.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_shm_calc_layout(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_shm_calc_layout(
     uint32_t capacity, uint32_t slot_size, size_t page_size,
     rbipc_layout_t *RBIPC_RESTRICT layout);
 
@@ -82,7 +81,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_shm_calc_layout(
  * page_size is invalid.
  * @retval RBIPC_ERR_OVERFLOW if arithmetic multiplication overflows size_t.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_shm_calc_layout_ex(
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_shm_calc_layout_ex(
     uint32_t capacity, uint32_t slot_size, size_t page_size, uint32_t flags,
     rbipc_layout_t *RBIPC_RESTRICT layout);
 
@@ -106,7 +105,7 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_shm_calc_layout_ex(
  * @retval RBIPC_ERR_INVAL if @p out_fd is NULL or @p total_size is zero.
  * @retval RBIPC_ERR_SYS   if shm_open, memfd_create, or ftruncate fails.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_shm_create_ex(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_shm_create_ex(
     const char *RBIPC_RESTRICT name, size_t total_size, uint32_t flags,
     mode_t mode, int *RBIPC_RESTRICT out_fd);
 
@@ -140,7 +139,7 @@ RBIPC_INLINE int rbipc_shm_create(const char *RBIPC_RESTRICT name,
  * @retval RBIPC_ERR_INVAL if @p name or @p out_fd is NULL.
  * @retval RBIPC_ERR_SYS   if shm_open fails.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_shm_open(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_shm_open(
     const char *RBIPC_RESTRICT name, int *RBIPC_RESTRICT out_fd);
 
 /**

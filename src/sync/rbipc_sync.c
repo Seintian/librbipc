@@ -334,10 +334,11 @@ static uint64_t rbipc_get_tsc_ticks_per_ns(void) {
  * @brief Execute a hardware-assisted monitor-wait with explicit CPU power
  * substate.
  */
-int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
-                                      uint64_t timeout_ns,
-                                      rbipc_spin_pred_t predicate, void *arg,
-                                      uint32_t substate) {
+int rbipc_sync_hardware_wait_substate(
+    RBIPC_MAYBE_UNUSED const void *monitored_addr,
+    RBIPC_MAYBE_UNUSED uint64_t timeout_ns,
+    RBIPC_MAYBE_UNUSED rbipc_spin_pred_t predicate,
+    RBIPC_MAYBE_UNUSED void *arg, RBIPC_MAYBE_UNUSED uint32_t substate) {
     if (RBIPC_UNLIKELY(!monitored_addr)) {
         return RBIPC_ERR_INVAL;
     }
@@ -368,7 +369,6 @@ int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
         return RBIPC_ERR_TIMEOUT;
     }
 #elif defined(__aarch64__)
-    (void)substate;
     if (rbipc_cpu_has_wfxt()) {
         uint64_t timer_freq = rbipc_arm_cntfrq();
         uint64_t cur_cnt = rbipc_arm_cntvct();
@@ -397,12 +397,6 @@ int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
         }
         return RBIPC_ERR_TIMEOUT;
     }
-#else
-    (void)monitored_addr;
-    (void)timeout_ns;
-    (void)predicate;
-    (void)arg;
-    (void)substate;
 #endif
 
     return -ENOSYS;

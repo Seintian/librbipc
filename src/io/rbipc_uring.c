@@ -126,7 +126,8 @@ bool rbipc_uring_available(void) {
  * @brief Pre-registers ring buffer memory slices with an existing Linux
  * io_uring instance.
  */
-int rbipc_uring_register_ring(const rbipc_ring_t *ring, int uring_fd) {
+int rbipc_uring_register_ring(RBIPC_MAYBE_UNUSED const rbipc_ring_t *ring,
+                              RBIPC_MAYBE_UNUSED int uring_fd) {
 #ifdef SYS_io_uring_register
     if (RBIPC_UNLIKELY(!ring || uring_fd < 0 || !ring->data_map ||
                        ring->data_size == 0)) {
@@ -160,8 +161,6 @@ int rbipc_uring_register_ring(const rbipc_ring_t *ring, int uring_fd) {
 
     return RBIPC_OK;
 #else
-    (void)ring;
-    (void)uring_fd;
     return RBIPC_ERR_NOTSUP;
 #endif
 }
@@ -170,9 +169,11 @@ int rbipc_uring_register_ring(const rbipc_ring_t *ring, int uring_fd) {
  * @brief Creates an optimized io_uring instance pre-bound to the ring's fixed
  * memory buffers.
  */
-int rbipc_uring_create_ex(const rbipc_ring_t *ring, unsigned int entries,
-                          uint32_t flags, int *out_uring_fd,
-                          rbipc_uring_ring_info_t *out_info) {
+int rbipc_uring_create_ex(
+    RBIPC_MAYBE_UNUSED const rbipc_ring_t *ring,
+    RBIPC_MAYBE_UNUSED unsigned int entries, RBIPC_MAYBE_UNUSED uint32_t flags,
+    RBIPC_MAYBE_UNUSED int *out_uring_fd,
+    RBIPC_MAYBE_UNUSED rbipc_uring_ring_info_t *out_info) {
 #ifdef SYS_io_uring_setup
     if (RBIPC_UNLIKELY(!out_uring_fd || entries == 0)) {
         return RBIPC_ERR_INVAL;
@@ -223,11 +224,6 @@ int rbipc_uring_create_ex(const rbipc_ring_t *ring, unsigned int entries,
     *out_uring_fd = uring_fd;
     return RBIPC_OK;
 #else
-    (void)ring;
-    (void)entries;
-    (void)flags;
-    (void)out_uring_fd;
-    (void)out_info;
     return RBIPC_ERR_NOTSUP;
 #endif
 }

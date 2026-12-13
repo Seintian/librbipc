@@ -18,7 +18,6 @@
 #include "rbipc.h"
 #include "rbipc_attr.h"
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus

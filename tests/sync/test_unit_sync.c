@@ -125,8 +125,7 @@ static void test_sync_backoff_and_timeout(void) {
     rbipc_sync_wake_n(NULL, NULL, 5);
 }
 
-static bool dummy_pred_true(void *arg) {
-    (void)arg;
+static bool dummy_pred_true(void *) {
     return true;
 }
 

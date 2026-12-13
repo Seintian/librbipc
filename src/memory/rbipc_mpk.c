@@ -190,8 +190,8 @@ void rbipc_mpk_destroy(rbipc_ring_t *ring) {
  * write-disable bit when the outermost window closes.
  */
 #define RBIPC_MPK_MAX_KEYS 16U
-static _Thread_local uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] = {};
-static _Thread_local uint32_t s_mpk_saved_wd_mask = 0U;
+static thread_local uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] = {};
+static thread_local uint32_t s_mpk_saved_wd_mask = 0U;
 
 /**
  * @brief Temporarily enables write permissions to the data ring via WRPKRU.

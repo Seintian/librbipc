@@ -21,8 +21,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if !defined(__cplusplus) && defined(__STDC_VERSION__) &&                      \
-    __STDC_VERSION__ >= 202311L && defined(__has_include)
+/*
+ * ISO C23 standard library headers <stdbit.h> and <stdckdint.h>.
+ *
+ * Feature-tested via __has_include rather than assumed unconditionally because:
+ *  - GCC 13 (-std=c2x, Ubuntu 24.04 LTS / GitHub Actions ubuntu-latest) does
+ *    not ship <stdckdint.h> (introduced in GCC 14).
+ *  - glibc < 2.39 and musl 1.2.x do not yet provide <stdbit.h>.
+ */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L &&                \
+    defined(__has_include)
 #if __has_include(<stdbit.h>)
 #include <stdbit.h>
 #define RBIPC_HAS_STDBIT 1
@@ -83,7 +91,7 @@
  * @retval 1 if @p v is 0.
  * @retval 0 if @p v exceeds @ref RBIPC_MAX_POW2_32 (overflow).
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint32_t
 rbipc_round_up_pow2_32(uint32_t v) {
     if (RBIPC_UNLIKELY(v > RBIPC_MAX_POW2_32)) {
         return 0; /* Overflow */
@@ -143,7 +151,7 @@ rbipc_round_up_pow2_32(uint32_t v) {
  * @retval 1 if @p v is 0 or 1.
  * @retval 0 if @p v exceeds @ref RBIPC_MAX_POW2_64 (overflow).
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint64_t
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint64_t
 rbipc_round_up_pow2_64(uint64_t v) {
     if (RBIPC_UNLIKELY(v > RBIPC_MAX_POW2_64)) {
         return 0; /* Overflow */
@@ -189,7 +197,7 @@ rbipc_round_up_pow2_64(uint64_t v) {
  *
  * @return Value rounded up to the nearest multiple of @p alignment.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD size_t
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST size_t
 rbipc_align_up(size_t val, size_t alignment) {
     RBIPC_ASSUME(alignment > 0 && (alignment & (alignment - 1)) == 0);
     return (val + alignment - 1) & ~(alignment - 1);
@@ -204,7 +212,7 @@ rbipc_align_up(size_t val, size_t alignment) {
  *
  * @return true if alignment overflowed `size_t`, false on success.
  */
-RBIPC_INLINE RBIPC_NODISCARD bool rbipc_align_up_checked(
+RBIPC_NODISCARD RBIPC_INLINE bool rbipc_align_up_checked(
     size_t val, size_t alignment, size_t *RBIPC_RESTRICT out) {
     RBIPC_ASSUME(alignment > 0 && (alignment & (alignment - 1)) == 0);
     size_t sum = 0;
@@ -233,7 +241,7 @@ RBIPC_INLINE RBIPC_NODISCARD bool rbipc_align_up_checked(
  *         A positive value indicates @p a is ahead of @p b; negative indicates
  * @p a is behind @p b.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD int64_t rbipc_seq_diff(uint64_t a,
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST int64_t rbipc_seq_diff(uint64_t a,
                                                                 uint64_t b) {
     return (int64_t)(a - b);
 }
@@ -245,7 +253,7 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD int64_t rbipc_seq_diff(uint64_t a,
  * @param[in] v Integer to test.
  * @return True if @p v is a power of two, false otherwise.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_32(uint32_t v) {
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST bool rbipc_is_pow2_32(uint32_t v) {
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_has_single_bit(v);
 #else
@@ -260,7 +268,7 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_32(uint32_t v) {
  * @param[in] v Integer to test.
  * @return True if @p v is a power of two, false otherwise.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_64(uint64_t v) {
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST bool rbipc_is_pow2_64(uint64_t v) {
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_has_single_bit(v);
 #else
@@ -274,7 +282,7 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_64(uint64_t v) {
  * @param[in] v 32-bit integer.
  * @return Count of 1 bits.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint32_t
 rbipc_popcount_32(uint32_t v) {
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_count_ones(v);
@@ -293,7 +301,7 @@ rbipc_popcount_32(uint32_t v) {
  * @param[in] v 64-bit integer.
  * @return Count of 1 bits.
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint32_t
 rbipc_popcount_64(uint64_t v) {
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_count_ones(v);
@@ -320,7 +328,7 @@ rbipc_popcount_64(uint64_t v) {
  * @param[in] v Non-zero 32-bit integer. Precondition: @p v != 0.
  * @return Number of trailing zero bits in the range [0, 31].
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_32(uint32_t v) {
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint32_t rbipc_ctz_32(uint32_t v) {
     RBIPC_ASSUME(v != 0);
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_trailing_zeros(v);
@@ -340,7 +348,7 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_32(uint32_t v) {
  * @param[in] v Non-zero 64-bit integer. Precondition: @p v != 0.
  * @return Number of trailing zero bits in the range [0, 63].
  */
-RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_64(uint64_t v) {
+RBIPC_NODISCARD RBIPC_INLINE RBIPC_CONST uint32_t rbipc_ctz_64(uint64_t v) {
     RBIPC_ASSUME(v != 0);
 #if defined(RBIPC_HAS_STDBIT)
     return stdc_trailing_zeros(v);

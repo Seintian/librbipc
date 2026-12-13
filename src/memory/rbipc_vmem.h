@@ -55,7 +55,7 @@
  * @retval RBIPC_ERR_SYS   Kernel @c mmap system call failed; inspect @c errno
  * for root cause.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_vmem_map_ctrl(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_vmem_map_ctrl(
     int fd, size_t size, void **RBIPC_RESTRICT out_map);
 
 /**
@@ -87,7 +87,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_vmem_unmap_ctrl(void *map, size_t size);
  * pointer.
  * @retval RBIPC_ERR_SYS   Kernel mmap system call failed.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_vmem_map_data(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_vmem_map_data(
     int fd, size_t offset, size_t data_size,
     void **RBIPC_RESTRICT out_data_map);
 
@@ -136,7 +136,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_vmem_unmap_data(void *data_map,
  * @retval RBIPC_ERR_SYS    Failed to map physical backing store to one of the
  * mirror halves.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_vmem_map_double(
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_vmem_map_double(
     int fd, size_t offset, size_t data_size,
     void **RBIPC_RESTRICT out_data_map);
 
@@ -161,6 +161,6 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_vmem_unmap_double(void *data_map,
  * @return @ref RBIPC_OK on success, @ref RBIPC_ERR_SYS on kernel failure,
  * or @ref RBIPC_ERR_INVAL for invalid parameters.
  */
-RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_vmem_seal(void *addr, size_t len);
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_vmem_seal(void *addr, size_t len);
 
 #endif /* RBIPC_VMEM_H */
