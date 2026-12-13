@@ -119,13 +119,38 @@ void rbipc_vmem_unmap_data(void *data_map, size_t data_size) {
  * @retval RBIPC_ERR_NOMEM Kernel failed to allocate virtual address space.
  */
 RBIPC_INLINE int rbipc_vmem_reserve_address_space(
-    size_t total_size, void **RBIPC_RESTRICT out_anon) {
-    void *anon =
-        mmap(NULL, total_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (anon == MAP_FAILED) {
+    size_t total_size, size_t align, void **RBIPC_RESTRICT out_anon) {
+    if (align <= rbipc_page_size()) {
+        void *anon = mmap(NULL, total_size, PROT_NONE,
+                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (anon == MAP_FAILED) {
+            return RBIPC_ERR_NOMEM;
+        }
+        *out_anon = anon;
+        return RBIPC_OK;
+    }
+
+    if (total_size > SIZE_MAX - align) {
+        return RBIPC_ERR_OVERFLOW;
+    }
+    size_t reserve_size = total_size + align;
+    void *raw =
+        mmap(NULL, reserve_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (raw == MAP_FAILED) {
         return RBIPC_ERR_NOMEM;
     }
-    *out_anon = anon;
+    uintptr_t raw_addr = (uintptr_t)raw;
+    uintptr_t aligned_addr = (raw_addr + (align - 1U)) & ~(align - 1U);
+    size_t prefix = (size_t)(aligned_addr - raw_addr);
+    size_t suffix = reserve_size - prefix - total_size;
+    char *aligned = (char *)raw + prefix;
+    if (prefix > 0) {
+        munmap(raw, prefix);
+    }
+    if (suffix > 0) {
+        munmap(aligned + total_size, suffix);
+    }
+    *out_anon = aligned;
     return RBIPC_OK;
 }
 
@@ -191,7 +216,9 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
     }
 
     void *anon = NULL;
-    int rc = rbipc_vmem_reserve_address_space(2 * data_size, &anon);
+    size_t hps = rbipc_huge_page_size();
+    size_t align = (data_size >= hps) ? hps : rbipc_page_size();
+    int rc = rbipc_vmem_reserve_address_space(2 * data_size, align, &anon);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         return rc;
     }
@@ -212,8 +239,8 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
  */
 RBIPC_LEAF
 void rbipc_vmem_unmap_double(void *data_map, size_t data_size) {
-    if (data_map && data_size > 0) {
-        munmap(data_map, 2 * data_size);
+    if (data_map && data_size > 0 && data_size <= SIZE_MAX / 2U) {
+        rbipc_vmem_unmap_tolerate_sealed(data_map, 2 * data_size);
     }
 }
 

@@ -45,9 +45,9 @@ extern "C" {
  */
 #define RBIPC_CXL_DEV_MODE 0660
 
+#include <stdatomic.h>
 #if defined(__x86_64__) || defined(_M_X64)
 #include <cpuid.h>
-#include <stdatomic.h>
 #endif
 
 /**

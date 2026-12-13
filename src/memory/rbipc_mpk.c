@@ -36,12 +36,19 @@
 #define PKEY_DISABLE_WRITE 0x2
 #endif
 
+#if defined(__x86_64__) && defined(__GLIBC__) &&                               \
+    (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 27))
+#define RBIPC_HAS_GLIBC_PKEY 1
+#else
+#define RBIPC_HAS_GLIBC_PKEY 0
+#endif
+
 /**
  * @brief Checks if host CPU and OS kernel support Intel Memory Protection Keys
  * (MPK/PKU).
  */
 bool rbipc_mpk_available(void) {
-#if defined(__x86_64__)
+#if RBIPC_HAS_GLIBC_PKEY
     /*
      * Cached capability probe. _Atomic since rbipc_mpk_available() may be
      * invoked concurrently by multiple threads; the idempotent write (1 or 0)
@@ -65,6 +72,11 @@ bool rbipc_mpk_available(void) {
             if (pkey >= 0) {
                 pkey_free(pkey);
                 supported = true;
+            } else if (errno == ENOSPC) {
+                /* Kernel supports PKU, all 15 user keys are currently in use;
+                 * do not permanently cache false. */
+                atomic_store_explicit(&cached, 1, memory_order_relaxed);
+                return true;
             }
         }
     }
@@ -87,6 +99,7 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
     ring->data_pkey = -1;
     ring->ctrl_pkey = -1;
 
+#if RBIPC_HAS_GLIBC_PKEY
     if (rbipc_mpk_available()) {
         /* Allocate data key: write-disabled by default */
         int data_key = pkey_alloc(0, PKEY_DISABLE_WRITE);
@@ -100,6 +113,7 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
             }
         }
     }
+#endif
 
     /*
      * Permanently seal virtual memory mappings (Linux 6.10+ mseal).
@@ -145,10 +159,14 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
  *          double-free.
  */
 RBIPC_INLINE void rbipc_mpk_free_key(int *pkey) {
+#if RBIPC_HAS_GLIBC_PKEY
     if (*pkey > 0) {
         pkey_free(*pkey);
         *pkey = -1;
     }
+#else
+    *pkey = -1;
+#endif
 }
 
 /**
@@ -156,6 +174,14 @@ RBIPC_INLINE void rbipc_mpk_free_key(int *pkey) {
  */
 void rbipc_mpk_destroy(rbipc_ring_t *ring) {
     if (!ring) {
+        return;
+    }
+    /* When mseal(2) sealed the VMA, the mapping remains live for the process
+     * lifetime with ring->data_pkey in its PTEs; freeing the key would allow
+     * pkey_alloc() to alias it to a future ring and break domain isolation. */
+    if (ring->is_sealed) {
+        ring->data_pkey = -1;
+        ring->ctrl_pkey = -1;
         return;
     }
     rbipc_mpk_free_key(&ring->data_pkey);
@@ -192,7 +218,9 @@ void rbipc_mpk_allow_write(const rbipc_ring_t *ring) {
         }
     }
     s_mpk_key_depth[k]++;
-    rbipc_wrpkru(cur & ~RBIPC_PKRU_WRITE_BIT(k));
+    /* Clear both AD and WD bits so threads other than the allocating thread
+     * (whose PKRU defaults to AD=1, WD=1 for new keys on Linux) can write. */
+    rbipc_wrpkru(cur & ~(RBIPC_PKRU_ACCESS_BIT(k) | RBIPC_PKRU_WRITE_BIT(k)));
 }
 
 /**

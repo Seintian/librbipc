@@ -51,14 +51,17 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
         }
         uint64_t tsc_hz = (crystal * (uint64_t)ebx) / (uint64_t)eax;
         if (tsc_hz > 0) {
-            return (tsc_hz + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
+            uint64_t computed =
+                (tsc_hz + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
+            return (computed > 0) ? computed : 1ULL;
         }
     }
 
     /* Method 2: CPUID Leaf 0x16 (Processor Base Frequency in MHz) */
     if (__get_cpuid(0x16, &eax, &ebx, &ecx, &edx) && eax > 0) {
         uint64_t base_mhz = eax;
-        return (base_mhz + 500ULL) / 1000ULL;
+        uint64_t computed = (base_mhz + 500ULL) / 1000ULL;
+        return (computed > 0) ? computed : 1ULL;
     }
 
     /* Method 3: Linux sysfs tsc_freq_khz */
@@ -159,7 +162,11 @@ static uint32_t rbipc_detect_spin_count(void) {
 static size_t rbipc_detect_stream_threshold(size_t l2, size_t l3) {
     size_t st = 0;
     if (l3 > 0) {
-        st = (l3 * RBIPC_L3_FRACTION_NUM) / RBIPC_L3_FRACTION_DEN;
+        if (l3 > SIZE_MAX / RBIPC_L3_FRACTION_NUM) {
+            st = (l3 / RBIPC_L3_FRACTION_DEN) * RBIPC_L3_FRACTION_NUM;
+        } else {
+            st = (l3 * RBIPC_L3_FRACTION_NUM) / RBIPC_L3_FRACTION_DEN;
+        }
     } else if (l2 > 0) {
         st = l2;
     }
@@ -215,13 +222,14 @@ static void rbipc_profile_apply_env_overrides(void) {
         s_profile.stream_threshold = rbipc_detect_stream_threshold(
             s_profile.l2_cache_size, s_profile.l3_cache_size);
     }
-    if (rbipc_env_u64("RBIPC_SIMULATE_ONLINE_CORES", &v)) {
+    if (rbipc_env_u64("RBIPC_SIMULATE_ONLINE_CORES", &v) && v > 0 &&
+        v <= UINT32_MAX) {
         s_profile.online_cores = (uint32_t)v;
     }
-    if (rbipc_env_u64("RBIPC_SIMULATE_SPIN_COUNT", &v)) {
+    if (rbipc_env_u64("RBIPC_SIMULATE_SPIN_COUNT", &v) && v <= UINT32_MAX) {
         s_profile.calibrated_spin_count = (uint32_t)v;
     }
-    if (rbipc_env_u64("RBIPC_SIMULATE_TSC_FREQ", &v)) {
+    if (rbipc_env_u64("RBIPC_SIMULATE_TSC_FREQ", &v) && v > 0) {
         s_profile.tsc_ticks_per_ns = v;
     }
 }

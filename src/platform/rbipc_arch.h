@@ -27,6 +27,7 @@
 #include <string.h>
 #include <errno.h>
 #if defined(__linux__)
+#include <endian.h>
 #include <sys/auxv.h>
 #endif
 
@@ -42,8 +43,10 @@
  * @return 64-bit integer timestamp in nanoseconds.
  */
 RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_clock_monotonic_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    struct timespec ts = {0, 0};
+    if (RBIPC_UNLIKELY(clock_gettime(CLOCK_MONOTONIC, &ts) != 0)) {
+        return 0;
+    }
     return ((uint64_t)ts.tv_sec * RBIPC_NSEC_PER_SEC) + (uint64_t)ts.tv_nsec;
 }
 
@@ -185,6 +188,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_huge_page_size(void) {
     if (RBIPC_LIKELY(hps != 0)) {
         return hps;
     }
+    int saved_errno = errno;
     FILE *fp = fopen("/proc/meminfo", "r");
     if (fp) {
         char line[128];
@@ -242,6 +246,7 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_huge_page_size(void) {
         }
     }
     atomic_store_explicit(&s_huge_page_size, hps, memory_order_release);
+    errno = saved_errno;
     return hps;
 }
 
@@ -262,8 +267,12 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_cache_line_size(void) {
     }
 #endif
     if (cls == 0) {
+#ifdef _SC_LEVEL1_DCACHE_LINESIZE
         long conf = sysconf(_SC_LEVEL1_DCACHE_LINESIZE);
         cls = (conf > 0) ? (size_t)conf : RBIPC_CACHE_LINE;
+#else
+        cls = RBIPC_CACHE_LINE;
+#endif
     }
     atomic_store_explicit(&s_cache_line, cls, memory_order_release);
     return cls;
@@ -280,8 +289,12 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l2_cache_size(void) {
     if (RBIPC_LIKELY(l2 >= 0)) {
         return (size_t)l2;
     }
+#ifdef _SC_LEVEL2_CACHE_SIZE
     long raw = sysconf(_SC_LEVEL2_CACHE_SIZE);
     int64_t val = (raw > 0) ? (int64_t)raw : 0;
+#else
+    int64_t val = 0;
+#endif
     atomic_store_explicit(&s_l2, val, memory_order_release);
     return (size_t)val;
 }
@@ -298,8 +311,12 @@ RBIPC_INLINE RBIPC_NODISCARD size_t rbipc_l3_cache_size(void) {
     if (RBIPC_LIKELY(l3 >= 0)) {
         return (size_t)l3;
     }
+#ifdef _SC_LEVEL3_CACHE_SIZE
     long raw = sysconf(_SC_LEVEL3_CACHE_SIZE);
     int64_t val = (raw > 0) ? (int64_t)raw : 0;
+#else
+    int64_t val = 0;
+#endif
     atomic_store_explicit(&s_l3, val, memory_order_release);
     return (size_t)val;
 }
@@ -484,7 +501,13 @@ RBIPC_INLINE void rbipc_cpu_pause(void) {
 #elif defined(__aarch64__) || defined(__arm__)
     __asm__ __volatile__("yield\n" ::: "memory");
 #elif defined(__riscv)
+#if defined(__riscv_zihintpause)
     __asm__ __volatile__("pause\n" ::: "memory");
+#else
+    /* Portable HINT encoding for Zihintpause (executes as NOP on base rv64gc)
+     */
+    __asm__ __volatile__(".long 0x0100000f\n" ::: "memory");
+#endif
 #else
     __asm__ __volatile__("" ::: "memory");
 #endif
@@ -500,11 +523,25 @@ RBIPC_INLINE void rbipc_cpu_pause(void) {
 #include "rbipc_crc32c_tables.h"
 
 /**
- * @brief Unaligned integer types for safe byte-aligned memory dereferencing.
+ * @brief Strict-aliasing-safe unaligned little-endian loads for CRC32C.
  */
-typedef uint64_t __attribute__((aligned(1))) rbipc_unaligned_u64;
-typedef uint32_t __attribute__((aligned(1))) rbipc_unaligned_u32;
-typedef uint16_t __attribute__((aligned(1))) rbipc_unaligned_u16;
+static inline uint64_t rbipc_load_le64(const uint8_t *p) {
+    uint64_t v = 0;
+    memcpy(&v, p, sizeof(v));
+    return le64toh(v);
+}
+
+static inline uint32_t rbipc_load_le32(const uint8_t *p) {
+    uint32_t v = 0;
+    memcpy(&v, p, sizeof(v));
+    return le32toh(v);
+}
+
+static inline uint16_t rbipc_load_le16(const uint8_t *p) {
+    uint16_t v = 0;
+    memcpy(&v, p, sizeof(v));
+    return le16toh(v);
+}
 
 #if defined(__x86_64__) || defined(__i386__)
 /**
@@ -520,20 +557,20 @@ __attribute__((target("sse4.2"))) static inline uint32_t rbipc_crc32c_sse42(
     const uint8_t *p = (const uint8_t *)data;
 #if defined(__x86_64__)
     while (len >= 8) {
-        uint64_t val = *(const rbipc_unaligned_u64 *)p;
+        uint64_t val = rbipc_load_le64(p);
         crc = (uint32_t)__builtin_ia32_crc32di(crc, val);
         p += 8;
         len -= 8;
     }
 #endif
     while (len >= 4) {
-        uint32_t val = *(const rbipc_unaligned_u32 *)p;
+        uint32_t val = rbipc_load_le32(p);
         crc = __builtin_ia32_crc32si(crc, val);
         p += 4;
         len -= 4;
     }
     if (len >= 2) {
-        uint16_t val = *(const rbipc_unaligned_u16 *)p;
+        uint16_t val = rbipc_load_le16(p);
         crc = __builtin_ia32_crc32hi(crc, val);
         p += 2;
         len -= 2;
@@ -558,19 +595,19 @@ static inline uint32_t rbipc_crc32c_arm(uint32_t crc, const void *data,
                                         size_t len) {
     const uint8_t *p = (const uint8_t *)data;
     while (len >= 8) {
-        uint64_t val = *(const rbipc_unaligned_u64 *)p;
+        uint64_t val = rbipc_load_le64(p);
         crc = __builtin_arm_crc32cd(crc, val);
         p += 8;
         len -= 8;
     }
     if (len >= 4) {
-        uint32_t val = *(const rbipc_unaligned_u32 *)p;
+        uint32_t val = rbipc_load_le32(p);
         crc = __builtin_arm_crc32cw(crc, val);
         p += 4;
         len -= 4;
     }
     if (len >= 2) {
-        uint16_t val = *(const rbipc_unaligned_u16 *)p;
+        uint16_t val = rbipc_load_le16(p);
         crc = __builtin_arm_crc32ch(crc, val);
         p += 2;
         len -= 2;
@@ -629,8 +666,8 @@ static inline uint32_t rbipc_crc32c_sw(uint32_t crc, const void *data,
     const uint8_t *p = (const uint8_t *)data;
 
     while (len >= 8) {
-        uint32_t one = crc ^ *(const rbipc_unaligned_u32 *)p;
-        uint32_t two = *(const rbipc_unaligned_u32 *)(p + 4);
+        uint32_t one = crc ^ rbipc_load_le32(p);
+        uint32_t two = rbipc_load_le32(p + 4);
         crc = rbipc_crc32c_table[7][one & 0xFFU] ^
               rbipc_crc32c_table[6][(one >> 8U) & 0xFFU] ^
               rbipc_crc32c_table[5][(one >> 16U) & 0xFFU] ^

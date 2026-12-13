@@ -65,7 +65,7 @@
  */
 RBIPC_INLINE int rbipc_shm_calc_aligned_slot_size(
     uint32_t slot_size, size_t *RBIPC_RESTRICT out_aligned) {
-    if (slot_size > UINT32_MAX - RBIPC_CACHE_LINE) {
+    if (slot_size > UINT32_MAX - (RBIPC_CACHE_LINE - 1U)) {
         return RBIPC_ERR_OVERFLOW;
     }
     size_t aligned = rbipc_align_up(slot_size, RBIPC_CACHE_LINE);
@@ -289,16 +289,21 @@ RBIPC_INLINE int rbipc_shm_fchmod_or_close(int fd, mode_t mode) {
  */
 RBIPC_INLINE int rbipc_shm_create_anonymous(const char *name, mode_t mode,
                                             uint32_t flags,
-                                            int *RBIPC_RESTRICT out_fd) {
+                                            int *RBIPC_RESTRICT out_fd,
+                                            bool *RBIPC_RESTRICT out_hugetlb) {
     const char *desc_name = RBIPC_ANON_MEMFD_NAME;
     if (name && name[0] != '\0') {
         desc_name = (name[0] == '/') ? &name[1] : name;
     }
 
     int fd = -1;
+    bool used_hugetlb = false;
     if ((flags & RBIPC_FLAG_HUGETLB) && rbipc_shm_hugetlb_available()) {
         fd = memfd_create(desc_name,
                           MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_HUGETLB);
+        if (fd >= 0) {
+            used_hugetlb = true;
+        }
     }
     if (fd < 0) {
         fd = memfd_create(desc_name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
@@ -311,6 +316,9 @@ RBIPC_INLINE int rbipc_shm_create_anonymous(const char *name, mode_t mode,
         return rc;
     }
     *out_fd = fd;
+    if (out_hugetlb) {
+        *out_hugetlb = used_hugetlb;
+    }
     return RBIPC_OK;
 }
 
@@ -396,24 +404,30 @@ int rbipc_shm_create_ex(const char *RBIPC_RESTRICT name, size_t total_size,
     }
 
     int fd = -1;
+    bool used_hugetlb = false;
     int rc = is_named ? rbipc_shm_create_named(name, flags, mode, &fd)
-                      : rbipc_shm_create_anonymous(name, mode, flags, &fd);
+                      : rbipc_shm_create_anonymous(name, mode, flags, &fd,
+                                                   &used_hugetlb);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         return rc;
     }
 
     size_t trunc_size = total_size;
-    if ((flags & RBIPC_FLAG_HUGETLB) && rbipc_shm_hugetlb_available()) {
+    if (used_hugetlb) {
         trunc_size = rbipc_align_up(total_size, rbipc_huge_page_size());
+        if (RBIPC_UNLIKELY(trunc_size < total_size)) {
+            close(fd);
+            return RBIPC_ERR_OVERFLOW;
+        }
     }
 
     rc = rbipc_shm_truncate_file(fd, trunc_size);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         /* If truncation failed on hugetlb fd, fallback gracefully to standard
          * memfd */
-        if ((flags & RBIPC_FLAG_HUGETLB) && !is_named) {
+        if (used_hugetlb && !is_named) {
             close(fd);
-            rc = rbipc_shm_create_anonymous(name, mode, 0, &fd);
+            rc = rbipc_shm_create_anonymous(name, mode, 0, &fd, NULL);
             if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
                 return rc;
             }

@@ -38,11 +38,8 @@ __attribute__((target("avx512f"))) static void rbipc_stream_copy_avx512_blocks(
     }
 }
 
-__attribute__((target("avx2")))
-#endif
-static void
-rbipc_stream_copy_avx2_blocks(uint8_t *RBIPC_RESTRICT d,
-                              const uint8_t *RBIPC_RESTRICT s, size_t blocks) {
+__attribute__((target("avx2"))) static void rbipc_stream_copy_avx2_blocks(
+    uint8_t *RBIPC_RESTRICT d, const uint8_t *RBIPC_RESTRICT s, size_t blocks) {
     size_t i = 0;
     /* Unroll by 4 (128 bytes = 2 full 64-byte write-combining cache lines) */
     for (; i + 4 <= blocks; i += 4) {
@@ -60,6 +57,7 @@ rbipc_stream_copy_avx2_blocks(uint8_t *RBIPC_RESTRICT d,
         _mm256_stream_si256((__m256i *)(d + i * 32), val);
     }
 }
+#endif
 
 static void rbipc_stream_copy_sse2_blocks(uint8_t *RBIPC_RESTRICT d,
                                           const uint8_t *RBIPC_RESTRICT s,

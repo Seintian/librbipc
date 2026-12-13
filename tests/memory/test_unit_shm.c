@@ -4,6 +4,7 @@
  */
 
 #include "rbipc.h"
+#include "rbipc_arch.h"
 #include "rbipc_shm.h"
 #include <assert.h>
 #include <fcntl.h>
@@ -40,15 +41,20 @@ static void test_layout_calculation(void) {
     assert(layout.data_offset < RBIPC_HUGE_PAGE_2MB);
     assert(layout.total_shm_size == layout.data_offset + layout.data_size);
 
-    /* Valid layout (>= 2MB: PMD 2MB aligned for Transparent HugePages) */
-    rc = rbipc_shm_calc_layout(1024, 2048, 4096, &layout);
+    /* Valid layout (>= huge page size: aligned for Transparent HugePages) */
+    size_t hps = rbipc_huge_page_size();
+    uint32_t huge_slot_sz = (uint32_t)(hps / 1024U);
+    if (huge_slot_sz < RBIPC_CACHE_LINE) {
+        huge_slot_sz = RBIPC_CACHE_LINE;
+    }
+    rc = rbipc_shm_calc_layout(1024, huge_slot_sz, 4096, &layout);
     assert(rc == RBIPC_OK);
     assert(layout.capacity == 1024);
-    assert(layout.aligned_slot_size == 2048);
-    assert(layout.data_offset % RBIPC_HUGE_PAGE_2MB == 0);
-    assert(layout.data_size % RBIPC_HUGE_PAGE_2MB == 0);
-    assert(layout.data_offset == RBIPC_HUGE_PAGE_2MB);
-    assert(layout.data_size == 2 * 1024 * 1024);
+    assert(layout.aligned_slot_size == huge_slot_sz);
+    assert(layout.data_offset % hps == 0);
+    assert(layout.data_size % hps == 0);
+    assert(layout.data_offset == hps);
+    assert(layout.data_size == hps);
     assert(layout.total_shm_size == layout.data_offset + layout.data_size);
 }
 
@@ -243,7 +249,10 @@ static void test_shm_thp_dynamic_hugepages(void) {
     assert(rbipc_get_stats(ring, &stats) == RBIPC_OK);
     assert(stats.data_size == 4 * 1024 * 1024);
     uint64_t data_offset = stats.total_shm_size - stats.data_size;
-    assert(data_offset % RBIPC_HUGE_PAGE_2MB == 0);
+    size_t hps = rbipc_huge_page_size();
+    if (stats.data_size >= hps) {
+        assert(data_offset % hps == 0);
+    }
 
     /* Touch slots across all pages in the data buffer to populate page tables
      */

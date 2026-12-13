@@ -61,6 +61,26 @@ int main(void) {
         free(dst);
     }
 
+    /* Exercise actual non-temporal streaming instructions (>= stream threshold)
+     * with both aligned and unaligned destinations. */
+    {
+        size_t thresh = rbipc_stream_threshold();
+        size_t big_sz = thresh + 131U;
+        uint8_t *src = (uint8_t *)malloc(big_sz + 128U);
+        uint8_t *dst = (uint8_t *)malloc(big_sz + 128U);
+        assert(src && dst);
+        for (size_t i = 0; i < big_sz; ++i) {
+            src[i] = (uint8_t)((i * 73U + 19U) & 0xFFU);
+        }
+        for (size_t off = 0; off <= 65U; off += 13U) {
+            memset(dst + off, 0, big_sz);
+            assert(rbipc_stream_copy(dst + off, src, big_sz) == RBIPC_OK);
+            assert(memcmp(src, dst + off, big_sz) == 0);
+        }
+        free(src);
+        free(dst);
+    }
+
     test_stream_ring_integration();
 
     printf("[test_unit_stream] All tests passed successfully.\n");

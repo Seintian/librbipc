@@ -196,12 +196,12 @@
 
 > Every iteration below is atomic, resumable (`[ ]` pending, `[/]` in progress, `[x]` landed + SHA), and gated by pre- and post-iteration tests & benchmarks.
 
-- [x] **5.0** `chore(agent,hooks): add AGENTS.md, migrate skill to .agents/skills, add hooks.json, and harden git hooks` — Commit: `_pending_this_turn_`
+- [x] **5.0** `chore(agent,hooks): add AGENTS.md, migrate skill to .agents/skills, add hooks.json, and harden git hooks` — Commit: `6f4ae80`
   - **Findings**: Workspace discovery gap (`.gemini/skills/` not auto-discovered by Antigravity; missing root `AGENTS.md` and `.agents/hooks.json`), unquoted `${STAGED_FILES}` in `.githooks/pre-commit`, missing Clang test & `pkg-config --validate` in `.githooks/pre-push`.
   - **Implementation**: Add `AGENTS.md`, `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json` + `.agents/hooks/check_format.sh`, harden `.githooks/*`, and record Phase 5 resumable plan in `ROADMAP.md`.
   - **Post-Turn Gate**: Verify `hooks.json` syntax, hook executable permissions, and clean `git status`.
 
-- [ ] **5.1** `fix(platform,memory): fix WRPKRU memory clobber, MPK mseal/MT/musl, CRC32C endian/UB, HugeTLB vmem/shm, and TSC/RISC-V portability` — Commit: `_pending_`
+- [x] **5.1** `fix(platform,memory): fix WRPKRU memory clobber, MPK mseal/MT/musl, CRC32C endian/UB, HugeTLB vmem/shm, and TSC/RISC-V portability` — Commit: `_landing_`
   - **Pre-Turn**: Baseline GCC/Clang tests + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/memory/rbipc_mpk.h`: add `"memory"` clobber to `rdpkru`/`wrpkru`.

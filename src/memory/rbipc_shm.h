@@ -151,8 +151,10 @@ RBIPC_INTERNAL RBIPC_NODISCARD int rbipc_shm_open(
  *
  * @param[in] fd Shared memory file descriptor.
  *
- * @return @ref RBIPC_OK on success or if sealing is unsupported by kernel.
- * @retval RBIPC_ERR_SYS if sealing fails unexpectedly.
+ * @return @ref RBIPC_OK on success.
+ * @retval RBIPC_ERR_INVAL  if @p fd is invalid.
+ * @retval RBIPC_ERR_NOTSUP if file sealing is unsupported by the kernel/fs.
+ * @retval RBIPC_ERR_SYS    if sealing fails unexpectedly.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_shm_seal(int fd);
 

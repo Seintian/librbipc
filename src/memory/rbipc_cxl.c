@@ -80,7 +80,8 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
         RBIPC_CREATE_OVERWRITE | RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
         RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |
         RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |
-        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL;
+        RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
+        RBIPC_FLAG_SOA;
     if (RBIPC_UNLIKELY((flags & ~known_flags) != 0)) {
         return RBIPC_ERR_INVAL;
     }
@@ -103,7 +104,7 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
         }
     }
 
-    int fd = open(path, O_RDWR | O_CREAT, RBIPC_CXL_DEV_MODE);
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, RBIPC_CXL_DEV_MODE);
     if (fd < 0) {
         return RBIPC_ERR_SYS;
     }

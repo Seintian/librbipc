@@ -33,6 +33,7 @@ extern "C" {
  * @details The PKRU register packs two bits per key: bit (2*pkey) gates read
  *          access and bit (2*pkey+1) gates write access.
  */
+#define RBIPC_PKRU_ACCESS_BIT(pkey) (1U << (2U * (uint32_t)(pkey)))
 #define RBIPC_PKRU_WRITE_BIT(pkey) (1U << (2U * (uint32_t)(pkey) + 1U))
 
 /**
@@ -42,7 +43,7 @@ extern "C" {
 static inline uint32_t rbipc_rdpkru(void) {
 #if defined(__x86_64__)
     uint32_t eax = 0, edx = 0, ecx = 0;
-    __asm__ volatile("rdpkru" : "=a"(eax), "=d"(edx) : "c"(ecx));
+    __asm__ volatile("rdpkru" : "=a"(eax), "=d"(edx) : "c"(ecx) : "memory");
     return eax;
 #else
     return 0;
@@ -58,7 +59,7 @@ static inline void rbipc_wrpkru(uint32_t pkru) {
     uint32_t eax = pkru;
     uint32_t edx = 0;
     uint32_t ecx = 0;
-    __asm__ volatile("wrpkru" : : "a"(eax), "c"(ecx), "d"(edx));
+    __asm__ volatile("wrpkru" : : "a"(eax), "c"(ecx), "d"(edx) : "memory");
 #else
     (void)pkru;
 #endif
