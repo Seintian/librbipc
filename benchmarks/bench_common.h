@@ -11,6 +11,9 @@
 #define _GNU_SOURCE
 #endif
 
+#include "rbipc_cstd.h"
+
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>

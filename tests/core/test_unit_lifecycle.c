@@ -4,6 +4,7 @@
  */
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include <assert.h>
 #include <fcntl.h>
 #include <stdio.h>

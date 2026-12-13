@@ -18,6 +18,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 
 #include <inttypes.h>
 #include <pthread.h>

@@ -43,154 +43,173 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+/* ============================================================================
+ * Layered Language-Standard Compatibility (public, namespace-clean)
+ * ============================================================================
+ *
+ * The public headers only define reserved RBIPC_* macros: they never define
+ * or redefine standard identifiers (nullptr, alignas, alignof, static_assert,
+ * thread_local, atomic_*, memory_order), and never include <stdatomic.h> or
+ * <assert.h>, so consumers may freely mix librbipc with their own <stdatomic.h>
+ * (including GCC/Clang's C99 <stdatomic.h> extension) or polyfills. Internal
+ * translation units obtain the standard-name polyfills from
+ * src/platform/rbipc_cstd.h instead.
+ *
+ * Layers (always preferring the latest available):
+ *   C++  : C++23 <stdatomic.h> _Atomic(T) -> C++11 std::atomic<T>
+ *   C2y  : RBIPC_CSTD_C2Y (__STDC_VERSION__ > 202311L)
+ *   C23  : RBIPC_CSTD_C23 (complete C23 core keywords; feature-based)
+ *   C11  : RBIPC_CSTD_C11 (_Atomic, _Alignas, _Static_assert, _Thread_local)
+ *   C99  : RBIPC_CSTD_C99 (GNU __attribute__ / __thread / __atomic_*)
+ */
 #ifdef __cplusplus
-#include <atomic>
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #define RBIPC_CSTD_C2Y 0
 #define RBIPC_CSTD_C23 0
 #define RBIPC_CSTD_C11 0
+#define RBIPC_CSTD_C99 0
+#if __cplusplus >= 202302L && defined(__has_include)
+#if __has_include(<stdatomic.h>)
+#include <stdatomic.h>
+#endif
+#endif
+#if defined(__cpp_lib_stdatomic_h)
+#define RBIPC_ATOMIC(T) _Atomic(T)
+#else
+#include <atomic>
 #define RBIPC_ATOMIC(T) std::atomic<T>
+#endif
 #define RBIPC_ALIGNAS(x) alignas(x)
 #define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 #define RBIPC_THREAD_LOCAL thread_local
 #define RBIPC_ZERO_INIT                                                        \
     {                                                                          \
     }
 #define RBIPC_ENUM_TYPE(T) : T
 #else
-#include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
 
-/* Layered ISO C standard detection (always prefers latest: C2y -> C23 -> C11 ->
- * C99) */
+/**
+ * @def RBIPC_CSTD_C2Y
+ * @brief 1 when compiling as ISO C2y (working C26 draft, `-std=c2y`).
+ */
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ > 202311L
 #define RBIPC_CSTD_C2Y 1
 #else
 #define RBIPC_CSTD_C2Y 0
 #endif
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L
+
+/**
+ * @def RBIPC_CSTD_C23
+ * @brief 1 when the complete ISO C23 core language used by librbipc is
+ * available: `nullptr`, `bool`/`true`/`false`, `alignas`/`alignof`/
+ * `static_assert`/`thread_local` keywords, empty `{}` initializers, fixed
+ * underlying enum types (`enum : T`), and unnamed parameters.
+ *
+ * @details Feature-based rather than a bare `__STDC_VERSION__ >= 202000L`
+ * threshold: GCC 9-12 and Clang 9-17 also report the provisional `202000L`
+ * for `-std=c2x` while lacking most of those keywords (e.g. GCC 12 has no
+ * `nullptr`/`alignas` keywords; Clang 17 rejects `enum : T` under
+ * `-Wpedantic`). Final C23 (`202311L`, GCC 15+/Clang 18+) always qualifies;
+ * provisional `-std=c2x` qualifies only on GCC >= 13, which implements the
+ * whole set. Every other `-std=c2x` compiler falls back to the C11 layer while
+ * still picking up individual C23 features (standard attributes,
+ * `<stdbit.h>`, `<stdckdint.h>`) through `__has_c_attribute` /
+ * `__has_include` feature tests.
+ */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#define RBIPC_CSTD_C23 1
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L &&              \
+    defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 13
 #define RBIPC_CSTD_C23 1
 #else
 #define RBIPC_CSTD_C23 0
 #endif
+
+/**
+ * @def RBIPC_CSTD_C11
+ * @brief 1 when compiling as ISO C11 or later.
+ */
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #define RBIPC_CSTD_C11 1
 #else
 #define RBIPC_CSTD_C11 0
 #endif
 
-/* Layer 1 (C23 / C2y): native bool, alignas, alignof, static_assert,
- * thread_local, nullptr, {}, enum : T */
-#if RBIPC_CSTD_C23
-#include <stdatomic.h>
+/**
+ * @def RBIPC_CSTD_C99
+ * @brief 1 when compiling as ISO C99 or later (minimum supported baseline).
+ */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define RBIPC_CSTD_C99 1
+#else
+#error "librbipc requires at least an ISO C99 compiler"
+#endif
+
+/**
+ * @def RBIPC_ATOMIC(T)
+ * @brief Layered atomic type specifier: C11+ `_Atomic(T)` (a core keyword,
+ * no `<stdatomic.h>` needed) unless the implementation defines
+ * `__STDC_NO_ATOMICS__`; otherwise plain `T` accessed exclusively through
+ * GCC/Clang `__atomic_*` memory-model builtins (identical size, alignment and
+ * lock-free representation for the 32/64-bit fields used in shared memory).
+ */
+#if RBIPC_CSTD_C11 && !defined(__STDC_NO_ATOMICS__)
 #define RBIPC_ATOMIC(T) _Atomic(T)
+#else
+#define RBIPC_ATOMIC(T) T
+#endif
+
+/* Layer 1 (C23 / C2y): core keywords. */
+#if RBIPC_CSTD_C23
 #define RBIPC_ALIGNAS(x) alignas(x)
 #define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
 #define RBIPC_THREAD_LOCAL thread_local
 #define RBIPC_ZERO_INIT                                                        \
     {                                                                          \
     }
 #define RBIPC_ENUM_TYPE(T) : T
-/* Layer 2 (C11 / C17): <stdatomic.h>, <stdalign.h>, <stdbool.h>, _Thread_local
- */
+/* Layer 2 (C11 / C17 / provisional C2x): reserved-spelling keywords. */
 #elif RBIPC_CSTD_C11
-#include <stdalign.h>
-#include <stdatomic.h>
 #include <stdbool.h>
-#define RBIPC_ATOMIC(T) _Atomic(T)
-#define RBIPC_ALIGNAS(x) alignas(x)
-#define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_ALIGNAS(x) _Alignas(x)
+#define RBIPC_ALIGNOF(T) _Alignof(T)
+#define RBIPC_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #define RBIPC_THREAD_LOCAL _Thread_local
 #define RBIPC_ZERO_INIT {0}
 #define RBIPC_ENUM_TYPE(T)
-#ifndef nullptr
-#define nullptr ((void *)0)
-#endif
-/* Layer 3 (C99): <stdbool.h>, __atomic_* builtins, __attribute__((aligned)),
- * __thread */
+/* Layer 3 (C99): GNU extensions. */
 #else
 #include <stdbool.h>
-#define RBIPC_ATOMIC(T) T
+#if defined(__GNUC__) || defined(__clang__)
 #define RBIPC_ALIGNAS(x) __attribute__((aligned(x)))
 #define RBIPC_ALIGNOF(T) __alignof__(T)
+#define RBIPC_STATIC_ASSERT(cond, msg) __extension__ _Static_assert(cond, msg)
 #define RBIPC_THREAD_LOCAL __thread
+#else
+#error "librbipc C99 mode requires GCC or Clang (__attribute__, __atomic_*)"
+#endif
 #define RBIPC_ZERO_INIT {0}
 #define RBIPC_ENUM_TYPE(T)
-#ifndef alignas
-#define alignas(x) RBIPC_ALIGNAS(x)
 #endif
-#ifndef alignof
-#define alignof(T) RBIPC_ALIGNOF(T)
 #endif
-#ifndef nullptr
-#define nullptr ((void *)0)
-#endif
-#ifndef static_assert
-#if defined(__GNUC__) || defined(__clang__)
-#define static_assert(cond, msg) __extension__ _Static_assert(cond, msg)
+
+/**
+ * @def RBIPC_HAS_C_ATTRIBUTE(attr)
+ * @brief ISO C23 `__has_c_attribute` feature test, usable in any C mode.
+ * @details Evaluates to non-zero only when compiling C in C2x/C23+ mode (so
+ * `[[...]]` never triggers `-Wpedantic` "C23 extension" diagnostics in
+ * C99/C11/C17) and the compiler reports support for @p attr.
+ */
+#if !defined(__cplusplus) && defined(__STDC_VERSION__) &&                      \
+    __STDC_VERSION__ >= 202000L && defined(__has_c_attribute)
+#define RBIPC_HAS_C_ATTRIBUTE(attr) __has_c_attribute(attr)
 #else
-#define RBIPC_SA_CAT2(a, b) a##b
-#define RBIPC_SA_CAT(a, b) RBIPC_SA_CAT2(a, b)
-#define static_assert(cond, msg)                                               \
-    typedef char RBIPC_SA_CAT(rbipc_sa_, __LINE__)[(cond) ? 1 : -1]
-#endif
-#endif
-#if defined(__GNUC__) || defined(__clang__)
-typedef bool atomic_bool;
-typedef int atomic_int;
-typedef unsigned int atomic_uint;
-typedef long atomic_long;
-typedef unsigned long atomic_ulong;
-typedef long long atomic_llong;
-typedef unsigned long long atomic_ullong;
-typedef size_t atomic_size_t;
-typedef uintptr_t atomic_uintptr_t;
-typedef enum rbipc_memory_order {
-    memory_order_relaxed = __ATOMIC_RELAXED,
-    memory_order_consume = __ATOMIC_CONSUME,
-    memory_order_acquire = __ATOMIC_ACQUIRE,
-    memory_order_release = __ATOMIC_RELEASE,
-    memory_order_acq_rel = __ATOMIC_ACQ_REL,
-    memory_order_seq_cst = __ATOMIC_SEQ_CST
-} memory_order;
-#define ATOMIC_VAR_INIT(val) (val)
-#define atomic_init(obj, val) (*(obj) = (val))
-#define atomic_load_explicit(obj, mo) __atomic_load_n((obj), (mo))
-#define atomic_load(obj) __atomic_load_n((obj), __ATOMIC_SEQ_CST)
-#define atomic_store_explicit(obj, val, mo) __atomic_store_n((obj), (val), (mo))
-#define atomic_store(obj, val) __atomic_store_n((obj), (val), __ATOMIC_SEQ_CST)
-#define atomic_exchange_explicit(obj, val, mo)                                 \
-    __atomic_exchange_n((obj), (val), (mo))
-#define atomic_exchange(obj, val)                                              \
-    __atomic_exchange_n((obj), (val), __ATOMIC_SEQ_CST)
-#define atomic_fetch_add_explicit(obj, val, mo)                                \
-    __atomic_fetch_add((obj), (val), (mo))
-#define atomic_fetch_add(obj, val)                                             \
-    __atomic_fetch_add((obj), (val), __ATOMIC_SEQ_CST)
-#define atomic_fetch_sub_explicit(obj, val, mo)                                \
-    __atomic_fetch_sub((obj), (val), (mo))
-#define atomic_fetch_sub(obj, val)                                             \
-    __atomic_fetch_sub((obj), (val), __ATOMIC_SEQ_CST)
-#define atomic_compare_exchange_strong_explicit(obj, exp, des, succ, fail)     \
-    __atomic_compare_exchange_n((obj), (exp), (des), 0, (succ), (fail))
-#define atomic_compare_exchange_strong(obj, exp, des)                          \
-    __atomic_compare_exchange_n((obj), (exp), (des), 0, __ATOMIC_SEQ_CST,      \
-                                __ATOMIC_SEQ_CST)
-#define atomic_compare_exchange_weak_explicit(obj, exp, des, succ, fail)       \
-    __atomic_compare_exchange_n((obj), (exp), (des), 1, (succ), (fail))
-#define atomic_compare_exchange_weak(obj, exp, des)                            \
-    __atomic_compare_exchange_n((obj), (exp), (des), 1, __ATOMIC_SEQ_CST,      \
-                                __ATOMIC_SEQ_CST)
-#define atomic_thread_fence(mo) __atomic_thread_fence((mo))
-#define atomic_signal_fence(mo) __atomic_signal_fence((mo))
-#else
-#error                                                                         \
-    "librbipc C99 mode requires GCC >= 4.7 or Clang >= 3.1 __atomic_* builtins"
-#endif
-#endif
+#define RBIPC_HAS_C_ATTRIBUTE(attr) 0
 #endif
 
 #ifdef __cplusplus
@@ -205,21 +224,42 @@ extern "C" {
 /**
  * @def RBIPC_NODISCARD
  * @brief Directs the compiler to emit a warning or error if the function return
- * value is discarded. Uses ISO C23 / C++17 `[[nodiscard]]`, with a GNU
- * attribute fallback for downstream C11/C17 consumers of the public headers.
+ * value is discarded. Layered: C23 / C++17 `[[nodiscard]]` (feature-tested via
+ * `__has_c_attribute`, so provisional C2x compilers also use it) -> GNU
+ * `__attribute__((warn_unused_result))` for C99/C11/C17 and C++11/14.
  */
-#if RBIPC_CSTD_C23 || (defined(__cplusplus) && __cplusplus >= 201703L)
+#if (defined(__cplusplus) && __cplusplus >= 201703L) ||                        \
+    RBIPC_HAS_C_ATTRIBUTE(nodiscard)
 #define RBIPC_NODISCARD [[nodiscard]]
-#define RBIPC_MAYBE_UNUSED [[maybe_unused]]
-#define RBIPC_UNUSED_PARAM(type, name) type
 #elif defined(__GNUC__) || defined(__clang__)
 #define RBIPC_NODISCARD __attribute__((warn_unused_result))
-#define RBIPC_MAYBE_UNUSED __attribute__((unused))
-#define RBIPC_UNUSED_PARAM(type, name) RBIPC_MAYBE_UNUSED type name
 #else
 #define RBIPC_NODISCARD
+#endif
+
+/**
+ * @def RBIPC_MAYBE_UNUSED
+ * @brief Layered unused-entity attribute: C23 / C++17 `[[maybe_unused]]` ->
+ * GNU `__attribute__((unused))`.
+ */
+#if (defined(__cplusplus) && __cplusplus >= 201703L) ||                        \
+    RBIPC_HAS_C_ATTRIBUTE(maybe_unused)
+#define RBIPC_MAYBE_UNUSED [[maybe_unused]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_MAYBE_UNUSED __attribute__((unused))
+#else
 #define RBIPC_MAYBE_UNUSED
-#define RBIPC_UNUSED_PARAM(type, name) type name
+#endif
+
+/**
+ * @def RBIPC_UNUSED_PARAM(type, name)
+ * @brief Declares an intentionally unused function parameter: C23 / C++
+ * unnamed parameter (N2510) -> @ref RBIPC_MAYBE_UNUSED named parameter.
+ */
+#if defined(__cplusplus) || RBIPC_CSTD_C23
+#define RBIPC_UNUSED_PARAM(type, name) type
+#else
+#define RBIPC_UNUSED_PARAM(type, name) RBIPC_MAYBE_UNUSED type name
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -761,10 +801,11 @@ typedef struct {
 } rbipc_slot_t;
 
 /* Enforce compile-time slot cache-line geometry and false-sharing immunity */
-static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE,
-              "rbipc_slot_t size must match RBIPC_CACHE_LINE");
-static_assert(alignof(rbipc_slot_t) == RBIPC_CACHE_LINE,
-              "rbipc_slot_t must be aligned to RBIPC_CACHE_LINE boundary");
+RBIPC_STATIC_ASSERT(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE,
+                    "rbipc_slot_t size must match RBIPC_CACHE_LINE");
+RBIPC_STATIC_ASSERT(
+    RBIPC_ALIGNOF(rbipc_slot_t) == RBIPC_CACHE_LINE,
+    "rbipc_slot_t must be aligned to RBIPC_CACHE_LINE boundary");
 
 /**
  * @struct rbipc_shm_header_t
@@ -870,36 +911,37 @@ typedef struct {
 
 /* Enforce compile-time header alignment and cache-line separation for atomic
  * counters */
-static_assert(
-    alignof(rbipc_shm_header_t) == RBIPC_CACHE_LINE,
+RBIPC_STATIC_ASSERT(
+    RBIPC_ALIGNOF(rbipc_shm_header_t) == RBIPC_CACHE_LINE,
     "rbipc_shm_header_t must be aligned to RBIPC_CACHE_LINE boundary");
-static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0,
-              "rbipc_shm_header_t size must be a multiple of cache line size");
-static_assert(
+RBIPC_STATIC_ASSERT(
+    sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0,
+    "rbipc_shm_header_t size must be a multiple of cache line size");
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, write_ticket) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.write_ticket must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, read_ticket) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.read_ticket must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, read_ticket) -
             offsetof(rbipc_shm_header_t, write_ticket) >=
         (2UL * (size_t)RBIPC_CACHE_LINE),
     "write_ticket and read_ticket must be separated by >= 2 cache lines to "
     "prevent L2 spatial-prefetcher false sharing");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, futex_seq) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.futex_seq must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, futex_waiters) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.futex_waiters must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, write_futex_seq) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.write_futex_seq must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, write_waiters) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.write_waiters must reside on an isolated cache line");
-static_assert(
+RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, shutdown_flag) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.shutdown_flag must reside on an isolated cache line");
 

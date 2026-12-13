@@ -17,6 +17,7 @@
 
 #include "rbipc.h"
 #include "rbipc_attr.h"
+#include "rbipc_cstd.h"
 #include "rbipc_predicate.h"
 
 #include <limits.h>

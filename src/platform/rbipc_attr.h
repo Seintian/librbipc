@@ -16,14 +16,16 @@
 #ifndef RBIPC_ATTR_H
 #define RBIPC_ATTR_H
 
+#include "rbipc_cstd.h"
+
 /**
  * @def RBIPC_MAYBE_UNUSED
  * @brief Layered unused-entity attribute (C23/C2y `[[maybe_unused]]` ->
  * C99/C11 `__attribute__((unused))`).
  */
 #ifndef RBIPC_MAYBE_UNUSED
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201703L)
+#if (defined(__cplusplus) && __cplusplus >= 201703L) ||                        \
+    RBIPC_HAS_C_ATTRIBUTE(maybe_unused)
 #define RBIPC_MAYBE_UNUSED [[maybe_unused]]
 #elif defined(__GNUC__) || defined(__clang__)
 #define RBIPC_MAYBE_UNUSED __attribute__((unused))
@@ -38,10 +40,10 @@
  * C11 `_Noreturn` -> C99 `__attribute__((noreturn))`).
  */
 #ifndef RBIPC_NORETURN
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201103L)
+#if (defined(__cplusplus) && __cplusplus >= 201103L) ||                        \
+    RBIPC_HAS_C_ATTRIBUTE(noreturn)
 #define RBIPC_NORETURN [[noreturn]]
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#elif RBIPC_CSTD_C11
 #define RBIPC_NORETURN _Noreturn
 #elif defined(__GNUC__) || defined(__clang__)
 #define RBIPC_NORETURN __attribute__((noreturn))
@@ -56,8 +58,8 @@
  * C99/C11 `__attribute__((warn_unused_result))`).
  */
 #ifndef RBIPC_NODISCARD
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201703L)
+#if (defined(__cplusplus) && __cplusplus >= 201703L) ||                        \
+    RBIPC_HAS_C_ATTRIBUTE(nodiscard)
 #define RBIPC_NODISCARD [[nodiscard]]
 #elif defined(__GNUC__) || defined(__clang__)
 #define RBIPC_NODISCARD __attribute__((warn_unused_result))

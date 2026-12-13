@@ -8,6 +8,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>

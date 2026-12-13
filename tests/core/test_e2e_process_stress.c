@@ -17,6 +17,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 
 #include <assert.h>
 #include <errno.h>
