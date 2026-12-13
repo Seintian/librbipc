@@ -48,19 +48,140 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#define RBIPC_CSTD_C2Y 0
+#define RBIPC_CSTD_C23 0
+#define RBIPC_CSTD_C11 0
 #define RBIPC_ATOMIC(T) std::atomic<T>
 #define RBIPC_ALIGNAS(x) alignas(x)
+#define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_THREAD_LOCAL thread_local
+#define RBIPC_ZERO_INIT                                                        \
+    {                                                                          \
+    }
+#define RBIPC_ENUM_TYPE(T) : T
 #else
 #include <assert.h>
-#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
-#include <stdalign.h>
-#include <stdbool.h>
-#endif
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+
+/* Layered ISO C standard detection (always prefers latest: C2y -> C23 -> C11 ->
+ * C99) */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ > 202311L
+#define RBIPC_CSTD_C2Y 1
+#else
+#define RBIPC_CSTD_C2Y 0
+#endif
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L
+#define RBIPC_CSTD_C23 1
+#else
+#define RBIPC_CSTD_C23 0
+#endif
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define RBIPC_CSTD_C11 1
+#else
+#define RBIPC_CSTD_C11 0
+#endif
+
+/* Layer 1 (C23 / C2y): native bool, alignas, alignof, static_assert,
+ * thread_local, nullptr, {}, enum : T */
+#if RBIPC_CSTD_C23
+#include <stdatomic.h>
 #define RBIPC_ATOMIC(T) _Atomic(T)
 #define RBIPC_ALIGNAS(x) alignas(x)
+#define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_THREAD_LOCAL thread_local
+#define RBIPC_ZERO_INIT                                                        \
+    {                                                                          \
+    }
+#define RBIPC_ENUM_TYPE(T) : T
+/* Layer 2 (C11 / C17): <stdatomic.h>, <stdalign.h>, <stdbool.h>, _Thread_local
+ */
+#elif RBIPC_CSTD_C11
+#include <stdalign.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#define RBIPC_ATOMIC(T) _Atomic(T)
+#define RBIPC_ALIGNAS(x) alignas(x)
+#define RBIPC_ALIGNOF(T) alignof(T)
+#define RBIPC_THREAD_LOCAL _Thread_local
+#define RBIPC_ZERO_INIT {0}
+#define RBIPC_ENUM_TYPE(T)
+#ifndef nullptr
+#define nullptr ((void *)0)
+#endif
+/* Layer 3 (C99): <stdbool.h>, __atomic_* builtins, __attribute__((aligned)),
+ * __thread */
+#else
+#include <stdbool.h>
+#define RBIPC_ATOMIC(T) T
+#define RBIPC_ALIGNAS(x) __attribute__((aligned(x)))
+#define RBIPC_ALIGNOF(T) __alignof__(T)
+#define RBIPC_THREAD_LOCAL __thread
+#define RBIPC_ZERO_INIT {0}
+#define RBIPC_ENUM_TYPE(T)
+#ifndef alignas
+#define alignas(x) RBIPC_ALIGNAS(x)
+#endif
+#ifndef alignof
+#define alignof(T) RBIPC_ALIGNOF(T)
+#endif
+#ifndef nullptr
+#define nullptr ((void *)0)
+#endif
+#ifndef static_assert
+#if defined(__GNUC__) || defined(__clang__)
+#define static_assert(cond, msg) __extension__ _Static_assert(cond, msg)
+#else
+#define RBIPC_SA_CAT2(a, b) a##b
+#define RBIPC_SA_CAT(a, b) RBIPC_SA_CAT2(a, b)
+#define static_assert(cond, msg)                                               \
+    typedef char RBIPC_SA_CAT(rbipc_sa_, __LINE__)[(cond) ? 1 : -1]
+#endif
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+typedef enum rbipc_memory_order {
+    memory_order_relaxed = __ATOMIC_RELAXED,
+    memory_order_consume = __ATOMIC_CONSUME,
+    memory_order_acquire = __ATOMIC_ACQUIRE,
+    memory_order_release = __ATOMIC_RELEASE,
+    memory_order_acq_rel = __ATOMIC_ACQ_REL,
+    memory_order_seq_cst = __ATOMIC_SEQ_CST
+} memory_order;
+#define ATOMIC_VAR_INIT(val) (val)
+#define atomic_init(obj, val) (*(obj) = (val))
+#define atomic_load_explicit(obj, mo) __atomic_load_n((obj), (mo))
+#define atomic_load(obj) __atomic_load_n((obj), __ATOMIC_SEQ_CST)
+#define atomic_store_explicit(obj, val, mo) __atomic_store_n((obj), (val), (mo))
+#define atomic_store(obj, val) __atomic_store_n((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_exchange_explicit(obj, val, mo)                                 \
+    __atomic_exchange_n((obj), (val), (mo))
+#define atomic_exchange(obj, val)                                              \
+    __atomic_exchange_n((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_add_explicit(obj, val, mo)                                \
+    __atomic_fetch_add((obj), (val), (mo))
+#define atomic_fetch_add(obj, val)                                             \
+    __atomic_fetch_add((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_sub_explicit(obj, val, mo)                                \
+    __atomic_fetch_sub((obj), (val), (mo))
+#define atomic_fetch_sub(obj, val)                                             \
+    __atomic_fetch_sub((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_compare_exchange_strong_explicit(obj, exp, des, succ, fail)     \
+    __atomic_compare_exchange_n((obj), (exp), (des), 0, (succ), (fail))
+#define atomic_compare_exchange_strong(obj, exp, des)                          \
+    __atomic_compare_exchange_n((obj), (exp), (des), 0, __ATOMIC_SEQ_CST,      \
+                                __ATOMIC_SEQ_CST)
+#define atomic_compare_exchange_weak_explicit(obj, exp, des, succ, fail)       \
+    __atomic_compare_exchange_n((obj), (exp), (des), 1, (succ), (fail))
+#define atomic_compare_exchange_weak(obj, exp, des)                            \
+    __atomic_compare_exchange_n((obj), (exp), (des), 1, __ATOMIC_SEQ_CST,      \
+                                __ATOMIC_SEQ_CST)
+#define atomic_thread_fence(mo) __atomic_thread_fence((mo))
+#define atomic_signal_fence(mo) __atomic_signal_fence((mo))
+#else
+#error                                                                         \
+    "librbipc C99 mode requires GCC >= 4.7 or Clang >= 3.1 __atomic_* builtins"
+#endif
+#endif
 #endif
 
 #ifdef __cplusplus
@@ -78,13 +199,18 @@ extern "C" {
  * value is discarded. Uses ISO C23 / C++17 `[[nodiscard]]`, with a GNU
  * attribute fallback for downstream C11/C17 consumers of the public headers.
  */
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
-    (defined(__cplusplus) && __cplusplus >= 201703L)
+#if RBIPC_CSTD_C23 || (defined(__cplusplus) && __cplusplus >= 201703L)
 #define RBIPC_NODISCARD [[nodiscard]]
+#define RBIPC_MAYBE_UNUSED [[maybe_unused]]
+#define RBIPC_UNUSED_PARAM(type, name) type
 #elif defined(__GNUC__) || defined(__clang__)
 #define RBIPC_NODISCARD __attribute__((warn_unused_result))
+#define RBIPC_MAYBE_UNUSED __attribute__((unused))
+#define RBIPC_UNUSED_PARAM(type, name) RBIPC_MAYBE_UNUSED type name
 #else
 #define RBIPC_NODISCARD
+#define RBIPC_MAYBE_UNUSED
+#define RBIPC_UNUSED_PARAM(type, name) type name
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -576,12 +702,7 @@ extern "C" {
  * @enum rbipc_slot_state
  * @brief Lifecycle progression states of a ring buffer slot descriptor.
  */
-#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
-    defined(__cplusplus)
-enum rbipc_slot_state : uint32_t {
-#else
-enum rbipc_slot_state {
-#endif
+enum rbipc_slot_state RBIPC_ENUM_TYPE(uint32_t) {
     RBIPC_SLOT_EMPTY =
         0, /**< Slot is vacant and available for write ticket reservation. */
     RBIPC_SLOT_RESERVING = 1, /**< Slot is being reserved by producer;

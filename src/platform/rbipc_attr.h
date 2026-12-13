@@ -18,27 +18,52 @@
 
 /**
  * @def RBIPC_MAYBE_UNUSED
- * @brief ISO C23 standard attribute indicating an entity may be unused.
+ * @brief Layered unused-entity attribute (C23/C2y `[[maybe_unused]]` ->
+ * C99/C11 `__attribute__((unused))`).
  */
 #ifndef RBIPC_MAYBE_UNUSED
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201703L)
 #define RBIPC_MAYBE_UNUSED [[maybe_unused]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_MAYBE_UNUSED __attribute__((unused))
+#else
+#define RBIPC_MAYBE_UNUSED
+#endif
 #endif
 
 /**
  * @def RBIPC_NORETURN
- * @brief ISO C23 standard attribute indicating a function does not return.
+ * @brief Layered non-returning attribute (C23/C2y `[[noreturn]]` ->
+ * C11 `_Noreturn` -> C99 `__attribute__((noreturn))`).
  */
 #ifndef RBIPC_NORETURN
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201103L)
 #define RBIPC_NORETURN [[noreturn]]
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define RBIPC_NORETURN _Noreturn
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_NORETURN __attribute__((noreturn))
+#else
+#define RBIPC_NORETURN
+#endif
 #endif
 
 /**
  * @def RBIPC_NODISCARD
- * @brief ISO C23 standard attribute requiring callers to inspect the return
- * value.
+ * @brief Layered nodiscard attribute (C23/C2y `[[nodiscard]]` ->
+ * C99/C11 `__attribute__((warn_unused_result))`).
  */
 #ifndef RBIPC_NODISCARD
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202000L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201703L)
 #define RBIPC_NODISCARD [[nodiscard]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_NODISCARD __attribute__((warn_unused_result))
+#else
+#define RBIPC_NODISCARD
+#endif
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)

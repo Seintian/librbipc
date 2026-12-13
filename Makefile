@@ -17,9 +17,14 @@ else
   LTO_FLAGS ?= -flto=auto
 endif
 
-CSTD ?= $(shell echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1 && echo -std=c23 || (echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1 && echo -std=c2x))
+# Always prefer the latest ISO C standard supported by $(CC):
+# C2y (working C26 draft) -> C23 -> C2x -> C17 -> C11 -> C99
+CSTD ?= $(shell \
+	for s in -std=c2y -std=c23 -std=c2x -std=c17 -std=c11 -std=c99; do \
+		if echo '' | $(CC) $$s -E -x c - >/dev/null 2>&1; then echo $$s; break; fi; \
+	done)
 ifeq ($(strip $(CSTD)),)
-  $(error librbipc requires an ISO C23-capable compiler (-std=c23 or -std=c2x, e.g. GCC 13+ or Clang 18+))
+  $(error librbipc requires at least an ISO C99-capable compiler)
 endif
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
