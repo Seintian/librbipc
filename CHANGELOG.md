@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### [Unreleased] - Added
+
+- Contiguous cache-line-aligned `_Atomic uint32_t soa_lens[capacity]` array
+  immediately following `soa_seqs[capacity]` for zero-slot-touch unpacked SoA
+  (`RBIPC_FLAG_SOA | RBIPC_FLAG_TRUSTED`).
+- ABI v2 SoA reporting (`is_soa`) in `tools/rbipc_stat` (JSON, Prometheus, and
+  human output) and `--soa` mode in `benchmarks/bench_librbipc_isolated`.
+- Workspace Antigravity customizations (`AGENTS.md`,
+  `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json`) and hardened
+  `.githooks/pre-commit` and `.githooks/pre-push`.
+
+### [Unreleased] - Fixed
+
+- **Core, I/O & Audit**: Synchronized `soa_seqs[idx]` across all Zero-Trust
+  audit/crash-recovery/lease-revocation paths; fixed `rbipc_read_acquire_batch_timeout`
+  SoA scanner mismatch; guarded `rbipc_read_release` SoA/CXL/wake on successful
+  lease release; reloaded stale tickets on `avail == 0` in batch write/read
+  loops; wrapped `WAIT_FREE | ISOLATED` payload copies in MPK allow/deny;
+  fixed `rbipc_get_slot_stats()` for `TRUSTED | SOA` rings and
+  `rbipc_audit_check_and_heal_ticket_hole()` for live packed producers;
+  unified `rbipc_ring_alloc_handle()` error propagation, HugeTLB fallback,
+  and DSA `/dev/dsa/wq*` enumeration.
+- **Sync & Futex**: Added missing Dekker `rbipc_sync_fast_wake_fence()` in
+  `rbipc_sync_dispatch_wake()`; closed pre-scan `futex_seq` TOCTOU window via
+  `rbipc_sync_wait_registered_val_or_shutdown()`; mapped `-EINTR` to `RBIPC_OK`
+  and raw errnos to `RBIPC_ERR_SYS` (eliminating `-EINTR == RBIPC_ERR_FULL`
+  collision); fixed ARM64 32-bit `LDAXR` alignment + `sevl; wfe`; fixed
+  `rbipc_futex_has_waitv()` seccomp `EPERM` handling and saturating deadline
+  arithmetic.
+- **Platform & Memory**: Added `"memory"` clobber to `rdpkru`/`wrpkru`;
+  fixed MPK `mseal` pkey aliasing, multi-threaded `AD` bit clearing, and musl
+  portability; eliminated strict-aliasing UB and big-endian corruption in
+  CRC32C; fixed HugeTLB double-mapping alignment in `rbipc_vmem_map_double()`.
+- **IPC & PubSub**: Fixed wrap-around `rbipc_publish_abort()` deadlock,
+  seqlock pre-write invalidation for `rbipc_sub_validate()`/`rbipc_sub_read_copy()`,
+  NULL-argument hang in `rbipc_sub_read()`, SoA/CXL PubSub support, and
+  `SCM_RIGHTS` `MSG_CTRUNC` FD leak.
+- **Build, CI, Tools & Docs**: Switched GCC LTO to `-flto=auto`; passed
+  `EXTRA_CFLAGS`/`CXXFLAGS` to C++ tests; fixed `valgrind`/`docs`/`format`
+  exit-code masking and non-destructive `make changelog`; fixed `arch_hugepages`
+  `madvise` corruption and MPMC benchmark `lcm` deadlocks; reconciled `README.md`,
+  `ARCHITECTURE.md`, `BENCHMARKS.md`, and `PROFILING_ANALYSIS.md`.
+
 ## [2.0.0] - 2026-12-12
 
 ### [2.0.0] - Breaking Changes (ABI v2 / SONAME `librbipc.so.2`)
@@ -134,6 +177,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - UINTR (user interrupts), io_uring, and eventfd integration.
 - Comprehensive test suite (38 binaries) and benchmark suite.
 
-[Unreleased]: https://github.com/Seintian/librbipc/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Seintian/librbipc/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Seintian/librbipc/releases/tag/v2.0.0
+[1.2.0]: https://github.com/Seintian/librbipc/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Seintian/librbipc/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Seintian/librbipc/releases/tag/v1.0.0

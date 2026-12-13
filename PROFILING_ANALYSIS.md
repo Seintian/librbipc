@@ -284,9 +284,9 @@ flowchart TD
 1. **Clean Decoupling of Hot Path vs. Contention Management**:
    In normal execution, `librbipc` operates with zero backoff overhead: 100% of CPU cycles are dedicated to payload transfers, achieving sub-20 ns batch latency and sub-100 ns streaming latency. The backoff engine remains dormant.
 2. **Graceful Contention Degradation without Live-Lock**:
-   When oversubscribed (4P-4C on 4 logical hyperthreads), competing algorithms (DPDK, Disruptor) collapse by >99% due to global CAS invalidation storms. `librbipc` gracefully transitions into exponential `pause` dampening: 77.9% of cycles are safely absorbed in progressive micro-pauses, preserving store buffer availability and allowing forward progress at **1.18 Mops/s (42× faster than DPDK)**.
+   When oversubscribed (4P-4C on 4 logical hyperthreads), competing algorithms (DPDK, Disruptor) collapse by >99% due to global CAS invalidation storms. `librbipc` gracefully transitions into exponential `pause` dampening: 77.9% of cycles are safely absorbed in progressive micro-pauses, preserving store buffer availability and allowing forward progress at **1.18 Mops/s (~50× faster than DPDK)**.
 3. **Zero-Kernel Steady State**:
-   Across both normal streaming and stressed MPMC saturation, context switches remain **0.0**, verifying that all ticket allocation, turn synchronization, and backoff dampening execute entirely in user space. System calls occur strictly when threads enter passive futex suspension or perform `pidfd` peer verification.
+   During normal streaming and batch execution, context switches remain **0.0** (rising only to 42 / 18 involuntary/voluntary switches under extreme 4P-4C oversubscription when threads yield or enter passive futex suspension), verifying that ticket allocation, turn synchronization, and backoff dampening execute in user space. System calls occur strictly when threads enter passive futex suspension or perform `pidfd` peer verification.
 
 ---
 

@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `e70c1e8` (`perf(soa): add contiguous soa_lens array for zero-slot-touch unpacked SoA`)
-- **Active Phase**: Phase 5 — Exhaustive Multi-Layer Audit Remediation, SoA Completion & DevOps Hardening (v2.1.0-dev)
-- **Next Uncompleted Iteration**: `5.1` (`fix(platform,memory): ...`)
+- **Last Landed Commit**: Phase 5 complete (`6f4ae80`, `deccad7`, `0fe7bc6`, `6f40efd`, `5fbb95e`, `0b8aa4b`, `b2397c7`, `e9167ca`, + `5.7` docs sync)
+- **Active Phase**: Complete (Phase 5 landed & verified)
+- **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -255,14 +255,14 @@
     - `benchmarks/architecture/arch_pubsub.c`, `arch_simd.c`, `arch_batching.c`, `comp_throughput.c`, `comp_latency.c`, `idle/idle_common.h`: fix 8B multiplier & delivered count, guard x86 SIMD/asm, fix core pinning, attach rings after `fork()`.
   - **Post-Turn Gate**: Build & smoke-test all benchmarks (including `--soa`) and tools; `make clang-tidy`.
 
-- [x] **5.6** `fix(build,ci,scripts): fix Makefile C++ EXTRA_CFLAGS/valgrind/docs/changelog/format/LTO, Doxyfile, Dockerfiles, CI, and Python scripts` — Commit: `_landing_`
+- [x] **5.6** `fix(build,ci,scripts): fix Makefile C++ EXTRA_CFLAGS/valgrind/docs/changelog/format/LTO, Doxyfile, Dockerfiles, CI, and Python scripts` — Commit: `e9167ca`
   - **Pre-Turn**: Capture pre-iteration build/install/pkg-config checks.
   - **Implementation**:
     - `Makefile`: pass `$(EXTRA_CFLAGS)` + `CXXFLAGS` to C++ test rule; fix `valgrind`/`docs`/`format` error masking; add `| $(BUILDDIR)` to `docs`; make `changelog` non-destructive; remove `-flto` from sanitizer/coverage `LDFLAGS` & fix parallel `clean test` race; remove hardcoded `-checks=` in `clang-tidy`; fix `compile_commands.json` prereqs & `CXX`/`MARCH`; update `DIST_FILES` & comment; remove duplicate `.PHONY` and stray `.d` files in `bin/`.
     - `librbipc.pc.in`, `Doxyfile`, `Dockerfile`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/*`, `.editorconfig`, `.gitignore`, `.clangd`.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make install/uninstall` + `pkg-config --validate`, `make clang-tidy`, `python3 scripts/inspect_codebase.py`.
 
-- [ ] **5.7** `docs(arch,readme,changelog): synchronize README, ARCHITECTURE, BENCHMARKS, PROFILING_ANALYSIS, and CHANGELOG with ABI v2 + SoA` — Commit: `_pending_`
+- [x] **5.7** `docs(arch,readme,changelog): synchronize README, ARCHITECTURE, BENCHMARKS, PROFILING_ANALYSIS, and CHANGELOG with ABI v2 + SoA` — Commit: `_landing_`
   - **Pre-Turn**: Verify code/API/benchmark parity against docs.
   - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
   - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).

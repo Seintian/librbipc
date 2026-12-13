@@ -4,7 +4,7 @@
 [![Platform: Linux](https://img.shields.io/badge/Platform-Linux-FCC624.svg)](https://www.kernel.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`librbipc` is a zero-dependency, production-grade Inter-Process Communication (IPC) library written in ISO C23 for Linux. It implements a lock-free Multi-Producer / Multi-Consumer (MPMC) shared-memory ring buffer engineered for **sub-microsecond user-space fast paths**, **green idle CPU efficiency (0.3% CPU)** via Dekker-synchronized Linux `sys_futex_waitv` suspension, **deterministic crash recovery** (`pidfd_open(2)`), **B-Queue scatter-gather vector batching** (**54.59M msgs/s**), **non-temporal cache-bypassing streaming stores** (**19.87 GB/s**), **asynchronous `eventfd`/`epoll` reactor signaling**, and **1-to-N lock-free multicast publish-subscribe**.
+`librbipc` is a zero-dependency, production-grade Inter-Process Communication (IPC) library written in ISO C23 for Linux. It implements a lock-free Multi-Producer / Multi-Consumer (MPMC) shared-memory ring buffer engineered for **sub-microsecond user-space fast paths**, **green idle CPU efficiency (0.2% CPU)** via Dekker-synchronized Linux `sys_futex_waitv` suspension, **deterministic crash recovery** (`pidfd_open(2)`), **B-Queue scatter-gather vector batching** (**55.54M msgs/s** on reference Skylake Mobile; **107.76M msgs/s** with ABI v2 SoA on i5-10400F WSL2), **non-temporal cache-bypassing streaming stores** (**19.87 GB/s**), **asynchronous `eventfd`/`epoll` reactor signaling**, and **1-to-N lock-free multicast publish-subscribe**.
 
 For the detailed architectural specification, memory layout geometry, execution modes, and synchronization engine, see **[`ARCHITECTURE.md`](ARCHITECTURE.md)**. For the empirical benchmark profiling analysis, apples-to-apples comparisons against **DPDK `rte_ring`**, **LMAX Disruptor**, **POSIX `mqueue`**, and **`AF_UNIX`**, low-level `perf` hardware counters, and cache contention analysis, see **[`BENCHMARKS.md`](BENCHMARKS.md)**. For the in-depth microarchitectural profiling and interactive flamegraphs comparing normal and stressed execution regimes, see **[`PROFILING_ANALYSIS.md`](PROFILING_ANALYSIS.md)**.
 
@@ -14,10 +14,10 @@ For the detailed architectural specification, memory layout geometry, execution 
 
 - **Lock-Free Vyukov 64-Bit Sequence Turn Engine**: Eliminates global `head`/`tail` CAS bottlenecks using 64-bit monotonic ticket allocation paired with per-slot sequence turn verification. Decouples producer ticket claims from slot writes, eliminating live-lock under contention.
 - **Unified 4-Tier Hybrid Synchronization**: Under sustained load, 100% of operations execute in user space with zero system calls and zero hardware memory fences on the commit/release fast path:
-  - **Tier 0 (Micro-Turnaround)**: Bounded user-space micro-pause (48 `pause`/`yield` cycles ≈ 400 ns) catching in-flight commits.
+  - **Tier 0 (Micro-Turnaround)**: Dynamically calibrated user-space micro-pause (`[8, 64]` `pause`/`yield` cycles targeting ~700 ns) catching in-flight commits.
   - **Tier 1 (Hardware-Assisted Wait)**: User-level monitor-wait using **Intel WAITPKG** (`UMONITOR` + `UMWAIT` in low-latency C0.1 sub-state) and **ARM64 FEAT_WFxT** (`WFET`), delivering 40–70 ns hardware wakeups with zero syscall overhead.
   - **Tier 2 (Asymmetric Dekker & Linux 5.16+ `futex2`)**: Eliminates CPU store buffer stalls (`MFENCE`) on fast paths via **Asymmetric Dekker Synchronization** (`sys_membarrier(2)` on waiter registration). Implements native **Linux 5.16+ `futex2` (`sys_futex_waitv`)** vectorized multi-wait directly on sequence words and cooperative shutdown flags.
-  - **Tier 3 (Deep Passive Suspension)**: Deterministic passive `SYS_futex` sleep with dual-word atomic `FUTEX_WAKE_OP` operations, dropping idle CPU consumption to **0.2%**.
+  - **Tier 3 (Deep Passive Suspension)**: Deterministic passive `SYS_futex` sleep with overflow-immune monotonic sequence increments, dropping idle CPU consumption to **0.2%**.
 - **Configurable Multi-Tier Trust Hierarchy**:
   - **Tier 1 (Zero-Trust Default)**: Full process isolation, PID tracking, slot poisoning, and `pidfd_open(2)` crash recovery (**10.07 Mops/s**, +47.4% over DPDK).
   - **Tier 2 (Trusted Mode, `RBIPC_FLAG_TRUSTED`)**: Bypasses PID tracking, achieving pure Vyukov turn sequence parity with DPDK `rte_ring` (**9.58–9.66 Mops/s**, +40.3% over DPDK).
@@ -71,6 +71,8 @@ librbipc/
 │   ├── platform/            # Architecture abstractions and hardware builtins
 │   │   ├── rbipc_arch.h     # vDSO monotonic clock, CPU pause/yield, hardware CRC32C
 │   │   ├── rbipc_attr.h     # Compiler optimization macros (RBIPC_INLINE, PREFETCH)
+│   │   ├── rbipc_crc32c_tables.h # Precomputed Slicing-by-8 CRC32C lookup tables
+│   │   ├── rbipc_hardware.c/.h   # Dynamic topology discovery & PAUSE spin calibration
 │   │   └── rbipc_math.h     # Hardware-accelerated bitwise math (CTZ, popcount, power-of-two)
 │   └── sync/                # Low-latency hybrid synchronization hierarchy
 │       ├── rbipc_futex.c/.h # Linux sys_futex (FUTEX_WAIT/WAKE) and Linux 5.16+ sys_futex_waitv
@@ -82,7 +84,7 @@ librbipc/
 │   ├── deep_dive/           # Deep dive feature benchmarks (SIMD, leases, reactor, streaming)
 │   ├── idle/                # Idle strategy benchmarks (passive futex vs busy-spin polling)
 │   └── suite/               # Streaming throughput, payload scaling, and MPMC contention suites
-├── tests/                   # 38 automated verification suites across 8 subsystems (100% pass)
+├── tests/                   # 38 automated verification suites across 7 subsystems (100% pass)
 ├── tools/                   # Diagnostic and monitoring utilities (rbipc_stat, rbipc_telemetry_stress)
 ├── scripts/                 # Benchmarking harnesses, documentation bundlers, and symbol maps
 ├── ARCHITECTURE.md          # Comprehensive architectural specification and subsystem blueprints
@@ -137,7 +139,7 @@ librbipc/
 | `rbipc_set_lease_timeout` / `_revoke_expired_leases` | `rbipc.h` | Configure nanosecond consumer leases and revoke slots held by stalled consumers. |
 | `rbipc_publish` / `rbipc_publish_batch` | `rbipc_pubsub.h` | Publish single or batched topic messages in 1-to-N lock-free multicast mode. |
 | `rbipc_sub_create` / `rbipc_sub_poll` / `rbipc_sub_read` | `rbipc_pubsub.h` | Manage subscriber handles with independent cursors and automatic cursor lag clamping. |
-| `rbipc_ipc_send_fds` / `rbipc_ipc_recv_fds` | `rbipc_ipc.h` | Transmit up to 8 file descriptors across `AF_UNIX` sockets via `SCM_RIGHTS`. |
+| `rbipc_ipc_send_fds` / `rbipc_ipc_recv_fds` | `rbipc_ipc.h` | Transmit up to 253 file descriptors (`RBIPC_IPC_MAX_FDS`, stack fast path up to 8) across `AF_UNIX` sockets via `SCM_RIGHTS`. |
 
 ---
 
@@ -181,7 +183,7 @@ int main(void) {
     rbipc_read_release(ring, read_ticket);
   }
 
-  rbipc_destroy_ring(ring);
+  rbipc_detach(ring);
   return 0;
 }
 ```

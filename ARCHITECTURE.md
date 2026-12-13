@@ -28,26 +28,30 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 
 ```txt
 +-------------------------------------------------------------------------+
-|                  Shared Memory Segment Layout (64-Byte Aligned)         |
+|        Shared Memory Segment Layout (ABI v2, RBIPC_CACHE_LINE Aligned)  |
 +-------------------------------------------------------------------------+
-| [1] Control Header (rbipc_shm_header_t)                                 |
-|     - Cache Line 0: Magic, Version, Layout Geometry, CRC32C, Seals      |
-|     - Cache Line 1: Monotonic Tickets & State Flags (Write / Read / Init)|
-|     - Cache Line 2: Producer Notification & Waiting Subsystem (Waiters) |
-|     - Cache Line 3: Consumer Notification & Waiting Subsystem (Waiters) |
+| [1] Control Header (rbipc_shm_header_t, 11 * RBIPC_CACHE_LINE = 704 B)  |
+|     - Cache Line  0: Magic, ABI v2, Flags, Layout Geometry, CRC32C      |
+|     - Cache Lines 1-2: write_ticket (+ spatial prefetcher guard line)   |
+|     - Cache Lines 3-4: read_ticket  (+ spatial prefetcher guard line)   |
+|     - Cache Lines 5-8: futex_seq, futex_waiters, write_futex_seq,       |
+|                        write_waiters (1 isolated cache line each)       |
+|     - Cache Line  9: Compacted Cold Lifecycle & Lease Configuration     |
+|     - Cache Line 10: Telemetry & Crash-Recovery Audit Counters          |
 +-------------------------------------------------------------------------+
 | [2] Slot Descriptor Array (rbipc_slot_t[capacity])                      |
-|     - Exactly 64 Bytes per Slot (static_assert(sizeof(...) == 64))      |
-|     - sequence (64-bit atomic sequence turn counter)                    |
-|     - state (32-bit atomic slot state machine: EMPTY/RESERVED/COMMITTED)|
-|     - producer_pid (PID attribution & crash recovery)                   |
-|     - len (32-bit payload byte count)                                   |
-|     - consumer_pid (PID attribution & crash recovery)                   |
-|     - acquire_timestamp_ns (Lease expiration tracking)                  |
-|     - _pad (Cache-line padding ensuring no adjacent slot overlap)       |
+|     - Exactly RBIPC_CACHE_LINE bytes/slot (64 B or 128 B)               |
+|     - sequence, state, producer_pid, len, consumer_pid, acquire_ts      |
 +-------------------------------------------------------------------------+
-| [3] Payload Data Buffer Array (uint8_t[capacity * slot_size])           |
-|     - Contiguous, cacheline-aligned data buffers                        |
+| [2b] Optional Wait-Free Help Array (when RBIPC_FLAG_WAIT_FREE)          |
+|     - rbipc_help_slot_t[RBIPC_HELP_MAX_PEERS] (Nikolaev wCQ helping)    |
++-------------------------------------------------------------------------+
+| [2c] Optional SoA Contiguous Arrays (when RBIPC_FLAG_SOA)               |
+|     - _Atomic uint64_t soa_seqs[capacity] (cache-line aligned)          |
+|     - _Atomic uint32_t soa_lens[capacity] (cache-line aligned)          |
++-------------------------------------------------------------------------+
+| [3] Payload Data Buffer Array (uint8_t[capacity * aligned_slot_size])   |
+|     - Page/hugepage-aligned contiguous data buffers                     |
 |     - Optional 2x virtual memory mirroring for wrap-around continuity   |
 +-------------------------------------------------------------------------+
 ```
@@ -62,21 +66,23 @@ In ABI v2 (`RBIPC_VERSION = 2`), the control header occupies **11 cache lines** 
 - **Cache Line 9 (Compacted Cold Lifecycle & Configuration)**: Consolidates 5 rarely-mutated fields (`shutdown_flag`, `active_producers`, `active_consumers`, `eventfd_waiters`, `lease_timeout_ns`) onto a single cache line.
 - **Cache Line 10 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
 
-When `RBIPC_FLAG_SOA` is enabled, a contiguous cache-line-aligned `_Atomic uint64_t soa_seqs[capacity]` array (8 sequences per 64 B cache line) is appended to the metadata region, enabling single-instruction `_mm256_loadu_si256` / `_mm512_loadu_si512` / `vld1q_u64` SIMD batch scanning.
+When `RBIPC_FLAG_SOA` is enabled, two cache-line-aligned contiguous arrays are appended to the metadata region immediately after `slots` (and optional `help_slots`): `_Atomic uint64_t soa_seqs[capacity]` (8 sequences per 64 B cache line) followed by `_Atomic uint32_t soa_lens[capacity]` (16 lengths per 64 B cache line). When paired with `RBIPC_FLAG_TRUSTED`, `soa_seqs` and `soa_lens` become authoritative on the hot path—enabling zero-slot-touch unpacked SoA and single-instruction `_mm256_loadu_si256` / `_mm512_loadu_si512` / `vld1q_u64` SIMD batch scanning. In Zero-Trust + SoA mode, `soa_seqs` is mirrored atomically alongside `slots[idx].sequence` across all I/O and audit crash-recovery paths.
 
 ### 2.2 Slot Descriptor Layout (`rbipc_slot_t`)
 
-Each slot descriptor is padded and aligned to exactly 64 bytes (`static_assert(sizeof(rbipc_slot_t) == 64)`):
+Each slot descriptor is padded and aligned to exactly `RBIPC_CACHE_LINE` bytes (`static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE)`):
 
 ```c
 typedef struct {
-  _Alignas(RBIPC_CACHE_LINE) _Atomic uint64_t sequence;
-  _Atomic uint32_t state;
-  _Atomic uint32_t producer_pid;
-  _Atomic uint32_t len;
-  _Atomic uint32_t consumer_pid;
-  _Atomic uint64_t acquire_timestamp_ns;
+  RBIPC_ALIGNAS(RBIPC_CACHE_LINE) RBIPC_ATOMIC(uint64_t) sequence;
+  RBIPC_ATOMIC(uint32_t) state;
+  RBIPC_ATOMIC(uint32_t) producer_pid;
+  RBIPC_ATOMIC(uint32_t) len;
+  RBIPC_ATOMIC(uint32_t) consumer_pid;
+  RBIPC_ATOMIC(uint64_t) acquire_timestamp_ns;
+#if RBIPC_CACHE_LINE > 32U
   uint8_t _pad[RBIPC_CACHE_LINE - 32U];
+#endif
 } rbipc_slot_t;
 ```
 
@@ -109,7 +115,7 @@ To minimize Translation Lookaside Buffer (TLB) misses:
 | Tier 2: Trusted Mode (Flag: RBIPC_FLAG_TRUSTED)                               |
 |   - Single-tenant / trusted container environments                            |
 |   - Pure Vyukov turn sequence parity (matches DPDK rte_ring semantics)         |
-|   - Eliminates intermediate state machines; 1 cache-line write per message    |
+|   - Eliminates intermediate state machines; 2 atomic stores (len + sequence)    |
 +-------------------------------------------------------------------------------+
 | Tier 3: Packed Descriptor Mode (Flag: RBIPC_FLAG_PACKED)                      |
 |   - Bit-packed 64-bit descriptor: [48-bit seq | 12-bit len | 4-bit state]     |
@@ -142,7 +148,7 @@ When processes run within a mutually trusted perimeter (such as microservices in
   - **Slot Vacant for Producer**: `sequence == ticket`
   - **Slot Ready for Consumer**: `sequence == ticket + 1`
   - **Slot Recycled by Consumer**: `sequence == ticket + capacity`
-- Reduces write memory traffic from 3 separate cache line writes per message down to a single atomic store, cutting latency and eliminating cache contention.
+- Reduces slot metadata writes from 5 fields (state, PIDs, timestamp, length, sequence) down to 2 atomic stores (`len` + `sequence`, or 1 single atomic store when combined with `RBIPC_FLAG_PACKED`), cutting latency and eliminating cache contention.
 
 ### 3.3 Tier 3: Packed Descriptor Mode (`RBIPC_FLAG_PACKED`)
 
@@ -186,14 +192,14 @@ Fast Path: Slot Available
    │
 Slow Path: Contention or Starvation
    │
-   ├──► Tier 0: Bounded Micro-Spin (48 pause/yield cycles, ~400 ns)
+   ├──► Tier 0: Bounded Micro-Spin ([8, 64] pause/yield cycles, ~700 ns)
    │
    ├──► Tier 1: Hardware-Assisted Wait (Intel UMWAIT C0.1 / ARM64 WFET, ~50 ns resume)
    │
    ├──► Tier 2: Asymmetric Dekker Barrier (Linux sys_membarrier, 0 fences on fast path)
    │            Vectorized Linux 5.16+ sys_futex_waitv (Direct slot monitoring)
    │
-   └──► Tier 3: Passive Kernel Sleep (Linux SYS_futex / FUTEX_WAKE_OP)
+   └──► Tier 3: Passive Kernel Sleep (Linux SYS_futex)
                 CPU Utilization drops to 0.0% during idle
 ```
 
@@ -298,7 +304,7 @@ For integration into event loops (`epoll`, `poll`, `io_uring`):
 For capability-based security architectures:
 
 - Anonymous shared memory rings created via `memfd_create` possess no `/dev/shm` filesystem path.
-- `rbipc_ipc_send_fds` and `rbipc_ipc_recv_fds` transmit up to 8 file descriptors (ring buffer memory, eventfds, synchronization descriptors) across UNIX domain sockets via `SCM_RIGHTS`.
+- `rbipc_ipc_send_fds` and `rbipc_ipc_recv_fds` transmit up to 253 file descriptors (`RBIPC_IPC_MAX_FDS`, stack fast path up to 8) across UNIX domain sockets via `SCM_RIGHTS`.
 - Allows completely unprivileged processes running inside Linux namespaces/containers to share memory without shared filesystem mounts.
 
 ---
