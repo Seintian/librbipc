@@ -472,9 +472,12 @@ flowchart LR
 
 | Verification Target | Makefile Target | Hardware / Memory-Model Coverage |
 | :--- | :--- | :--- |
-| Native x86-64 (GCC/Clang) | `make test` | Full C23 unit + E2E + chaos + concurrency suite (strictly C-only) |
+| Native x86-64 (GCC/Clang) | `make test` | Full unit + E2E + chaos + concurrency suite (strictly C-only) |
+| Local C99–C2y Matrix | `make test-cstd-matrix` | Sweeps `-std=c99`, `-std=c11`, `-std=c17`, `-std=c23`/`c2x`, `-std=c2y` |
+| Docker Multi-Compiler Matrix | `make docker-matrix` | Ubuntu 24.04 (`Dockerfile`): GCC 12/13/14 & Clang 17/18/19 × C99–C2y |
+| Docker Alpine / musl Matrix | `make docker-musl` | Alpine Linux (`Dockerfile.musl`): musl libc + GCC/Clang × C99–C2y |
 | C++20 Header Interop (Docker) | `make docker-cpp-compat` | `extern "C"` + `static_assert` ABI verification via `g++ -std=c++20` in Docker |
-| Sanitizers & Static Analysis | `make asan tsan clang-tidy` | Memory safety, UB, data races, static checks |
+| Sanitizers & Static Analysis | `make asan tsan clang-tidy` | Memory safety, UB, data races, static checks (GCC & Clang in CI) |
 | QEMU x86-64 (`-cpu max`) | `make qemu-x86-avx512` | Portable `MARCH=` build + extended x86 CPUID features |
 | QEMU AArch64 (64 B line) | `make qemu-arm64` | ARM64 NEON, weak release-acquire ordering, `dc cvac`+`dsb sy`, `.arch_extension wfxt` |
 | QEMU AArch64 (128 B line) | `make qemu-arm64-128b` | 128-byte cache-line ABI (`sizeof(rbipc_slot_t) == 128`, Apple/ThunderX geometry) |

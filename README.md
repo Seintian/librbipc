@@ -229,7 +229,9 @@ make test
 # Verify all supported ISO C standards (C99, C11, C17, C23, C2y) with $(CC)
 make test-cstd-matrix
 
-# Optional: verify C++20 extern "C" public header compatibility inside Docker
+# Docker multi-compiler & libc matrices (GCC 12/13/14, Clang 17/18/19, Alpine/musl, C++20)
+make docker-matrix
+make docker-musl
 make docker-cpp-compat
 
 # Build all benchmark suites

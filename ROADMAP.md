@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 8 complete (`38fba51`, `f681662`, `8821dc1`, + `8.3` CI/docs)
-- **Active Phase**: Complete (Phase 8 landed & verified)
+- **Last Landed Commit**: Phase 9 complete (`9fc46a0`, `06e2178`, `3c3c959`, + `9.3` docs)
+- **Active Phase**: Complete (Phase 9 landed & verified)
 - **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -367,3 +367,21 @@
 - [x] **8.3** `ci,docs: add C99/C11/C23/C2y matrix verification and document layered C compatibility` — Commit: `_final_`
   - **Implementation**: Added `test-cstd-matrix` to `Makefile`, updated `Doxyfile` `PREDEFINED`, `.github/workflows/ci.yml` (C99 + C11 + latest), `ARCHITECTURE.md` (§7.11), `README.md`, `CHANGELOG.md`, and `ROADMAP.md`.
   - **Post-Turn Gate**: Full verification matrix — GCC (`c99`/`c11`/`c17`/`c23`) 37/37, Clang (`c99`/`c11`/`c23`/`c2y`) 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), `bench_librbipc_isolated` verified in both C23 and C99 (Batch-32 SoA+Packed **94.20 Mops/s / 10.62 ns/op** in C99).
+
+---
+
+### Phase 9 — Multi-Compiler & Multi-Standard CI / Docker Matrix
+
+- [x] **9.1** `build(docker,make): add versioned AR resolution, multi-compiler Dockerfile, Dockerfile.musl, and docker-matrix/docker-musl targets` — Commits: `9fc46a0`, `3c3c959`
+  - **Implementation**:
+    - Resolved version-matched `gcc-ar-<ver>` / `llvm-ar-<ver>` in `Makefile` for LTO compatibility across versioned compilers (`gcc-12/13/14`, `clang-17/18/19`).
+    - Refined `test-cstd-matrix` to sweep `-std=c99`, `-std=c11`, `-std=c17`, `-std=c23` (or `-std=c2x`), and `-std=c2y` without redundant runs.
+    - Upgraded `Dockerfile` (Ubuntu 24.04) with `gcc-12/13/14` + `clang-17/18/19` + `llvm-17/18/19`; added `Dockerfile.musl` (Alpine Linux + musl libc); added `docker-matrix` and `docker-musl` targets.
+  - **Post-Turn Gate**: Verified C++20 `extern "C"` interop on both `g++` and `clang++` (catching & fixing missing `-x none` and LTO archive bitcode flags) and verified versioned `AR` resolution.
+
+- [x] **9.2** `ci: expand GitHub Actions matrix across GCC 12-14, Clang 17-19, Alpine/musl, C99-C2y, C++20 interop, and sanitizers` — Commits: `06e2178`, `3c3c959`
+  - **Implementation**: Structured `.github/workflows/ci.yml` into 5 parallel jobs: `compiler-cstd-matrix` (GCC 12/13/14 + Clang 17/18/19 × C99..C2y + ABI parity + install/pkg-config), `musl-alpine` (Alpine musl × GCC/Clang × C99..C2y), `cpp-header-compat` (g++/clang++ C++20 `extern "C"`), `sanitizers` (ASan/UBSan + TSan on GCC & Clang), and `code-quality`.
+  - **Post-Turn Gate**: YAML validated via `yaml.safe_load`, C++20 interop & C99–C2y sweeps verified locally.
+
+- [x] **9.3** `docs: document CI and Docker multi-compiler/standard matrix` — Commit: `_final_`
+  - **Implementation**: Updated `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, and `ROADMAP.md`.
