@@ -704,10 +704,24 @@ extern "C" {
 #define RBIPC_VERSION                                                          \
     2U /**< Protocol layout format version number (ABI v2).                    \
         */
+/**
+ * @def RBIPC_CACHE_LINE
+ * @brief Deterministic compile-time ABI cache-line geometry in bytes.
+ *
+ * @details Intentionally derived from stable target-architecture baselines (or
+ * an explicit build-time `-DRBIPC_CACHE_LINE=<N>` override shared across all
+ * communicating processes) rather than GCC's `__GCC_DESTRUCTIVE_SIZE` / C++17
+ * `std::hardware_destructive_interference_size`. Those compiler-tuning macros
+ * vary across `-mtune`/`-march` flags, compiler versions, and GCC vs. Clang
+ * (e.g., 256 B vs. 64 B on AArch64), emit `-Winterference-size` warnings, and
+ * would silently corrupt shared-memory ABI layouts (`rbipc_slot_t`,
+ * `rbipc_shm_header_t`) across translation units or processes. Runtime hardware
+ * cache-line probing (`sysconf(_SC_LEVEL1_DCACHE_LINESIZE)`) is exposed
+ * separately through @ref rbipc_get_hardware_profile for non-ABI operations
+ * such as `CLWB` flushing and streaming copies.
+ */
 #ifndef RBIPC_CACHE_LINE
-#if defined(__GCC_DESTRUCTIVE_SIZE) && (__GCC_DESTRUCTIVE_SIZE >= 32)
-#define RBIPC_CACHE_LINE __GCC_DESTRUCTIVE_SIZE
-#elif defined(__s390x__) || defined(__a64fx__)
+#if defined(__s390x__) || defined(__a64fx__)
 #define RBIPC_CACHE_LINE 256U
 #elif defined(__powerpc__) || defined(__ppc64__) || defined(__PPC64__) ||      \
     (defined(__aarch64__) && (defined(__APPLE__) || defined(__THUNDERX__)))
@@ -721,6 +735,9 @@ extern "C" {
 #define RBIPC_CACHE_LINE 64U
 #endif
 #endif
+RBIPC_STATIC_ASSERT(RBIPC_CACHE_LINE >= 32U &&
+                        (RBIPC_CACHE_LINE & (RBIPC_CACHE_LINE - 1U)) == 0U,
+                    "RBIPC_CACHE_LINE must be a power of two >= 32 bytes");
 #define RBIPC_MIN_CAPACITY                                                     \
     2U /**< Minimum allowable ring slot capacity (power-of-two). */
 #define RBIPC_MAX_CAPACITY                                                     \
