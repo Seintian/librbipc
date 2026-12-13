@@ -84,7 +84,10 @@ jobs:
       - name: Install Analysis Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc clang-tidy gcovr python3
+          sudo apt-get install -y gcc clang-format clang-tidy python3
+
+      - name: Verify Code Formatting
+        run: clang-format --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tests/*/*.cpp tools/*.c
 
       - name: Run Clang-Tidy Static Analysis
         run: make clang-tidy

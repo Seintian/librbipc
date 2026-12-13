@@ -1,5 +1,7 @@
+#!/usr/bin/env python3
 import re
 import subprocess
+import sys
 
 def get_public_symbols():
     headers = ["include/rbipc.h", "include/rbipc_ipc.h", "include/rbipc_pubsub.h"]
@@ -15,7 +17,12 @@ def get_public_symbols():
     return declared
 
 def get_exported_so_symbols():
-    res = subprocess.run(["nm", "-D", "--defined-only", "lib/librbipc.so"], capture_output=True, text=True)
+    res = subprocess.run(
+        ["nm", "-D", "--defined-only", "lib/librbipc.so"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     exported = set()
     for line in res.stdout.strip().splitlines():
         parts = line.split()
@@ -29,16 +36,19 @@ def main():
     exp = get_exported_so_symbols()
     print(f"Total Public Header API Identifiers: {len(pub)}")
     print(f"Total Dynamic Symbols Exported by librbipc.so: {len(exp)}")
-    
+
     leaked = exp - pub
     print(f"Internal Symbols Leaked: {len(leaked)}")
     for s in sorted(leaked):
         print(f"  - {s}")
-        
+
     in_headers_not_exported = pub - exp
     print(f"Public Header API Identifiers NOT in .so (e.g. static inline): {len(in_headers_not_exported)}")
     for s in sorted(in_headers_not_exported):
         print(f"  - {s}")
+
+    if leaked:
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

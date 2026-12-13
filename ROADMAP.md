@@ -245,7 +245,7 @@
     - Tests: add wrap-around abort, concurrent seqlock copy, NULL-arg `rbipc_sub_read`, SoA PubSub, and `MSG_CTRUNC` FD-leak tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [x] **5.5** `fix(tools,benchmarks): add ABI v2 SoA support, fix hugepages MADV_DONTNEED corruption, MPMC benchmark deadlocks, and portability` — Commit: `_landing_`
+- [x] **5.5** `fix(tools,benchmarks): add ABI v2 SoA support, fix hugepages MADV_DONTNEED corruption, MPMC benchmark deadlocks, and portability` — Commit: `b2397c7`
   - **Pre-Turn**: Build all tools & benchmarks cleanly.
   - **Implementation**:
     - `tools/rbipc_stat.c`: add `is_soa` to JSON/Prometheus/Human output; default `opt_slots = false` + `--no-slots`; fix `-w` missing-arg handling; run `--audit` inside `--watch`.
@@ -255,7 +255,7 @@
     - `benchmarks/architecture/arch_pubsub.c`, `arch_simd.c`, `arch_batching.c`, `comp_throughput.c`, `comp_latency.c`, `idle/idle_common.h`: fix 8B multiplier & delivered count, guard x86 SIMD/asm, fix core pinning, attach rings after `fork()`.
   - **Post-Turn Gate**: Build & smoke-test all benchmarks (including `--soa`) and tools; `make clang-tidy`.
 
-- [ ] **5.6** `fix(build,ci,scripts): fix Makefile C++ EXTRA_CFLAGS/valgrind/docs/changelog/format/LTO, Doxyfile, Dockerfiles, CI, and Python scripts` — Commit: `_pending_`
+- [x] **5.6** `fix(build,ci,scripts): fix Makefile C++ EXTRA_CFLAGS/valgrind/docs/changelog/format/LTO, Doxyfile, Dockerfiles, CI, and Python scripts` — Commit: `_landing_`
   - **Pre-Turn**: Capture pre-iteration build/install/pkg-config checks.
   - **Implementation**:
     - `Makefile`: pass `$(EXTRA_CFLAGS)` + `CXXFLAGS` to C++ test rule; fix `valgrind`/`docs`/`format` error masking; add `| $(BUILDDIR)` to `docs`; make `changelog` non-destructive; remove `-flto` from sanitizer/coverage `LDFLAGS` & fix parallel `clean test` race; remove hardcoded `-checks=` in `clang-tidy`; fix `compile_commands.json` prereqs & `CXX`/`MARCH`; update `DIST_FILES` & comment; remove duplicate `.PHONY` and stray `.d` files in `bin/`.

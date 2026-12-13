@@ -278,7 +278,11 @@ def run_host_suite(profile_name="home_pc", skip_flamegraph=False):
 
     res_dir = f"benchmarks/results/{profile_name}"
     os.makedirs(res_dir, exist_ok=True)
-    subprocess.run(["rm", "-f", "/dev/shm/rbipc_*", "/dev/shm/rbench_*"], stderr=subprocess.DEVNULL)
+    for shm_file in glob.glob("/dev/shm/rbipc_*") + glob.glob("/dev/shm/rbench_*"):
+        try:
+            os.unlink(shm_file)
+        except OSError:
+            pass
     ensure_binaries()
 
     telemetry_records = []
@@ -549,7 +553,11 @@ def run_virtual_hardware_suite(report_out="benchmarks/virtual_hardware_benchmark
             current_cflags = cfg["cflags"]
 
         # Clean SHM
-        subprocess.run(["rm", "-f", "/dev/shm/rbipc_*", "/dev/shm/rbench_*"], stderr=subprocess.DEVNULL)
+        for shm_file in glob.glob("/dev/shm/rbipc_*") + glob.glob("/dev/shm/rbench_*"):
+            try:
+                os.unlink(shm_file)
+            except OSError:
+                pass
 
         # Temporary simulation profile key
         temp_prof = f"temp_{cid}"

@@ -6,6 +6,7 @@ docs/
 *.o
 *.a
 *.so
+*.so.*
 
 # Coverage & Profiling
 *.gcda

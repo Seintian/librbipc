@@ -44,8 +44,11 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
 SEARCH_INCLUDES        = YES
-INCLUDE_PATH           = include src
-PREDEFINED             = "RBIPC_NODISCARD=" \
+INCLUDE_PATH           = include src src/core src/memory src/sync src/io src/ipc src/audit src/platform
+PREDEFINED             = "RBIPC_API=" \
+                         "RBIPC_INTERNAL=" \
+                         "RBIPC_NODISCARD=" \
+                         "RBIPC_RETURNS_NONNULL=" \
                          "RBIPC_INLINE=inline" \
                          "RBIPC_PURE=" \
                          "RBIPC_CONST=" \
@@ -54,9 +57,14 @@ PREDEFINED             = "RBIPC_NODISCARD=" \
                          "RBIPC_COLD=" \
                          "RBIPC_RESTRICT=restrict" \
                          "RBIPC_ALIGNED(x)=" \
+                         "RBIPC_ALIGNAS(x)=" \
+                         "RBIPC_ATOMIC(x)=x" \
                          "RBIPC_ASSUME_ALIGNED(ptr,x)=ptr" \
+                         "RBIPC_LIKELY(x)=x" \
+                         "RBIPC_UNLIKELY(x)=x" \
+                         "RBIPC_UNREACHABLE()=" \
+                         "RBIPC_ASSUME(x)=" \
                          "RBIPC_PACKED=" \
-                         "RBIPC_EXPORT=" \
                          "__attribute__(x)=" \
                          "_Atomic(x)=x" \
                          "_Alignas(x)=" \

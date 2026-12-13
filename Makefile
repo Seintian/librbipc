@@ -12,6 +12,7 @@ ifeq ($(findstring clang,$(CC)),clang)
     AR = $(shell which llvm-ar 2>/dev/null || echo ar)
   endif
   AR ?= $(shell which llvm-ar 2>/dev/null || echo ar)
+  LTO_FLAGS ?= -flto
 else
   ifeq ($(origin CXX),default)
     CXX = g++
@@ -21,15 +22,18 @@ else
     AR = $(shell which gcc-ar 2>/dev/null || echo ar)
   endif
   AR ?= $(shell which gcc-ar 2>/dev/null || echo ar)
+  LTO_FLAGS ?= -flto=auto
 endif
 
 CSTD ?= $(shell echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1 && echo -std=c23 || (echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1 && echo -std=c2x || echo -std=c11))
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
-CFLAGS ?= $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) -flto -fPIC -fvisibility=hidden -MMD -MP -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
+CXXFLAGS ?= -std=c++20 -Wall -Wextra -O3 $(ARCH_FLAGS) -Iinclude -Isrc $(EXTRA_CFLAGS)
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
-LDFLAGS ?= -flto -pthread -lm
+LDFLAGS ?= $(LTO_FLAGS) -pthread -lm
 
 VERSION_MAJOR ?= 2
 VERSION_MINOR ?= 0
@@ -94,32 +98,32 @@ $(SHARED_LIB): $(OBJS) $(VERSION_SCRIPT) | $(LIBDIR)
 
 $(BINDIR)/%: $(TESTDIR)/%.c $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/%: $(TESTDIR)/%.cpp $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
-	$(CXX) -std=c++20 -Wall -Wextra -O3 $(ARCH_FLAGS) -Iinclude -Isrc $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CXX) $(CXXFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_competitors: $(BENCHDIR)/bench_competitors.c $(wildcard $(BENCHDIR)/competitors/*.c) $(wildcard $(BENCHDIR)/competitors/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) -I$(BENCHDIR)/competitors $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/competitors $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_idle_strategies: $(BENCHDIR)/bench_idle_strategies.c $(wildcard $(BENCHDIR)/idle/*.c) $(wildcard $(BENCHDIR)/idle/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) -I$(BENCHDIR)/idle $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/idle $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_suite: $(BENCHDIR)/bench_suite.c $(wildcard $(BENCHDIR)/suite/*.c) $(wildcard $(BENCHDIR)/suite/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) -I$(BENCHDIR)/suite $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/suite $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_deep_dive: $(BENCHDIR)/bench_deep_dive.c $(wildcard $(BENCHDIR)/deep_dive/*.c) $(wildcard $(BENCHDIR)/deep_dive/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) -I$(BENCHDIR)/deep_dive $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/deep_dive $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/%: $(BENCHDIR)/%.c $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/%: $(TOOLDIR)/%.c $(STATIC_LIB) | $(BINDIR)
-	$(CC) $(CFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 test: $(STATIC_LIB) $(TEST_BINS)
 	@echo "=================================================="
@@ -190,9 +194,12 @@ monitor: $(STATIC_LIB) $(TOOL_BINS)
 		echo "No active ring $(RING) detected. Launching realistic high-contention MPMC workload..."; \
 		$(BINDIR)/rbipc_telemetry_stress $(RING) 2.5 > /dev/null 2>&1 & \
 		STRESS_PID=$$!; \
-		sleep 0.6; \
+		for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do \
+			[ -e "$$SHM_FILE" ] && break; \
+			sleep 0.05; \
+		done; \
 		$(BINDIR)/rbipc_stat $(RING) --slots; \
-		wait $$STRESS_PID 2>/dev/null || true; \
+		wait $$STRESS_PID; \
 	fi
 
 monitor-live: $(STATIC_LIB) $(TOOL_BINS)
@@ -200,13 +207,19 @@ monitor-live: $(STATIC_LIB) $(TOOL_BINS)
 	if [ ! -e "$$SHM_FILE" ]; then \
 		echo "No active ring $(RING) detected. Launching 10s background stress workload..."; \
 		$(BINDIR)/rbipc_telemetry_stress $(RING) 10.0 > /dev/null 2>&1 & \
-		sleep 0.5; \
+		for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do \
+			[ -e "$$SHM_FILE" ] && break; \
+			sleep 0.05; \
+		done; \
 	fi; \
 	$(BINDIR)/rbipc_stat $(RING) --watch 0.5 --slots
 
-coverage: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
-coverage: LDFLAGS += --coverage
-coverage: clean test
+coverage:
+	$(MAKE) clean
+	$(MAKE) test \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CXXFLAGS="-std=c++20 -Wall -Wextra -O0 $(ARCH_FLAGS) -g --coverage -Iinclude -Isrc $(EXTRA_CFLAGS)" \
+		LDFLAGS="--coverage -pthread -lm"
 	@echo "=================================================="
 	@echo "           Generating Code Coverage Report        "
 	@echo "=================================================="
@@ -216,7 +229,7 @@ coverage: clean test
 	@python3 scripts/coverage_summary.py
 
 valgrind: $(STATIC_LIB) $(BINDIR)/core/test_unit_lifecycle $(BINDIR)/io/test_io_basic $(BINDIR)/io/test_io_abort
-	@which valgrind > /dev/null 2>&1 && { \
+	@if command -v valgrind > /dev/null 2>&1; then \
 		echo "=================================================="; \
 		echo "           Running Valgrind Memory Checks         "; \
 		echo "=================================================="; \
@@ -224,31 +237,46 @@ valgrind: $(STATIC_LIB) $(BINDIR)/core/test_unit_lifecycle $(BINDIR)/io/test_io_
 		valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 $(BINDIR)/io/test_io_basic && \
 		valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 $(BINDIR)/io/test_io_abort && \
 		echo "Valgrind checks passed with 0 errors."; \
-	} || echo "valgrind is not installed in the environment; install valgrind to run dynamic memory analysis."
+	else \
+		echo "valgrind is not installed in the environment; install valgrind to run dynamic memory analysis." >&2; \
+		exit 1; \
+	fi
 
 clang-tidy:
 	@echo "=================================================="
 	@echo "           Running Clang-Tidy Static Analysis     "
 	@echo "=================================================="
-	clang-tidy -checks='bugprone-*,clang-analyzer-*,performance-*,-clang-analyzer-optin.performance.Padding,-bugprone-easily-swappable-parameters,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
+	clang-tidy --config-file=.clang-tidy $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
 	@echo "Clang-Tidy analysis passed with 0 errors."
 
-compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(BENCH_SRCS)
-	@CSTD="$(CSTD)" CC="$(CC)" python3 scripts/gen_compile_commands.py
+compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(TEST_CPP_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
+	@CSTD="$(CSTD)" CC="$(CC)" CXX="$(CXX)" MARCH="$(MARCH)" python3 scripts/gen_compile_commands.py
 
 compile_commands: compile_commands.json
 
-docs:
-	@which doxygen > /dev/null 2>&1 && sed -e 's|@VERSION@|$(VERSION)|g' Doxyfile > $(BUILDDIR)/Doxyfile.generated && doxygen $(BUILDDIR)/Doxyfile.generated && python3 scripts/postprocess_docs.py || echo "doxygen is not installed in the environment; install doxygen to generate HTML documentation."
+docs: | $(BUILDDIR)
+	@if command -v doxygen > /dev/null 2>&1; then \
+		sed -e 's|@VERSION@|$(VERSION)|g' Doxyfile > $(BUILDDIR)/Doxyfile.generated && \
+		doxygen $(BUILDDIR)/Doxyfile.generated && \
+		python3 scripts/postprocess_docs.py; \
+	else \
+		echo "doxygen is not installed in the environment; install doxygen to generate HTML documentation." >&2; \
+		exit 1; \
+	fi
 
-tsan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
-tsan: LDFLAGS += -fsanitize=thread
-tsan: clean
-	make test RUN_TEST="setarch $$(uname -m) -R" CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
+tsan:
+	$(MAKE) clean
+	$(MAKE) test RUN_TEST="setarch $$(uname -m) -R" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CXXFLAGS="-std=c++20 -Wall -Wextra -O1 $(ARCH_FLAGS) -g -fsanitize=thread -Iinclude -Isrc $(EXTRA_CFLAGS)" \
+		LDFLAGS="-fsanitize=thread -pthread -lm"
 
-asan: CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
-asan: LDFLAGS += -fsanitize=address,undefined
-asan: clean test
+asan:
+	$(MAKE) clean
+	$(MAKE) test \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CXXFLAGS="-std=c++20 -Wall -Wextra -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -Iinclude -Isrc $(EXTRA_CFLAGS)" \
+		LDFLAGS="-fsanitize=address,undefined -pthread -lm"
 
 # Docker targets: run build/test inside the CI-matching image (ubuntu:24.04,
 # gcc 13.3.0) as the invoking user. scripts/docker_build.sh maps the container
@@ -327,11 +355,14 @@ uninstall:
 	rm -f $(DESTDIR)$(PKGCONFIGDIR)/librbipc.pc
 
 format:
-	@which clang-format > /dev/null 2>&1 && { \
+	@if command -v clang-format > /dev/null 2>&1; then \
 		echo "Formatting source tree with clang-format..."; \
-		clang-format -i $(SRCS) $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*/*.h) $(TEST_SRCS) $(BENCH_SRCS) $(TOOL_SRCS); \
+		clang-format -i $(SRCS) $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*/*.h) $(TEST_SRCS) $(TEST_CPP_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS); \
 		echo "Formatting completed successfully."; \
-	} || echo "clang-format not found; install clang-format to run automatic formatting."
+	else \
+		echo "clang-format not found; install clang-format to run automatic formatting." >&2; \
+		exit 1; \
+	fi
 
 clean:
 	rm -rf $(BUILDDIR) $(BINDIR) $(LIBDIR) compile_commands.json librbipc.pc *.gcda *.gcno *.gcov docs
@@ -339,7 +370,7 @@ clean:
 # ---------------------------------------------------------------------------
 # Release system
 # ---------------------------------------------------------------------------
-# VERSION is the single source of truth (default 1.1.0). The release targets
+# VERSION is the single source of truth (default 2.0.0). The release targets
 # build a source tarball, generate a changelog from conventional commits, and
 # create a signed git tag. CI (.github/workflows/release.yml) turns a pushed
 # v* tag into a GitHub Release with the tarball and SHA-256 checksums.
@@ -356,10 +387,17 @@ DIST_FILES = \
 	BENCHMARKS.md \
 	PROFILING_ANALYSIS.md \
 	CHANGELOG.md \
+	ROADMAP.md \
 	LICENSE \
 	Doxyfile \
+	Dockerfile \
+	Dockerfile.qemu \
 	librbipc.pc.in \
 	compile_flags.txt \
+	.clang-format \
+	.clang-tidy \
+	.clangd \
+	.editorconfig \
 	$(INCDIR) \
 	$(SRCDIR) \
 	$(TESTDIR) \
@@ -367,8 +405,6 @@ DIST_FILES = \
 	$(TOOLDIR) \
 	scripts \
 	.github
-
-.PHONY: version dist release changelog
 
 version:
 	@echo "$(VERSION)"
@@ -384,32 +420,26 @@ $(DIST_TAR): $(DIST_FILES)
 		cp -r $$f $(DIST_DIR)/; \
 	done
 	@rm -rf $(DIST_DIR)/$(BUILDDIR) $(DIST_DIR)/$(BINDIR) $(DIST_DIR)/$(LIBDIR)
-	@find $(DIST_DIR) -name '*.o' -o -name '*.d' -o -name '*.gcda' -o -name '*.gcno' -o -name '*.gcov' | xargs -r rm -f
-	@find $(DIST_DIR) -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true
+	@find $(DIST_DIR) \( -name '*.o' -o -name '*.d' -o -name '*.gcda' -o -name '*.gcno' -o -name '*.gcov' \) -delete
+	@find $(DIST_DIR) -type d -name '__pycache__' -prune -exec rm -rf {} +
 	@tar -czf $(DIST_TAR) -C $(BUILDDIR) $(DIST_NAME)
 	@rm -rf $(DIST_DIR)
 	@echo "Created $(DIST_TAR)"
 	@sha256sum $(DIST_TAR)
 
-# Generate CHANGELOG.md from conventional-commit history since the last tag.
-# Falls back to the full history when no tag exists yet.
+# Print conventional-commit entries since the last tag without clobbering
+# hand-curated CHANGELOG.md history.
 changelog:
-	@echo "Generating CHANGELOG.md from git history ..."
 	@LAST_TAG=$$(git describe --tags --abbrev=0 2>/dev/null || echo ""); \
 	if [ -n "$$LAST_TAG" ]; then \
 		RANGE="$$LAST_TAG..HEAD"; \
 	else \
 		RANGE="HEAD"; \
 	fi; \
-	echo "# Changelog" > CHANGELOG.md; \
-	echo "" >> CHANGELOG.md; \
-	echo "All notable changes to this project are documented in this file." >> CHANGELOG.md; \
-	echo "" >> CHANGELOG.md; \
-	echo "## [Unreleased]" >> CHANGELOG.md; \
-	echo "" >> CHANGELOG.md; \
-	git log --pretty=format:'- %s' $$RANGE | sed 's/^/  /' >> CHANGELOG.md; \
-	echo "" >> CHANGELOG.md; \
-	echo "Changelog regenerated from commits in range '$$RANGE'."
+	echo "## [Unreleased] ($$RANGE)"; \
+	echo ""; \
+	git log --pretty=format:'- %s' $$RANGE; \
+	echo ""
 
 # Verify the tree is clean, run the full test suite, and create a v$(VERSION) tag.
 release: test

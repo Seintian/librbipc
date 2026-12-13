@@ -43,6 +43,11 @@ jobs:
           test -f /tmp/rbipc_inst/usr/local/lib/pkgconfig/librbipc.pc
           PKG_CONFIG_PATH=/tmp/rbipc_inst/usr/local/lib/pkgconfig pkg-config --validate librbipc
 
+      - name: Verify Tag Matches Makefile Version
+        run: |
+          VERSION="$(make version)"
+          test "${{ github.ref_name }}" = "v${VERSION}"
+
       - name: Build Source Distribution Tarball
         run: make dist
 
@@ -59,7 +64,7 @@ jobs:
           body: |
             ## librbipc ${{ github.ref_name }}
 
-            See [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
+            See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) for the full list of changes.
 
             ### Artifacts
             - Source tarball: `librbipc-*.tar.gz`

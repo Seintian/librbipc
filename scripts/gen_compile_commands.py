@@ -7,36 +7,44 @@ def main():
     cwd = os.getcwd()
     cc = os.environ.get("CC", "gcc")
     cstd = os.environ.get("CSTD", "-std=c23")
+    march = os.environ.get("MARCH", "native")
+    arch_flag = f"-march={march}" if march else ""
+    base_flags = (
+        f"{cstd} -Wall -Wextra -Wpedantic -Werror -O3 {arch_flag} -fPIC "
+        "-Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io "
+        "-Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE"
+    )
     entries = []
 
     # Source objects
     for s in sorted(glob.glob("src/*/*.c")):
-        rel = s[4:-2] # strip 'src/' and '.c'
+        rel = s[4:-2]  # strip 'src/' and '.c'
         o = f"build/{rel}.o"
-        cmd = f"{cc} {cstd} -Wall -Wextra -Wpedantic -Werror -O3 -march=native -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE -c {s} -o {o}"
+        cmd = f"{cc} {base_flags} -c {s} -o {o}"
         entries.append({
             "directory": cwd,
             "command": cmd,
             "file": os.path.abspath(s)
         })
-        
+
     # Test executables
     for t in sorted(glob.glob("tests/*/*.c")):
-        rel = t[6:-2] # strip 'tests/' and '.c'
+        rel = t[6:-2]  # strip 'tests/' and '.c'
         b = f"bin/{rel}"
-        cmd = f"{cc} {cstd} -Wall -Wextra -Wpedantic -Werror -O3 -march=native -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE {t} -Llib -lrbipc -pthread -lm -o {b}"
+        cmd = f"{cc} {base_flags} {t} -Llib -lrbipc -pthread -lm -o {b}"
         entries.append({
             "directory": cwd,
             "command": cmd,
             "file": os.path.abspath(t)
         })
 
-    # C++ test executables (built with g++ -std=c++20, see Makefile:97)
-    cxx = os.environ.get("CXX", "g++")
+    # C++ test executables (built with CXX -std=c++20)
+    default_cxx = "clang++" if "clang" in cc else "g++"
+    cxx = os.environ.get("CXX", default_cxx)
     for t in sorted(glob.glob("tests/*/*.cpp")):
-        rel = t[6:-4] # strip 'tests/' and '.cpp'
+        rel = t[6:-4]  # strip 'tests/' and '.cpp'
         b = f"bin/{rel}"
-        cmd = f"{cxx} -std=c++20 -Wall -Wextra -O3 -march=native -Iinclude -Isrc {t} -Llib -lrbipc -pthread -lm -o {b}"
+        cmd = f"{cxx} -std=c++20 -Wall -Wextra -O3 {arch_flag} -Iinclude -Isrc {t} -Llib -lrbipc -pthread -lm -o {b}"
         entries.append({
             "directory": cwd,
             "command": cmd,
@@ -61,10 +69,7 @@ def main():
             subdir = multi_src[base]
             inc = f" -Ibenchmarks/{subdir}"
             sources += sorted(glob.glob(f"benchmarks/{subdir}/*.c"))
-        cmd = (f"{cc} {cstd} -Wall -Wextra -Wpedantic -Werror -O3 -march=native "
-               f"-fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io "
-               f"-Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE{inc} "
-               f"{' '.join(sources)} -Llib -lrbipc -pthread -lm -o {b}")
+        cmd = f"{cc} {base_flags}{inc} {' '.join(sources)} -Llib -lrbipc -pthread -lm -o {b}"
         entries.append({
             "directory": cwd,
             "command": cmd,
@@ -75,11 +80,7 @@ def main():
         if base in multi_src:
             subdir = multi_src[base]
             for sub_src in sorted(glob.glob(f"benchmarks/{subdir}/*.c")):
-                sub_cmd = (f"{cc} {cstd} -Wall -Wextra -Wpedantic -Werror -O3 "
-                           f"-march=native -fPIC -Iinclude -Isrc -Isrc/core "
-                           f"-Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit "
-                           f"-Isrc/platform -pthread -D_GNU_SOURCE -Ibenchmarks/{subdir} "
-                           f"-c {sub_src} -o /dev/null")
+                sub_cmd = f"{cc} {base_flags} -Ibenchmarks/{subdir} -c {sub_src} -o /dev/null"
                 entries.append({
                     "directory": cwd,
                     "command": sub_cmd,
@@ -89,7 +90,7 @@ def main():
     # Tool executables
     for t_src in sorted(glob.glob("tools/*.c")):
         b = f"bin/{os.path.basename(t_src)[:-2]}"
-        cmd = f"{cc} {cstd} -Wall -Wextra -Wpedantic -Werror -O3 -march=native -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE {t_src} -Llib -lrbipc -pthread -lm -o {b}"
+        cmd = f"{cc} {base_flags} {t_src} -Llib -lrbipc -pthread -lm -o {b}"
         entries.append({
             "directory": cwd,
             "command": cmd,

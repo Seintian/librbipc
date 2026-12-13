@@ -23,13 +23,20 @@
 set -euo pipefail
 
 IMAGE="${RBIPC_DOCKER_IMAGE:-librbipc-ci}"
+if [ -n "${RBIPC_DOCKERFILE:-}" ]; then
+    DOCKERFILE="${RBIPC_DOCKERFILE}"
+elif [ "${IMAGE}" = "librbipc-qemu" ]; then
+    DOCKERFILE="Dockerfile.qemu"
+else
+    DOCKERFILE="Dockerfile"
+fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 # Build the image on first use.
 if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
-    echo "==> Building Docker image '${IMAGE}' (first use) ..."
-    docker build -t "${IMAGE}" "${ROOT_DIR}"
+    echo "==> Building Docker image '${IMAGE}' from ${DOCKERFILE} (first use) ..."
+    docker build -f "${ROOT_DIR}/${DOCKERFILE}" -t "${IMAGE}" "${ROOT_DIR}"
 fi
 
 # Map the container user to the invoking user so artifacts are not root-owned.
