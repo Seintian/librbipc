@@ -65,22 +65,39 @@ documentation) to achieve exemplary C systems-engineering craft: tight macro
 hygiene, intentional visual rhythm, and concise academic documentation with
 zero noise.
 
-### 2A. Scoped Macros & Preprocessor Hygiene
-- **Audit every `#define`** in every `.h` and `.c` file:
-  - **File-local helper macros (`.c` files)**: Define immediately before the
-    block/function that uses them and `#undef` immediately afterward so helper
-    macros never pollute the remainder of the translation unit.
-  - **Replace function-like macros with `RBIPC_INLINE` functions** wherever
-    type safety and C99–C2y semantics allow (retaining macros only for
-    compile-time constant expressions, type-generic constructs, or token
-    pasting/attributes).
-  - **Header macro encapsulation**: Keep `include/*.h` strictly
-    `RBIPC_*`-prefixed and namespace-clean; ensure internal macros in
-    `src/*/*.h` are never exposed publicly and have no dead or redundant
-    aliases.
-  - **Macro safety**: Verify all macro parameters are properly parenthesized,
-    multi-statement macros use `do { ... } while (0)`, and no macro silently
-    double-evaluates side-effecting arguments unless explicitly documented.
+### 2A. Scoped RAII-Style Macros & Preprocessor Hygiene
+- **Introduce RAII-style scoped block macros** for paired acquire/release,
+  enter/exit, and resource-guard patterns so every critical section or
+  paired resource transition is structurally bound to a C lexical block:
+  ```c
+  RBIPC_MPK_WRITE_SCOPE(ring) {
+      /* rbipc_mpk_allow_write(ring) executed on entry;
+       * rbipc_mpk_deny_write(ring) guaranteed on exit. */
+      memcpy(dst, src, len);
+  }
+  ```
+  - **Candidate sites across `librbipc`**:
+    - Intel MPK write-window brackets (`rbipc_mpk_allow_write` /
+      `rbipc_mpk_deny_write` in `src/io/`, `src/ipc/rbipc_pubsub.c`,
+      `src/core/rbipc_waitfree.c`).
+    - Mutex / lock acquire–release scopes (e.g., `pthread_mutex_lock` /
+      `unlock` or any replacement lock primitive from §1).
+    - `errno` save/restore scopes (e.g., `rbipc_huge_page_size()`,
+      `rbipc_ipc.c` error paths).
+    - Temporary resource/mapping/FD guards in `src/memory/` and `src/ipc/`
+      where applicable.
+  - **Early-exit safety (`return` / `break` / `goto`)**:
+    - Evaluate pure ISO C99 `for`-loop scoped macros (`for (int _once = (enter(), 1); _once; _once = (exit(), 0))`) **vs.** GCC/Clang `__attribute__((cleanup(...)))` scoped guards (or a hybrid `for`-loop header declaring a `__attribute__((cleanup(...)))` guard variable inside the `for`-init clause!).
+    - **Prefer the `for`-init + `__attribute__((cleanup(...)))` hybrid** where supported (GCC/Clang, our entire supported compiler matrix): it provides the clean `MACRO(arg) { ... }` block syntax **and** guarantees the release/cleanup runs even on early `return`, `break`, or `goto` out of the block — eliminating leaked locks or dangling MPK write-enable windows.
+    - Keep `clang-format` awareness in mind (`ForEachMacros` in `.clang-format`) so scoped macros format identically to native control statements (`RBIPC_MPK_WRITE_SCOPE(ring) {`).
+- **General preprocessor hygiene**:
+  - Replace non-scoped function-like macros with `RBIPC_INLINE` functions
+    wherever type safety and C99–C2y semantics allow.
+  - Keep `include/*.h` strictly `RBIPC_*`-prefixed and namespace-clean; keep
+    internal scoped macros in `src/*/*.h` so they never leak into the public
+    ABI unless intentionally designed as public API.
+  - Ensure all macro parameters are properly parenthesized and avoid
+    unintended multiple evaluation of arguments.
 
 ### 2B. Semantically Meaningful Formatting & Vertical Rhythm
 - **Consistent vertical hierarchy across every source and header file**:
