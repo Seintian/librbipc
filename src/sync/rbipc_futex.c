@@ -364,35 +364,3 @@ int rbipc_futex2_wait_slot_or_shutdown(const _Atomic uint64_t *slot_seq,
     return rbipc_futex2_wait_slot_or_proxy_or_shutdown(
         slot_seq, expected_seq, NULL, shutdown_flag, timeout_ns);
 }
-
-RBIPC_LEAF
-int rbipc_futex_wake_op(_Atomic uint32_t *uaddr1, int val1,
-                        _Atomic uint32_t *uaddr2, int val2, uint32_t op,
-                        uint32_t oparg, uint32_t cmp, uint32_t cmparg) {
-#if defined(__linux__) && defined(FUTEX_WAKE_OP)
-    if (RBIPC_UNLIKELY(rbipc_is_null(uaddr1) || rbipc_is_null(uaddr2))) {
-        return -EINVAL;
-    }
-    uint32_t val3 =
-        (((op & RBIPC_FUTEX_OP_MASK) << RBIPC_FUTEX_OP_SHIFT) |
-         ((cmp & RBIPC_FUTEX_OP_MASK) << RBIPC_FUTEX_CMP_SHIFT) |
-         ((oparg & RBIPC_FUTEX_OPARG_MASK) << RBIPC_FUTEX_OPARG_SHIFT) |
-         (cmparg & RBIPC_FUTEX_OPARG_MASK));
-    long ret = syscall(SYS_futex, (uint32_t *)uaddr1, FUTEX_WAKE_OP, val1, val2,
-                       (uint32_t *)uaddr2, val3);
-    if (ret < 0) {
-        return -errno;
-    }
-    return (int)ret;
-#else
-    (void)uaddr1;
-    (void)val1;
-    (void)uaddr2;
-    (void)val2;
-    (void)op;
-    (void)oparg;
-    (void)cmp;
-    (void)cmparg;
-    return -ENOSYS;
-#endif
-}

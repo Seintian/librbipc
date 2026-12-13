@@ -258,11 +258,6 @@ bool rbipc_slot_recover_dead_consumer_ex(rbipc_slot_t *slot, uint64_t ticket,
 }
 
 RBIPC_LEAF
-bool rbipc_slot_recover_dead_consumer(rbipc_slot_t *slot, uint64_t ticket) {
-    return rbipc_slot_recover_dead_consumer_ex(slot, ticket, false);
-}
-
-RBIPC_LEAF
 bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                                          uint64_t target_vacant_ticket,
                                          uint64_t lease_timeout_ns,
@@ -298,15 +293,6 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
         }
     }
     return false;
-}
-
-RBIPC_LEAF
-bool rbipc_slot_recover_expired_lease(rbipc_slot_t *slot,
-                                      uint64_t target_vacant_ticket,
-                                      uint64_t lease_timeout_ns,
-                                      uint64_t now_ns) {
-    return rbipc_slot_recover_expired_lease_ex(slot, target_vacant_ticket,
-                                               lease_timeout_ns, now_ns, false);
 }
 
 RBIPC_LEAF

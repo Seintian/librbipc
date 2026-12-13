@@ -224,18 +224,6 @@ RBIPC_INLINE RBIPC_CONST bool rbipc_slot_is_ready(uint64_t seq,
     return rbipc_seq_diff(seq, ticket + 1) == 0;
 }
 
-RBIPC_INLINE RBIPC_CONST bool rbipc_slot_is_vacant_packed(uint64_t packed,
-                                                          uint64_t ticket) {
-    return rbipc_seq_diff(packed >> RBIPC_PACKED_SEQ_SHIFT,
-                          ticket & RBIPC_PACKED_SEQ_TURN_MASK) == 0;
-}
-
-RBIPC_INLINE RBIPC_CONST bool rbipc_slot_is_ready_packed(uint64_t packed,
-                                                         uint64_t ticket) {
-    return rbipc_seq_diff(packed >> RBIPC_PACKED_SEQ_SHIFT,
-                          (ticket + 1) & RBIPC_PACKED_SEQ_TURN_MASK) == 0;
-}
-
 /**
  * @brief Extract the sequence turn from a slot word across descriptor layouts.
  *

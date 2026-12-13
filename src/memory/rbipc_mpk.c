@@ -29,9 +29,6 @@
 #include <cpuid.h>
 #endif
 
-#ifndef PKEY_DISABLE_ACCESS
-#define PKEY_DISABLE_ACCESS 0x1
-#endif
 #ifndef PKEY_DISABLE_WRITE
 #define PKEY_DISABLE_WRITE 0x2
 #endif

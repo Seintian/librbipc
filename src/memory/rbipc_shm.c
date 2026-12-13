@@ -35,23 +35,12 @@
 #endif
 #ifndef F_ADD_SEALS
 #define F_ADD_SEALS (F_LINUX_SPECIFIC_BASE + 9)
-#define F_GET_SEALS (F_LINUX_SPECIFIC_BASE + 10)
-#define F_SEAL_SEAL 0x0001
 #define F_SEAL_SHRINK 0x0002
 #define F_SEAL_GROW 0x0004
 #endif
 
 #ifndef MFD_HUGETLB
 #define MFD_HUGETLB 0x0004U
-#endif
-#ifndef MFD_HUGE_2MB
-#define MFD_HUGE_2MB (21U << 26U)
-#endif
-#ifndef MAP_HUGETLB
-#define MAP_HUGETLB 0x40000U
-#endif
-#ifndef MAP_HUGE_2MB
-#define MAP_HUGE_2MB (21U << 26U)
 #endif
 
 /**

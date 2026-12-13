@@ -34,8 +34,6 @@
  */
 #define RBIPC_STREAM_THRESHOLD_DEFAULT (256ULL * 1024ULL)
 
-#define RBIPC_STREAM_THRESHOLD RBIPC_STREAM_THRESHOLD_DEFAULT
-
 /**
  * @brief Retrieve dynamic optimal non-temporal streaming store threshold.
  * @details Evaluates L3/L2 cache size dynamically (defaulting to 3/4 L3 or 512

@@ -192,13 +192,6 @@ void rbipc_audit_recover_dead_producer_range_ex(rbipc_shm_header_t *hdr,
                               rbipc_audit_recover_dead_producer_ex);
 }
 
-RBIPC_LEAF
-void rbipc_audit_recover_dead_producer_range(rbipc_shm_header_t *hdr,
-                                             rbipc_slot_t *slots, uint64_t t,
-                                             uint32_t count) {
-    rbipc_audit_recover_dead_producer_range_ex(hdr, slots, NULL, t, count);
-}
-
 RBIPC_INLINE void rbipc_audit_wake_write_waiters(rbipc_shm_header_t *hdr,
                                                  _Atomic uint64_t *counter) {
     atomic_fetch_add_explicit(counter, 1, memory_order_relaxed);
@@ -249,13 +242,6 @@ void rbipc_audit_recover_dead_consumer_range_ex(rbipc_shm_header_t *hdr,
     rbipc_audit_recover_range(hdr, slots, soa_seqs, t, count, is_packed,
                               rbipc_slot_is_vacant_any,
                               rbipc_audit_recover_dead_consumer_ex);
-}
-
-RBIPC_LEAF
-void rbipc_audit_recover_dead_consumer_range(rbipc_shm_header_t *hdr,
-                                             rbipc_slot_t *slots, uint64_t t,
-                                             uint32_t count) {
-    rbipc_audit_recover_dead_consumer_range_ex(hdr, slots, NULL, t, count);
 }
 
 RBIPC_LEAF
@@ -364,10 +350,4 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
         rbipc_sync_wake_all(&hdr->write_futex_seq, &hdr->write_waiters);
     }
     return revoked_count;
-}
-
-RBIPC_LEAF
-int rbipc_audit_revoke_expired_leases(rbipc_shm_header_t *hdr,
-                                      rbipc_slot_t *slots) {
-    return rbipc_audit_revoke_expired_leases_ex(hdr, slots, NULL);
 }

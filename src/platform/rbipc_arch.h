@@ -129,12 +129,6 @@ RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_clock_monotonic_ns(void) {
 #define RBIPC_CPUID_ECX_ENQCMD_BIT (1U << 29U)
 
 /**
- * @def RBIPC_CPUID_EDX_UINTR_BIT
- * @brief CPUID leaf 7, EDX bit 5: User Interrupts (UINTR).
- */
-#define RBIPC_CPUID_EDX_UINTR_BIT (1U << 5U)
-
-/**
  * @def RBIPC_CPUID_EBX_CLWB_BIT
  * @brief CPUID leaf 7, EBX bit 24: CLWB (cache line write back).
  */
@@ -400,22 +394,6 @@ RBIPC_INLINE uint8_t rbipc_cpu_umwait(uint32_t state, uint64_t tsc_deadline) {
     return cf;
 }
 
-/**
- * @brief Timed low-power pause without address monitoring.
- * @param[in] state        Substate target (1 for C0.1, 0 for C0.2).
- * @param[in] tsc_deadline Monotonic TSC cycle count expiration deadline.
- * @return Carry flag from instruction (0 on event, 1 on timeout expiration).
- */
-RBIPC_INLINE uint8_t rbipc_cpu_tpause(uint32_t state, uint64_t tsc_deadline) {
-    uint8_t cf = 0;
-    __asm__ __volatile__("tpause %1"
-                         : "=@ccc"(cf)
-                         : "r"(state), "a"((uint32_t)tsc_deadline),
-                           "d"((uint32_t)(tsc_deadline >> 32U))
-                         : "memory");
-    return cf;
-}
-
 #else
 
 RBIPC_INLINE RBIPC_NODISCARD uint64_t rbipc_rdtsc(void) {
@@ -429,7 +407,6 @@ RBIPC_INLINE RBIPC_NODISCARD bool rbipc_cpu_has_waitpkg(void) {
 #endif
 
 #if defined(__aarch64__)
-#include <sys/auxv.h>
 #ifndef HWCAP2_WFXT
 #define HWCAP2_WFXT (1UL << 31)
 #endif

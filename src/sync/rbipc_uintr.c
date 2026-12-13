@@ -18,14 +18,6 @@
 
 #include "rbipc.h"
 #include "rbipc_uintr.h"
-#include "rbipc_arch.h"
-
-#if defined(__x86_64__)
-#include <cpuid.h>
-#include <errno.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#endif
 
 /**
  * @brief Checks if host CPU AND OS kernel support Intel User Interrupts (UINTR

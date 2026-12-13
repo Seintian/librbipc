@@ -433,51 +433,6 @@ static void test_futex2_waitv(void) {
     rbipc_sync_deregister_waiter(NULL); /* NULL safety check */
 }
 
-static void test_futex_wake_op(void) {
-    /* Parameter validation */
-    _Atomic uint32_t u1 = 0;
-    _Atomic uint32_t u2 = 10;
-    assert(rbipc_futex_wake_op(NULL, 1, &u2, 1, FUTEX_OP_ADD, 1,
-                               FUTEX_OP_CMP_GT, 0) == -EINVAL);
-    assert(rbipc_futex_wake_op(&u1, 1, NULL, 1, FUTEX_OP_ADD, 1,
-                               FUTEX_OP_CMP_GT, 0) == -EINVAL);
-
-    /* Atomic secondary modification with conditional wake */
-    int rc = rbipc_futex_wake_op(&u1, 0, &u2, 1, FUTEX_OP_ADD, 5,
-                                 FUTEX_OP_CMP_GT, 0);
-#if defined(__linux__)
-    assert(rc >= 0);
-    /* u2 was 10, added 5 -> should now be 15 */
-    assert(atomic_load(&u2) == 15);
-
-    /* Test FUTEX_OP_SET */
-    rc = rbipc_futex_wake_op(&u1, 0, &u2, 1, FUTEX_OP_SET, 42, FUTEX_OP_CMP_EQ,
-                             15);
-    assert(rc >= 0);
-    assert(atomic_load(&u2) == 42);
-
-    /* Test FUTEX_OP_OR */
-    rc = rbipc_futex_wake_op(&u1, 0, &u2, 1, FUTEX_OP_OR, 0x10, FUTEX_OP_CMP_NE,
-                             0);
-    assert(rc >= 0);
-    assert(atomic_load(&u2) == (42U | 0x10U));
-
-    /* Test FUTEX_OP_ANDN */
-    rc = rbipc_futex_wake_op(&u1, 0, &u2, 1, FUTEX_OP_ANDN, 0x10,
-                             FUTEX_OP_CMP_GE, 0);
-    assert(rc >= 0);
-    assert(atomic_load(&u2) == 42);
-
-    /* Test FUTEX_OP_XOR */
-    rc = rbipc_futex_wake_op(&u1, 0, &u2, 1, FUTEX_OP_XOR, 2, FUTEX_OP_CMP_LE,
-                             100);
-    assert(rc >= 0);
-    assert(atomic_load(&u2) == (42U ^ 2U));
-#else
-    assert(rc == -ENOSYS);
-#endif
-}
-
 static void test_futex2_slot_waiting(void) {
     _Atomic uint64_t slot_seq = 500;
     _Atomic uint32_t proxy_seq = 10;
@@ -641,7 +596,6 @@ int main(void) {
     test_wait_policy_api();
     test_hardware_wait();
     test_futex2_waitv();
-    test_futex_wake_op();
     test_futex2_slot_waiting();
     test_monotonic_counter_overflow_wake();
     printf("[test_unit_sync] All tests passed successfully.\n");

@@ -175,21 +175,4 @@ RBIPC_INLINE _Atomic uint32_t *rbipc_ring_len_ptr(
                : &ring->slots[idx].len;
 }
 
-/**
- * @brief Evaluate whether an allocated ring handle satisfies all operational
- * invariants.
- *
- * @param[in] ring Pointer to ring handle to validate.
- * @return true if non-null, all memory regions are mapped, and header matches
- * protocol invariants; false otherwise.
- */
-RBIPC_INLINE RBIPC_PURE bool rbipc_ring_is_valid(const rbipc_ring_t *ring) {
-    if (RBIPC_UNLIKELY(!ring))
-        return false;
-    if (RBIPC_UNLIKELY(!ring->hdr || !ring->slots || !ring->ctrl_map ||
-                       !ring->data_map))
-        return false;
-    return rbipc_header_is_valid(ring->hdr);
-}
-
 #endif /* RBIPC_INTERNAL_H */

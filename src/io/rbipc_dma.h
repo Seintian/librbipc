@@ -54,12 +54,6 @@ extern "C" {
 #define RBIPC_DSA_DEV_DIR "/dev/dsa"
 
 /**
- * @def RBIPC_DSA_WQ_PATH
- * @brief First DSA work-queue character device node.
- */
-#define RBIPC_DSA_WQ_PATH "/dev/dsa/wq0.0"
-
-/**
  * @def RBIPC_DSA_PORTAL_SIZE
  * @brief Size in bytes of the DSA work-queue MMIO submission portal (one page).
  */
@@ -204,30 +198,6 @@ RBIPC_INLINE int rbipc_dma_enqcmd(void *RBIPC_RESTRICT portal,
                      : "a"(portal), "d"(desc)
                      : "cc", "memory");
     return retry ? -1 : 0;
-#else
-    (void)portal;
-    (void)desc;
-    return -1;
-#endif
-}
-
-/**
- * @brief Dispatch a 64-byte DSA descriptor to a Dedicated Work Queue (DWQ)
- * portal via MOVDIR64B.
- * @details MOVDIR64B is a posted 64-byte direct store that does not modify
- *          RFLAGS; callers targeting a DWQ must bound queue depth in software.
- * @param[in] portal  MMIO portal address of the dedicated work queue.
- * @param[in] desc    Pointer to the 64-byte aligned descriptor.
- * @return 0 on x86-64, -1 on unsupported architectures.
- */
-RBIPC_INLINE int rbipc_dma_movdir64b(
-    void *RBIPC_RESTRICT portal, const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
-#if defined(__x86_64__)
-    __asm__ volatile("movdir64b (%1), %0\n\t"
-                     :
-                     : "r"(portal), "r"(desc)
-                     : "memory");
-    return 0;
 #else
     (void)portal;
     (void)desc;

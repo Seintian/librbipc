@@ -28,7 +28,6 @@ extern "C" {
 #endif
 
 #define RBIPC_HELP_MAX_PEERS 64U
-#define RBIPC_HELP_FAST_TRIES 32U
 
 /**
  * @def RBIPC_HELP_WAIT_ROUNDS_MULT

@@ -77,41 +77,6 @@ extern "C" {
 RBIPC_API RBIPC_NODISCARD const rbipc_hardware_profile_t *
 rbipc_get_hardware_profile(void);
 
-/**
- * @brief Query dynamic L1 data cache line size in bytes.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD size_t rbipc_hardware_cache_line_size(void);
-
-/**
- * @brief Query dynamic virtual memory base page size in bytes.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD size_t rbipc_hardware_page_size(void);
-
-/**
- * @brief Query dynamic system default HugeTLB page size in bytes.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD size_t rbipc_hardware_huge_page_size(void);
-
-/**
- * @brief Query dynamic non-temporal streaming cutoff threshold in bytes.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD size_t rbipc_hardware_streaming_threshold(void);
-
-/**
- * @brief Query dynamic Intel DSA offload cutoff threshold in bytes.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD size_t rbipc_hardware_dma_threshold(void);
-
-/**
- * @brief Query dynamic online core count.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD uint32_t rbipc_hardware_online_cores(void);
-
-/**
- * @brief Query calibrated or crystal-reported TSC ticks per nanosecond.
- */
-RBIPC_INTERNAL RBIPC_NODISCARD uint64_t rbipc_hardware_tsc_ticks_per_ns(void);
-
 #ifdef __cplusplus
 }
 #endif

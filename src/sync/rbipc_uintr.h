@@ -26,20 +26,6 @@ extern "C" {
 #endif
 
 /**
- * @brief Executes unprivileged SENDUIPI instruction to send a user interrupt to
- * a target vector.
- *
- * @param[in] uirrv User interrupt target vector index.
- */
-static inline void rbipc_senduipi(uint64_t uirrv) {
-#if defined(__x86_64__)
-    __asm__ volatile(".byte 0xf3, 0x0f, 0xc7, 0xf0" : : "a"(uirrv) : "memory");
-#else
-    (void)uirrv;
-#endif
-}
-
-/**
  * @brief Sends a direct hardware core-to-core interrupt signal to the target
  * peer.
  *
