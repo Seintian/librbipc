@@ -93,8 +93,13 @@ jobs:
           python3 scripts/inspect_codebase.py
 
       - name: Sweep ISO C Standards on musl (Clang)
+        # Note: musl 1.2.x <fcntl.h> defines O_RDWR/O_CLOEXEC as unprefixed
+        # octal literals, which Clang 22 flags under -std=c2y -Wpedantic (fixed
+        # for system-header macros in Clang 23, covered by the fedora-c2y job).
         run: |
-          make CC=clang test-cstd-matrix
+          for std in -std=c99 -std=c11 -std=c17 -std=c23; do
+            make CC=clang CSTD="${std}" clean test
+          done
           python3 scripts/inspect_codebase.py
 
   fedora-c2y:

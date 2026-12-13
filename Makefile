@@ -335,7 +335,7 @@ docker-musl-image:
 
 docker-musl: docker-musl-image
 	@RBIPC_DOCKER_IMAGE=$(MUSL_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
-		'make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix'
+		'make CC=gcc test-cstd-matrix && for s in -std=c99 -std=c11 -std=c17 -std=c23; do make CC=clang CSTD="$$s" clean test || exit 1; done'
 
 FEDORA_DOCKER_IMAGE ?= librbipc-fedora
 
