@@ -82,7 +82,8 @@ static void print_json(const char *name, const rbipc_stats_t *s,
            rbipc_ring_is_wait_free(ring) ? "true" : "false");
     printf("    \"is_isolated\": %s,\n",
            rbipc_ring_is_isolated(ring) ? "true" : "false");
-    printf("    \"is_cxl\": %s\n", rbipc_ring_is_cxl(ring) ? "true" : "false");
+    printf("    \"is_cxl\": %s,\n", rbipc_ring_is_cxl(ring) ? "true" : "false");
+    printf("    \"is_soa\": %s\n", rbipc_ring_is_soa(ring) ? "true" : "false");
     printf("  },\n");
     printf("  \"geometry\": {\n");
     printf("    \"total_shm_size_bytes\": %lu,\n",
@@ -155,8 +156,10 @@ static void print_prometheus(const char *name, const rbipc_stats_t *s,
            rbipc_ring_is_wait_free(ring) ? 1 : 0);
     printf("rbipc_mode_active{ring=\"%s\",mode=\"isolated\"} %d\n", name,
            rbipc_ring_is_isolated(ring) ? 1 : 0);
-    printf("rbipc_mode_active{ring=\"%s\",mode=\"cxl\"} %d\n\n", name,
+    printf("rbipc_mode_active{ring=\"%s\",mode=\"cxl\"} %d\n", name,
            rbipc_ring_is_cxl(ring) ? 1 : 0);
+    printf("rbipc_mode_active{ring=\"%s\",mode=\"soa\"} %d\n\n", name,
+           rbipc_ring_is_soa(ring) ? 1 : 0);
 
     printf("# HELP rbipc_total_shm_size_bytes Total file size in bytes of "
            "shared memory ring\n");
@@ -281,6 +284,10 @@ static void print_human(const char *name, const rbipc_stats_t *s,
     printf("    CXL Disaggregated   : %s\n", rbipc_ring_is_cxl(ring) ? COL_GREEN
                                                  "ACTIVE (DAX + CLWB)" COL_RESET
                                                                      : "NO");
+    printf("    ABI v2 SoA Layout   : %s\n",
+           rbipc_ring_is_soa(ring) ? COL_GREEN
+               "ACTIVE (Contiguous seq/len)" COL_RESET
+                                   : "NO");
     printf("\n");
 
     printf("  %sRing Geometry%s\n", COL_BOLD, COL_RESET);
@@ -373,7 +380,7 @@ int main(int argc, char **argv) {
     const char *shm_name = NULL;
     bool opt_json = false;
     bool opt_prometheus = false;
-    bool opt_slots = true;
+    bool opt_slots = false;
     bool opt_audit = false;
     double watch_sec = 0.0;
 
@@ -390,12 +397,18 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-s") == 0 ||
                    strcmp(argv[i], "--slots") == 0) {
             opt_slots = true;
+        } else if (strcmp(argv[i], "--no-slots") == 0) {
+            opt_slots = false;
         } else if (strcmp(argv[i], "-a") == 0 ||
                    strcmp(argv[i], "--audit") == 0) {
             opt_audit = true;
-        } else if ((strcmp(argv[i], "-w") == 0 ||
-                    strcmp(argv[i], "--watch") == 0) &&
-                   i + 1 < argc) {
+        } else if (strcmp(argv[i], "-w") == 0 ||
+                   strcmp(argv[i], "--watch") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "Error: %s requires a numeric interval.\n",
+                        argv[i]);
+                return 1;
+            }
             const char *arg = argv[++i];
             char *endptr = NULL;
             errno = 0;
@@ -433,39 +446,46 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    if (opt_audit) {
-        int revoked = rbipc_revoke_expired_leases(ring);
-        if (revoked < 0) {
-            fprintf(stderr,
-                    "Audit warning: Lease revocation error: %s (code %d)\n",
-                    rbipc_strerror(revoked), revoked);
-        } else {
-            printf("[rbipc_stat] Proactive lease audit executed: %d expired "
-                   "leases revoked.\n",
-                   revoked);
-        }
-    }
-
-    struct sigaction sa = {};
+    struct sigaction sa = {0};
     sa.sa_handler = handle_sigint;
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
 
     do {
+        if (opt_audit) {
+            int revoked = rbipc_revoke_expired_leases(ring);
+            if (revoked < 0) {
+                fprintf(stderr,
+                        "Audit warning: Lease revocation error: %s (code %d)\n",
+                        rbipc_strerror(revoked), revoked);
+            } else if (!opt_json && !opt_prometheus) {
+                printf("[rbipc_stat] Proactive lease audit executed: %d "
+                       "expired leases revoked.\n",
+                       revoked);
+            }
+        }
+
         rbipc_stats_t stats;
         rc = rbipc_get_stats(ring, &stats);
         if (rc != RBIPC_OK) {
             fprintf(stderr, "Error: rbipc_get_stats failed: %s (code %d)\n",
                     rbipc_strerror(rc), rc);
-            rbipc_detach(ring);
+            if (rbipc_detach(ring) != RBIPC_OK) {
+                fprintf(stderr, "Warning: rbipc_detach failed.\n");
+            }
             return 3;
         }
 
         rbipc_slot_stats_t slot_stats;
         rbipc_slot_stats_t *p_ss = NULL;
         if (opt_slots) {
-            if (rbipc_get_slot_stats(ring, &slot_stats) == RBIPC_OK) {
+            int ss_rc = rbipc_get_slot_stats(ring, &slot_stats);
+            if (ss_rc == RBIPC_OK) {
                 p_ss = &slot_stats;
+            } else {
+                fprintf(stderr,
+                        "Warning: rbipc_get_slot_stats failed: %s (code %d)\n",
+                        rbipc_strerror(ss_rc), ss_rc);
             }
         }
 
@@ -489,6 +509,8 @@ int main(int argc, char **argv) {
         }
     } while (watch_sec > 0.0 && g_running);
 
-    rbipc_detach(ring);
+    if (rbipc_detach(ring) != RBIPC_OK) {
+        fprintf(stderr, "Warning: rbipc_detach failed.\n");
+    }
     return 0;
 }

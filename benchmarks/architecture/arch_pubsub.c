@@ -29,19 +29,18 @@ static void *arch_pubsub_worker_func(void *arg) {
 
 void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
     arch_print_subhdr("Module 5: Multicast PubSub Zero-Copy vs Standard Copy");
-    printf("Messages: %lu | Fanouts: 1, 2, 4, 8 Subscribers\n\n", (unsigned long)iterations);
+    printf("Messages: %lu | Fanouts: 1, 2, 4, 8 Subscribers\n\n",
+           (unsigned long)iterations);
 
-    const uint32_t fanouts[4] = { 1, 2, 4, 8 };
+    const uint32_t fanouts[4] = {1, 2, 4, 8};
     const struct {
         const char *name;
         bool is_zero_copy;
         uint32_t flags;
-    } configs[4] = {
-        { "Standard Copy (Std Ring)",     false, 0 },
-        { "Standard Copy (Packed Ring)",  false, RBIPC_FLAG_PACKED },
-        { "Zero-Copy (Std Ring)",         true,  0 },
-        { "Zero-Copy (Packed Ring)",      true,  RBIPC_FLAG_PACKED }
-    };
+    } configs[4] = {{"Standard Copy (Std Ring)", false, 0},
+                    {"Standard Copy (Packed Ring)", false, RBIPC_FLAG_PACKED},
+                    {"Zero-Copy (Std Ring)", true, 0},
+                    {"Zero-Copy (Packed Ring)", true, RBIPC_FLAG_PACKED}};
 
     int idx = 0;
     for (int c = 0; c < 4; ++c) {
@@ -53,7 +52,8 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
             rbipc_destroy(ARCH_SHM_PUBSUB);
             rbipc_ring_t *ring = NULL;
             assert(rbipc_create_ex(ARCH_SHM_PUBSUB, 16384, 64,
-                                  RBIPC_SHM_NAMED | configs[c].flags, 0660, &ring) == RBIPC_OK);
+                                   RBIPC_SHM_NAMED | configs[c].flags, 0660,
+                                   &ring) == RBIPC_OK);
 
             rbipc_sub_t *subs[8];
             pthread_t threads[8];
@@ -63,7 +63,8 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
                 assert(rbipc_sub_create(ring, &subs[s]) == RBIPC_OK);
                 args[s].sub = subs[s];
                 args[s].expected_msgs = iterations;
-                pthread_create(&threads[s], NULL, arch_pubsub_worker_func, &args[s]);
+                pthread_create(&threads[s], NULL, arch_pubsub_worker_func,
+                               &args[s]);
             }
 
             uint64_t t0 = arch_get_time_ns();
@@ -76,9 +77,11 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
                 for (uint64_t i = 0; i < iterations; ++i) {
                     void *wbuf = NULL;
                     uint64_t ticket = 0;
-                    assert(rbipc_publish_reserve(ring, sizeof(uint64_t), &wbuf, &ticket) == RBIPC_OK);
+                    assert(rbipc_publish_reserve(ring, sizeof(uint64_t), &wbuf,
+                                                 &ticket) == RBIPC_OK);
                     *(uint64_t *)wbuf = i;
-                    assert(rbipc_publish_commit(ring, ticket, sizeof(uint64_t)) == RBIPC_OK);
+                    assert(rbipc_publish_commit(ring, ticket,
+                                                sizeof(uint64_t)) == RBIPC_OK);
                 }
             }
 
@@ -92,13 +95,18 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
             rbipc_destroy(ARCH_SHM_PUBSUB);
 
             double sec = (double)(t1 - t0) / 1e9;
-            results[idx].pub_msgs_sec       = (double)iterations / sec;
-            results[idx].effective_msgs_sec = ((double)iterations * fanout) / sec;
-            results[idx].effective_mb_sec   = (results[idx].effective_msgs_sec * 64.0) / (1024.0 * 1024.0);
+            results[idx].pub_msgs_sec = (double)iterations / sec;
+            results[idx].effective_msgs_sec =
+                ((double)iterations * fanout) / sec;
+            results[idx].effective_mb_sec =
+                (results[idx].effective_msgs_sec * (double)sizeof(uint64_t)) /
+                (1024.0 * 1024.0);
 
-            printf("  %-28s (Fanout: %u) : Publish: %10.2f msgs/s | Effective: %10.2f msgs/s (%7.2f MB/s)\n",
+            printf("  %-28s (Fanout: %u) : Publish: %10.2f msgs/s | Effective: "
+                   "%10.2f msgs/s (%7.2f MB/s)\n",
                    results[idx].mode_name, fanout, results[idx].pub_msgs_sec,
-                   results[idx].effective_msgs_sec, results[idx].effective_mb_sec);
+                   results[idx].effective_msgs_sec,
+                   results[idx].effective_mb_sec);
             idx++;
         }
         printf("\n");

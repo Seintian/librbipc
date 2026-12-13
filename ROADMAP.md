@@ -245,7 +245,7 @@
     - Tests: add wrap-around abort, concurrent seqlock copy, NULL-arg `rbipc_sub_read`, SoA PubSub, and `MSG_CTRUNC` FD-leak tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [ ] **5.5** `fix(tools,benchmarks): add ABI v2 SoA support, fix hugepages MADV_DONTNEED corruption, MPMC benchmark deadlocks, and portability` — Commit: `_pending_`
+- [x] **5.5** `fix(tools,benchmarks): add ABI v2 SoA support, fix hugepages MADV_DONTNEED corruption, MPMC benchmark deadlocks, and portability` — Commit: `_landing_`
   - **Pre-Turn**: Build all tools & benchmarks cleanly.
   - **Implementation**:
     - `tools/rbipc_stat.c`: add `is_soa` to JSON/Prometheus/Human output; default `opt_slots = false` + `--no-slots`; fix `-w` missing-arg handling; run `--audit` inside `--watch`.
@@ -267,7 +267,7 @@
   - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
   - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).
 
-- [x] **5.8** `refactor(core,memory,io,sync,platform): strip all remaining structural and logical workarounds across src/` — Commit: `_landing_`
+- [x] **5.8** `refactor(core,memory,io,sync,platform): strip all remaining structural and logical workarounds across src/` — Commit: `0b8aa4b`
   - **Pre-Turn**: Capture pre-iteration tests & benchmarks.
   - **Implementation**:
     - `src/core/rbipc_ring.c` & `rbipc_internal.h`: return exact `int` status from `rbipc_ring_alloc_handle()` (no `NULL` -> `RBIPC_ERR_NOMEM` masking); unify HugeTLB fallback cleanly in `rbipc_create_ex()` (no silent fallback inside `rbipc_shm_create_ex()` that mis-stamps `is_hugetlb`); extract single-source-of-truth `RBIPC_KNOWN_CREATE_FLAGS` and `rbipc_calc_soa_ptrs()`; check `rbipc_shm_seal(fd)` return value properly.

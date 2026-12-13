@@ -28,6 +28,27 @@
 #include <assert.h>
 
 #define BENCH_SHM_NAME "/rbench_isolated"
+
+static inline void bench_cpu_pause(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("pause" ::: "memory");
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ volatile("yield" ::: "memory");
+#elif defined(__riscv)
+    __asm__ volatile(".long 0x0100000f" ::: "memory");
+#else
+    __asm__ volatile("" ::: "memory");
+#endif
+}
+
+static uint64_t bench_gcd_u64(uint64_t a, uint64_t b) {
+    while (b != 0) {
+        uint64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
 #define RING_CAPACITY 2048
 #define NSEC_PER_SEC 1000000000ULL
 
@@ -85,7 +106,7 @@ static void *consumer_fn(void *arg) {
             uint32_t acquired = 0;
             while (rbipc_read_acquire_batch(r, req, rovs, &acquired) !=
                    RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             for (uint32_t k = 0; k < acquired; k++) {
                 tickets[k] = rovs[k].ticket;
@@ -100,7 +121,7 @@ static void *consumer_fn(void *arg) {
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_read_acquire(r, &buf, &len, &ticket) != RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             if (ctx->mode == BENCH_MODE_PTR) {
                 uintptr_t val = *(const uintptr_t *)buf;
@@ -132,7 +153,7 @@ static void *producer_fn(void *arg) {
             uint32_t reserved = 0;
             while (rbipc_reserve_write_batch(r, req, iovs, &reserved) !=
                    RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             for (uint32_t k = 0; k < reserved; k++) {
                 tickets[k] = iovs[k].ticket;
@@ -148,7 +169,7 @@ static void *producer_fn(void *arg) {
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_reserve_write(r, 8, &buf, &ticket) != RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             *(uintptr_t *)buf = (uintptr_t)i;
             rbipc_commit_write(r, ticket, 8);
@@ -161,7 +182,7 @@ static void *producer_fn(void *arg) {
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_reserve_write(r, 64, &buf, &ticket) != RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             memcpy(buf, payload, 64);
             rbipc_commit_write(r, ticket, 64);
@@ -183,7 +204,7 @@ static void *consumer_mpmc_fn(void *arg) {
         uint64_t ticket = 0;
 
         while (rbipc_read_acquire(r, &buf, &len, &ticket) != RBIPC_OK) {
-            __asm__ volatile("pause" ::: "memory");
+            bench_cpu_pause();
         }
         if (ctx->mode == BENCH_MODE_COPY && buf) {
             memcpy(sink, buf, len > sizeof(sink) ? sizeof(sink) : len);
@@ -207,7 +228,7 @@ static void *producer_mpmc_fn(void *arg) {
             void *buf = NULL;
             uint64_t ticket = 0;
             while (rbipc_reserve_write(r, 8, &buf, &ticket) != RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             *(uintptr_t *)buf = (uintptr_t)i;
             rbipc_commit_write(r, ticket, 8);
@@ -219,7 +240,7 @@ static void *producer_mpmc_fn(void *arg) {
             void *buf = NULL;
             uint64_t ticket = 0;
             while (rbipc_reserve_write(r, 64, &buf, &ticket) != RBIPC_OK) {
-                __asm__ volatile("pause" ::: "memory");
+                bench_cpu_pause();
             }
             memcpy(buf, payload, 64);
             rbipc_commit_write(r, ticket, 64);
@@ -235,6 +256,7 @@ int main(int argc, char **argv) {
     bool use_fork = false;
     bool trusted = false;
     bool packed = false;
+    bool soa = false;
     int num_prods = 1;
     int num_cons = 1;
 
@@ -255,6 +277,8 @@ int main(int argc, char **argv) {
             trusted = true;
         } else if (strcmp(argv[i], "--packed") == 0) {
             packed = true;
+        } else if (strcmp(argv[i], "--soa") == 0) {
+            soa = true;
         } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
             iters = strtoull(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--mpmc") == 0 && i + 2 < argc) {
@@ -285,8 +309,8 @@ int main(int argc, char **argv) {
     printf("==================================================================="
            "===\n");
     printf("   librbipc Isolated Profiling Harness\n");
-    printf("   Mode       : %s%s%s\n", mode_str, trusted ? " [TRUSTED]" : "",
-           packed ? " [PACKED]" : "");
+    printf("   Mode       : %s%s%s%s\n", mode_str, trusted ? " [TRUSTED]" : "",
+           packed ? " [PACKED]" : "", soa ? " [SOA]" : "");
     printf("   Policy     : %s\n", pol_str);
     printf("   Iterations : %lu\n", (unsigned long)iters);
     if (num_prods > 1 || num_cons > 1) {
@@ -304,6 +328,8 @@ int main(int argc, char **argv) {
         flags |= RBIPC_FLAG_TRUSTED;
     if (packed)
         flags |= RBIPC_FLAG_PACKED;
+    if (soa)
+        flags |= RBIPC_FLAG_SOA;
     int rc1 =
         rbipc_create_ex(BENCH_SHM_NAME, RING_CAPACITY, 128, flags, 0660, &rp);
     int rc2 = rbipc_attach(BENCH_SHM_NAME, &rc);
@@ -347,11 +373,15 @@ int main(int argc, char **argv) {
         bench_ctx_t *c_ctxs = malloc((size_t)num_cons * sizeof(bench_ctx_t));
         assert(prod_ths && cons_ths && p_ctxs && c_ctxs);
 
-        uint64_t iters_p = iters / (uint64_t)num_prods;
-        uint64_t total_msgs = iters_p * (uint64_t)num_prods;
-        uint64_t iters_c = total_msgs / (uint64_t)num_cons;
-        total_msgs = iters_c * (uint64_t)num_cons;
-        iters_p = total_msgs / (uint64_t)num_prods;
+        uint64_t np = (uint64_t)num_prods;
+        uint64_t nc = (uint64_t)num_cons;
+        uint64_t lcm = (np / bench_gcd_u64(np, nc)) * nc;
+        uint64_t total_msgs = (iters / lcm) * lcm;
+        if (total_msgs == 0) {
+            total_msgs = lcm;
+        }
+        uint64_t iters_p = total_msgs / np;
+        uint64_t iters_c = total_msgs / nc;
         iters = total_msgs;
 
         for (int i = 0; i < num_prods; i++) {

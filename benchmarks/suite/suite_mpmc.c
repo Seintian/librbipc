@@ -34,13 +34,17 @@ static void *mpmc_cons_thread(void *arg) {
     rbipc_ring_t *ring = targ->ring;
     uint32_t total = targ->count;
 
-    while (atomic_load_explicit(&g_mpmc_consumed, memory_order_relaxed) < total) {
+    while (atomic_load_explicit(&g_mpmc_consumed, memory_order_relaxed) <
+           total) {
         const void *buf = NULL;
         uint32_t len = 0;
         uint64_t ticket = 0;
-        int rc = rbipc_read_acquire_timeout(ring, 50000000ULL, &buf, &len, &ticket);
+        int rc =
+            rbipc_read_acquire_timeout(ring, 50000000ULL, &buf, &len, &ticket);
         if (rc == RBIPC_ERR_TIMEOUT || rc == RBIPC_ERR_SHUTDOWN) {
-            if (atomic_load_explicit(&g_mpmc_consumed, memory_order_relaxed) >= total) break;
+            if (atomic_load_explicit(&g_mpmc_consumed, memory_order_relaxed) >=
+                total)
+                break;
             continue;
         }
         assert(rc == RBIPC_OK);
@@ -50,7 +54,8 @@ static void *mpmc_cons_thread(void *arg) {
     return NULL;
 }
 
-void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total, mpmc_result_t *out_res) {
+void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total,
+                    mpmc_result_t *out_res) {
     atomic_init(&g_mpmc_consumed, 0);
 
     rbipc_ring_t *ring = NULL;
@@ -58,8 +63,10 @@ void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total, mpmc_result_t *out
 
     pthread_t prods[np];
     pthread_t cons[nc];
-    thread_arg_t parg = { .ring = ring, .count = total / np };
-    thread_arg_t carg = { .ring = ring, .count = total };
+    uint32_t per_prod = total / np;
+    uint32_t actual_total = per_prod * np;
+    thread_arg_t parg = {.ring = ring, .count = per_prod};
+    thread_arg_t carg = {.ring = ring, .count = actual_total};
 
     uint64_t t0 = get_time_ns();
 
@@ -87,6 +94,6 @@ void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total, mpmc_result_t *out
     out_res->msgs_per_sec = (double)total / elapsed;
     out_res->avg_latency_ns = (elapsed * 1e9) / (double)total;
 
-    printf("  MPMC (%uP - %uC): %10.2f msgs/sec | %7.2f ns/msg\n",
-           np, nc, out_res->msgs_per_sec, out_res->avg_latency_ns);
+    printf("  MPMC (%uP - %uC): %10.2f msgs/sec | %7.2f ns/msg\n", np, nc,
+           out_res->msgs_per_sec, out_res->avg_latency_ns);
 }
