@@ -74,7 +74,7 @@ static void test_vmem_seal_direct(void) {
         int mprot_rc = mprotect(mem, page_sz, PROT_READ);
         assert(mprot_rc == -1); /* Blocked by kernel mseal */
     } else {
-        assert(seal_rc == RBIPC_OK);
+        assert(seal_rc == RBIPC_ERR_NOTSUP);
     }
 
     munmap(mem, page_sz);
