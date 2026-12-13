@@ -124,7 +124,7 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
     };
     long sys_ret = 0;
     for (uint64_t i = 0; i < futex_iterations; ++i) {
-        sys_ret += syscall(SYS_futex_waitv, &w, 1, 0, NULL, CLOCK_MONOTONIC);
+        sys_ret += syscall(SYS_futex_waitv, &w, 1, 0, nullptr, CLOCK_MONOTONIC);
     }
     uint64_t tf3 = arch_get_time_ns();
     __asm__ volatile("" : "+r"(sys_ret));

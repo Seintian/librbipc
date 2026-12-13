@@ -18,10 +18,10 @@ struct rte_ring {
 rte_ring_t *rte_ring_alloc(uint32_t cap) {
     assert((cap & (cap - 1)) == 0);
     size_t total = sizeof(rte_ring_t) + cap * sizeof(uintptr_t);
-    void *mem = mmap(NULL, total, PROT_READ | PROT_WRITE,
+    void *mem = mmap(nullptr, total, PROT_READ | PROT_WRITE,
                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (mem == MAP_FAILED)
-        return NULL;
+        return nullptr;
     rte_ring_t *r = (rte_ring_t *)mem;
     atomic_init(&r->prod_head, 0);
     atomic_init(&r->prod_tail, 0);

@@ -146,7 +146,7 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
     bool found_rights = false;
     const size_t control_len = (size_t)msg.msg_controllen;
 
-    for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;
+    for (struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr;
          cmsg = CMSG_NXTHDR(&msg, cmsg)) {
         /* Validate the header against the actual received control length so a
          * malformed/oversized cmsg_len cannot drive reads past the buffer that
@@ -282,7 +282,7 @@ int rbipc_recv_fd_ex(int socket_fd, uint32_t role_flags,
     if (RBIPC_UNLIKELY(!rbipc_is_valid_fd(socket_fd) || !out_ring)) {
         return RBIPC_ERR_INVAL;
     }
-    *out_ring = NULL;
+    *out_ring = nullptr;
 
     uint32_t known_roles =
         RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER | RBIPC_ROLE_MONITOR;

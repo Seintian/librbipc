@@ -27,18 +27,19 @@ static void test_dma_probes(void) {
 }
 
 static void test_dma_param_validation(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc =
+        rbipc_create(nullptr, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
 
     char buf[64] = {};
-    assert(rbipc_write_dma(NULL, buf, sizeof(buf)) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_dma(ring, NULL, sizeof(buf)) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_dma(nullptr, buf, sizeof(buf)) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_dma(ring, nullptr, sizeof(buf)) == RBIPC_ERR_INVAL);
     assert(rbipc_write_dma(ring, buf, 0) == RBIPC_ERR_INVAL);
 
-    assert(rbipc_write_dma_timeout(NULL, buf, sizeof(buf), 1000) ==
+    assert(rbipc_write_dma_timeout(nullptr, buf, sizeof(buf), 1000) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_write_dma_timeout(ring, NULL, sizeof(buf), 1000) ==
+    assert(rbipc_write_dma_timeout(ring, nullptr, sizeof(buf), 1000) ==
            RBIPC_ERR_INVAL);
     assert(rbipc_write_dma_timeout(ring, buf, 0, 1000) == RBIPC_ERR_INVAL);
 
@@ -46,8 +47,9 @@ static void test_dma_param_validation(void) {
 }
 
 static void test_dma_small_payload(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc =
+        rbipc_create(nullptr, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
 
     const char msg[] = "Small DMA test message";
@@ -65,8 +67,9 @@ static void test_dma_small_payload(void) {
 }
 
 static void test_dma_large_payload(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc =
+        rbipc_create(nullptr, DMA_RING_CAPACITY, DMA_RING_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
 
     size_t large_len = 8192;

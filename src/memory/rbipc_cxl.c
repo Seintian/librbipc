@@ -59,7 +59,7 @@ bool rbipc_cxl_available(void) {
  */
 RBIPC_LEAF
 bool rbipc_ring_is_cxl(const rbipc_ring_t *ring) {
-    return (ring != NULL) && ring->is_cxl;
+    return (ring != nullptr) && ring->is_cxl;
 }
 
 /**
@@ -132,8 +132,9 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
     /* Pass NULL as POSIX shm name so error cleanup never calls shm_unlink() on
      * a DAX/filesystem path, and do not double-close fd on failure (owned by
      * rbipc_ring_init_and_format_fd). */
-    rc = rbipc_ring_init_and_format_fd(fd, NULL, capacity, (uint32_t)slot_size,
-                                       flags, roles, page_sz, out_ring);
+    rc = rbipc_ring_init_and_format_fd(fd, nullptr, capacity,
+                                       (uint32_t)slot_size, flags, roles,
+                                       page_sz, out_ring);
     if (rc != RBIPC_OK) {
         return rc;
     }

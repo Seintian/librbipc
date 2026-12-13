@@ -70,7 +70,7 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
     if (f) {
         char buf[64];
         if (fgets(buf, sizeof(buf), f)) {
-            char *endptr = NULL;
+            char *endptr = nullptr;
             uint64_t khz = strtoull(buf, &endptr, 10);
             fclose(f);
             if (khz > 0) {
@@ -193,7 +193,7 @@ static bool rbipc_env_u64(const char *name, uint64_t *out) {
         return false;
     }
     errno = 0;
-    char *end = NULL;
+    char *end = nullptr;
     unsigned long long parsed = strtoull(val, &end, 10);
     if (errno == ERANGE || end == val || *end != '\0') {
         return false;

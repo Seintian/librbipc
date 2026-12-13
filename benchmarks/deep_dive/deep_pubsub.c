@@ -14,7 +14,7 @@ static void *pubsub_subscriber_worker(void *arg) {
     sub_thread_arg_t *a = (sub_thread_arg_t *)arg;
     uint64_t last_seq = 0;
     while (last_seq < (uint64_t)a->expected_msgs) {
-        const void *msg = NULL;
+        const void *msg = nullptr;
         uint32_t len = 0;
         uint64_t seq = 0;
         int rc = rbipc_sub_read(a->sub, 200000000ULL, &msg, &len, &seq);
@@ -24,13 +24,13 @@ static void *pubsub_subscriber_worker(void *arg) {
             break;
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_pubsub_fanout_bench(uint32_t num_subs, int iterations,
                              pubsub_fanout_bench_t *out) {
     rbipc_destroy(DEEP_PUBSUB);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(DEEP_PUBSUB, 4096, 64, &ring) == RBIPC_OK);
 
     rbipc_sub_t *subs[8];
@@ -43,7 +43,8 @@ void run_pubsub_fanout_bench(uint32_t num_subs, int iterations,
     for (uint32_t i = 0; i < num_subs; ++i) {
         args[i].sub = subs[i];
         args[i].expected_msgs = iterations;
-        pthread_create(&threads[i], NULL, pubsub_subscriber_worker, &args[i]);
+        pthread_create(&threads[i], nullptr, pubsub_subscriber_worker,
+                       &args[i]);
     }
 
     uint64_t t0 = get_time_ns();
@@ -54,7 +55,7 @@ void run_pubsub_fanout_bench(uint32_t num_subs, int iterations,
     }
 
     for (uint32_t i = 0; i < num_subs; ++i) {
-        pthread_join(threads[i], NULL);
+        pthread_join(threads[i], nullptr);
         rbipc_sub_destroy(subs[i]);
     }
     uint64_t t1 = get_time_ns();

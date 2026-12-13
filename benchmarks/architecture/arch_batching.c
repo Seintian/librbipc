@@ -23,7 +23,7 @@ void run_module3_batching(uint64_t iterations_per_batch,
                 (m == 0) ? 0 : (RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
 
             rbipc_destroy(ARCH_SHM_BATCH);
-            rbipc_ring_t *ring = NULL;
+            rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_BATCH, 2048, 256,
                                    RBIPC_SHM_NAMED | flags, 0660,
                                    &ring) == RBIPC_OK);
@@ -34,7 +34,7 @@ void run_module3_batching(uint64_t iterations_per_batch,
 
             if (pid == 0) {
                 arch_pin_to_core(2);
-                rbipc_ring_t *p_ring = NULL;
+                rbipc_ring_t *p_ring = nullptr;
                 assert(rbipc_attach(ARCH_SHM_BATCH, &p_ring) == RBIPC_OK);
 
                 rbipc_iovec_t iovecs[128];
@@ -72,7 +72,7 @@ void run_module3_batching(uint64_t iterations_per_batch,
             }
 
             arch_pin_to_core(3);
-            rbipc_ring_t *c_ring = NULL;
+            rbipc_ring_t *c_ring = nullptr;
             assert(rbipc_attach(ARCH_SHM_BATCH, &c_ring) == RBIPC_OK);
 
             rbipc_rovec_t rovecs[128];
@@ -102,7 +102,7 @@ void run_module3_batching(uint64_t iterations_per_batch,
             }
             uint64_t t1 = arch_get_time_ns();
 
-            waitpid(pid, NULL, 0);
+            waitpid(pid, nullptr, 0);
             arch_unpin_core();
 
             rbipc_detach(c_ring);

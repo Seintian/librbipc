@@ -33,7 +33,7 @@ void run_bench_batch_scaling(FILE *json_fp, uint64_t batch_iters) {
 
         /* 1. librbipc Full-Capability Vector Batch (Trusted & Packed,
          * Zero-Spin) */
-        rbipc_ring_t *br = NULL;
+        rbipc_ring_t *br = nullptr;
         rbipc_destroy("/rbench_batch");
         if (rbipc_create_ex(
                 "/rbench_batch", RING_CAPACITY, 128,

@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    const char *shm_name = NULL;
+    const char *shm_name = nullptr;
     bool opt_json = false;
     bool opt_prometheus = false;
     bool opt_slots = false;
@@ -408,7 +408,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             const char *arg = argv[++i];
-            char *endptr = NULL;
+            char *endptr = nullptr;
             errno = 0;
             double val = strtod(arg, &endptr);
             if (errno != 0 || endptr == arg || *endptr != '\0' || val <= 0.0) {
@@ -434,7 +434,7 @@ int main(int argc, char **argv) {
     }
 
     /* Attach as RBIPC_ROLE_MONITOR: completely zero-overhead observer */
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach_ex(shm_name, RBIPC_ROLE_MONITOR, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr,
@@ -446,8 +446,8 @@ int main(int argc, char **argv) {
 
     struct sigaction sa = {};
     sa.sa_handler = handle_sigint;
-    if (sigaction(SIGINT, &sa, NULL) != 0 ||
-        sigaction(SIGTERM, &sa, NULL) != 0) {
+    if (sigaction(SIGINT, &sa, nullptr) != 0 ||
+        sigaction(SIGTERM, &sa, nullptr) != 0) {
         perror("sigaction");
         rbipc_detach(ring);
         return 1;
@@ -479,7 +479,7 @@ int main(int argc, char **argv) {
         }
 
         rbipc_slot_stats_t slot_stats;
-        rbipc_slot_stats_t *p_ss = NULL;
+        rbipc_slot_stats_t *p_ss = nullptr;
         if (opt_slots) {
             int ss_rc = rbipc_get_slot_stats(ring, &slot_stats);
             if (ss_rc == RBIPC_OK) {
@@ -507,7 +507,7 @@ int main(int argc, char **argv) {
                 .tv_sec = (time_t)watch_sec,
                 .tv_nsec =
                     (long)((watch_sec - (double)(time_t)watch_sec) * 1e9)};
-            nanosleep(&req, NULL);
+            nanosleep(&req, nullptr);
         }
     } while (watch_sec > 0.0 && g_running);
 

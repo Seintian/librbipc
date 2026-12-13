@@ -202,7 +202,7 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
                  * of silently accepting a partial number.
                  */
                 errno = 0;
-                char *end = NULL;
+                char *end = nullptr;
                 unsigned long kb = strtoul(
                     line + RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN, &end, 10);
 

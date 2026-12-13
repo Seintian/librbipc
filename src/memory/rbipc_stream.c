@@ -205,7 +205,7 @@ int rbipc_write_stream_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     if (RBIPC_UNLIKELY(!ring || !src || !out_ticket)) {
         return RBIPC_ERR_INVAL;
     }
-    void *buf = NULL;
+    void *buf = nullptr;
     int rc =
         rbipc_reserve_write_timeout(ring, len, timeout_ns, &buf, out_ticket);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {

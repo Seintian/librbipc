@@ -23,11 +23,11 @@ static void test_uring_probes(void) {
 
 static void test_uring_param_validation(void) {
     int uring_fd = -1;
-    assert(rbipc_uring_create(NULL, 0, 0, &uring_fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_uring_create(NULL, 16, 0, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_uring_create(nullptr, 0, 0, &uring_fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_uring_create(nullptr, 16, 0, nullptr) == RBIPC_ERR_INVAL);
 
-    assert(rbipc_uring_register_ring(NULL, 0) == RBIPC_ERR_INVAL);
-    assert(rbipc_uring_register_ring(NULL, -1) == RBIPC_ERR_INVAL);
+    assert(rbipc_uring_register_ring(nullptr, 0) == RBIPC_ERR_INVAL);
+    assert(rbipc_uring_register_ring(nullptr, -1) == RBIPC_ERR_INVAL);
 
     /* Closing invalid descriptor is safe no-op */
     rbipc_uring_destroy(-1);
@@ -40,10 +40,10 @@ static void test_uring_lifecycle(void) {
         return;
     }
 
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 32, 256, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 32, 256, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     int uring_fd = -1;
     rc = rbipc_uring_create(ring, 16, 0, &uring_fd);

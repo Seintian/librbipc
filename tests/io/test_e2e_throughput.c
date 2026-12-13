@@ -30,7 +30,7 @@ static inline uint64_t get_time_ns(void) {
 }
 
 static void run_producer(int iterations) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(BENCH_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Producer] Failed to attach: %d\n", rc);
@@ -38,7 +38,7 @@ static void run_producer(int iterations) {
     }
 
     for (int i = 0; i < iterations; ++i) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
 
         rc = rbipc_reserve_write(ring, sizeof(bench_msg_t), &buf, &ticket);
@@ -65,7 +65,7 @@ static void run_producer(int iterations) {
 }
 
 static void run_consumer(const char *mode_name, int expected_iterations) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(BENCH_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Consumer] Failed to attach: %d\n", rc);
@@ -77,7 +77,7 @@ static void run_consumer(const char *mode_name, int expected_iterations) {
     uint64_t expected_seq = 0;
 
     while (received_count < expected_iterations) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
 
@@ -115,7 +115,7 @@ static void run_consumer(const char *mode_name, int expected_iterations) {
 }
 
 static void run_producer_batch(int iterations, uint32_t batch_size) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(BENCH_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Producer Batch] Failed to attach: %d\n", rc);
@@ -163,7 +163,7 @@ static void run_producer_batch(int iterations, uint32_t batch_size) {
 
 static void run_consumer_batch(const char *mode_name, int expected_iterations,
                                uint32_t batch_size) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(BENCH_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Consumer Batch] Failed to attach: %d\n", rc);
@@ -222,7 +222,7 @@ static void run_bench_mode(const char *mode_name, uint32_t flags,
                            int iterations) {
     rbipc_destroy(BENCH_SHM_NAME);
 
-    rbipc_ring_t *creator = NULL;
+    rbipc_ring_t *creator = nullptr;
     int rc = rbipc_create_ex(BENCH_SHM_NAME, BENCH_CAPACITY, BENCH_SLOT_SIZE,
                              RBIPC_SHM_NAMED | flags, 0, &creator);
     assert(rc == RBIPC_OK);
@@ -238,7 +238,7 @@ static void run_bench_mode(const char *mode_name, uint32_t flags,
     }
 
     run_consumer(mode_name, iterations);
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     rbipc_detach(creator);
     rbipc_destroy(BENCH_SHM_NAME);
@@ -248,7 +248,7 @@ static void run_batch_bench_mode(const char *mode_name, uint32_t flags,
                                  int iterations, uint32_t batch_size) {
     rbipc_destroy(BENCH_SHM_NAME);
 
-    rbipc_ring_t *creator = NULL;
+    rbipc_ring_t *creator = nullptr;
     int rc = rbipc_create_ex(BENCH_SHM_NAME, BENCH_CAPACITY, BENCH_SLOT_SIZE,
                              RBIPC_SHM_NAMED | flags, 0, &creator);
     assert(rc == RBIPC_OK);
@@ -264,7 +264,7 @@ static void run_batch_bench_mode(const char *mode_name, uint32_t flags,
     }
 
     run_consumer_batch(mode_name, iterations, batch_size);
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     rbipc_detach(creator);
     rbipc_destroy(BENCH_SHM_NAME);

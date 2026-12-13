@@ -14,8 +14,8 @@ void run_module4_lifecycle(uint64_t cycles, m4_lifecycle_result_t *out) {
     /* 1. Named POSIX Shared Memory */
     uint64_t t0 = arch_get_time_ns();
     for (uint64_t i = 0; i < cycles; ++i) {
-        rbipc_ring_t *ring = NULL;
-        rbipc_ring_t *ring2 = NULL;
+        rbipc_ring_t *ring = nullptr;
+        rbipc_ring_t *ring2 = nullptr;
         assert(rbipc_create_ex(ARCH_SHM_LIFECYCLE, 64, 64, RBIPC_SHM_NAMED,
                                0660, &ring) == RBIPC_OK);
         assert(rbipc_attach(ARCH_SHM_LIFECYCLE, &ring2) == RBIPC_OK);
@@ -31,9 +31,9 @@ void run_module4_lifecycle(uint64_t cycles, m4_lifecycle_result_t *out) {
 
     uint64_t t2 = arch_get_time_ns();
     for (uint64_t i = 0; i < cycles; ++i) {
-        rbipc_ring_t *ring = NULL;
-        rbipc_ring_t *ring2 = NULL;
-        assert(rbipc_create_ex(NULL, 64, 64, RBIPC_SHM_ANON, 0660, &ring) ==
+        rbipc_ring_t *ring = nullptr;
+        rbipc_ring_t *ring2 = nullptr;
+        assert(rbipc_create_ex(nullptr, 64, 64, RBIPC_SHM_ANON, 0660, &ring) ==
                RBIPC_OK);
         assert(rbipc_send_fd(sv[0], ring) == RBIPC_OK);
         assert(rbipc_recv_fd(sv[1], &ring2) == RBIPC_OK);

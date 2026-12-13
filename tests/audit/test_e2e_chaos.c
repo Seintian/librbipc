@@ -34,7 +34,7 @@
 #define CHAOS_DURATION_SEC 2
 
 static void run_producer(const char *name) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach_ex(name, RBIPC_ROLE_PRODUCER, &ring);
     if (rc != RBIPC_OK) {
         _exit(1);
@@ -44,7 +44,7 @@ static void run_producer(const char *name) {
     char payload[64];
 
     for (;;) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
         rc = rbipc_reserve_write_timeout(ring, 48, 50000000ULL, &buf, &ticket);
         if (rc == RBIPC_OK) {
@@ -60,7 +60,7 @@ static void run_producer(const char *name) {
         }
         /* Short pause to throttle */
         struct timespec ts = {.tv_sec = 0, .tv_nsec = 100000}; /* 100 us */
-        nanosleep(&ts, NULL);
+        nanosleep(&ts, nullptr);
     }
 
     rbipc_detach(ring);
@@ -68,14 +68,14 @@ static void run_producer(const char *name) {
 }
 
 static void run_consumer(const char *name) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach_ex(name, RBIPC_ROLE_CONSUMER, &ring);
     if (rc != RBIPC_OK) {
         _exit(1);
     }
 
     for (;;) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
         rc = rbipc_read_acquire_timeout(ring, 50000000ULL, &buf, &len, &ticket);
@@ -97,12 +97,12 @@ int main(void) {
     printf("[test_e2e_chaos] Initializing automated chaos testing suite...\n");
     rbipc_destroy(CHAOS_RING);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc =
         rbipc_create_ex(CHAOS_RING, CHAOS_CAPACITY, CHAOS_SLOT_SZ,
                         RBIPC_CREATE_EXCL | RBIPC_ROLE_MONITOR, 0660, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     /* Enable consumer lease timeouts (30ms) to trigger head-of-line unblocking
      */
@@ -127,15 +127,15 @@ int main(void) {
         consumers[i] = c;
     }
 
-    time_t start_time = time(NULL);
+    time_t start_time = time(nullptr);
     uint32_t chaos_injections = 0;
     uint32_t kills = 0;
     uint32_t stalls = 0;
 
-    while (time(NULL) - start_time < CHAOS_DURATION_SEC) {
+    while (time(nullptr) - start_time < CHAOS_DURATION_SEC) {
         struct timespec sleep_ts = {.tv_sec = 0,
                                     .tv_nsec = 25000000}; /* 25 ms */
-        nanosleep(&sleep_ts, NULL);
+        nanosleep(&sleep_ts, nullptr);
 
         /* Check for dead workers and respawn */
         int status;
@@ -188,7 +188,7 @@ int main(void) {
             kill(victim, SIGSTOP);
             struct timespec pause_ts = {.tv_sec = 0,
                                         .tv_nsec = 5000000}; /* 5 ms */
-            nanosleep(&pause_ts, NULL);
+            nanosleep(&pause_ts, nullptr);
             kill(victim, SIGCONT);
             stalls++;
         }
@@ -205,18 +205,18 @@ int main(void) {
     for (int i = 0; i < CHAOS_PRODUCERS; ++i) {
         if (producers[i] > 0) {
             kill(producers[i], SIGKILL);
-            waitpid(producers[i], NULL, 0);
+            waitpid(producers[i], nullptr, 0);
         }
     }
     for (int i = 0; i < CHAOS_CONSUMERS; ++i) {
         if (consumers[i] > 0) {
             kill(consumers[i], SIGKILL);
-            waitpid(consumers[i], NULL, 0);
+            waitpid(consumers[i], nullptr, 0);
         }
     }
 
     /* Drain any remaining reaped children */
-    while (waitpid(-1, NULL, WNOHANG) > 0) {
+    while (waitpid(-1, nullptr, WNOHANG) > 0) {
     }
 
     /* Audit and recover expired leases or poisoned slots before cleanup */

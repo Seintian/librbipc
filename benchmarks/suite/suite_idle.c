@@ -11,7 +11,7 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
            "observation)...\n");
     rbipc_destroy(BENCH_SHM_A);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(BENCH_SHM_A, 256, 64, &ring);
     assert(rc == RBIPC_OK);
 
@@ -30,11 +30,11 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
     if (pid == 0) {
         /* Child: Consumer waiting passively on empty ring */
         close(pipefd[0]);
-        rbipc_ring_t *c_ring = NULL;
+        rbipc_ring_t *c_ring = nullptr;
         rc = rbipc_attach(BENCH_SHM_A, &c_ring);
         assert(rc == RBIPC_OK);
 
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
 
@@ -64,7 +64,7 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
     /* Parent: Sleep for 2.0 seconds while child waits */
     close(pipefd[1]);
     struct timespec req = {.tv_sec = 2, .tv_nsec = 0};
-    nanosleep(&req, NULL);
+    nanosleep(&req, nullptr);
 
     rbipc_signal_shutdown(ring);
 
@@ -72,7 +72,7 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
     ssize_t r = read(pipefd[0], &m, sizeof(m));
     (void)r;
     close(pipefd[0]);
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     rbipc_detach(ring);
     rbipc_destroy(BENCH_SHM_A);

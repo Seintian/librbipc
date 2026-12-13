@@ -32,7 +32,7 @@ static void *producer_worker(void *arg) {
     rbipc_ring_t *ring = parg->ring;
 
     for (uint32_t i = 0; i < MSGS_PER_PRODUCER; ++i) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
 
         int rc = rbipc_reserve_write(ring, sizeof(mpmc_msg_t), &buf, &ticket);
@@ -45,7 +45,7 @@ static void *producer_worker(void *arg) {
         rc = rbipc_commit_write(ring, ticket, sizeof(mpmc_msg_t));
         assert(rc == RBIPC_OK);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *consumer_worker(void *arg) {
@@ -53,7 +53,7 @@ static void *consumer_worker(void *arg) {
 
     while (atomic_load_explicit(&g_consumed_count, memory_order_relaxed) <
            TOTAL_MSGS) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
 
@@ -73,7 +73,7 @@ static void *consumer_worker(void *arg) {
         rc = rbipc_read_release(ring, ticket);
         assert(rc == RBIPC_OK);
     }
-    return NULL;
+    return nullptr;
 }
 
 int main(void) {
@@ -83,8 +83,8 @@ int main(void) {
 
     atomic_init(&g_consumed_count, 0);
 
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 512, sizeof(mpmc_msg_t), &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 512, sizeof(mpmc_msg_t), &ring);
     assert(rc == RBIPC_OK);
 
     pthread_t producers[NUM_PRODUCERS];
@@ -92,21 +92,21 @@ int main(void) {
     pthread_t consumers[NUM_CONSUMERS];
 
     for (int i = 0; i < NUM_CONSUMERS; ++i) {
-        pthread_create(&consumers[i], NULL, consumer_worker, ring);
+        pthread_create(&consumers[i], nullptr, consumer_worker, ring);
     }
 
     for (int i = 0; i < NUM_PRODUCERS; ++i) {
         pargs[i].ring = ring;
         pargs[i].producer_id = (uint32_t)i;
-        pthread_create(&producers[i], NULL, producer_worker, &pargs[i]);
+        pthread_create(&producers[i], nullptr, producer_worker, &pargs[i]);
     }
 
     for (int i = 0; i < NUM_PRODUCERS; ++i) {
-        pthread_join(producers[i], NULL);
+        pthread_join(producers[i], nullptr);
     }
 
     for (int i = 0; i < NUM_CONSUMERS; ++i) {
-        pthread_join(consumers[i], NULL);
+        pthread_join(consumers[i], nullptr);
     }
 
     assert(atomic_load(&g_consumed_count) == TOTAL_MSGS);

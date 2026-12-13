@@ -20,13 +20,13 @@ static void test_batch_crash_recovery(void) {
     const char *shm_name = "/rbipc_batch_crash_test";
     rbipc_destroy(shm_name);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(shm_name, 32, 64, &ring);
     assert(rc == RBIPC_OK);
 
     pid_t pid = fork();
     if (pid == 0) {
-        rbipc_ring_t *child_ring = NULL;
+        rbipc_ring_t *child_ring = nullptr;
         int c_rc = rbipc_attach(shm_name, &child_ring);
         assert(c_rc == RBIPC_OK);
 
@@ -54,7 +54,7 @@ static void test_batch_crash_recovery(void) {
     uint64_t release_tickets[4];
     for (uint32_t i = 0; i < 4; ++i) {
         /* Poisoned slots must have buf == NULL and len == 0 */
-        assert(rovecs[i].buf == NULL);
+        assert(rovecs[i].buf == nullptr);
         assert(rovecs[i].len == 0);
         assert(rovecs[i].ticket == i);
         release_tickets[i] = rovecs[i].ticket;
@@ -82,9 +82,9 @@ static void test_batch_crash_recovery(void) {
     rc = rbipc_read_acquire_batch(ring, 2, r_rovecs, &r_acq);
     assert(rc == RBIPC_OK);
     assert(r_acq == 2);
-    assert(r_rovecs[0].buf != NULL &&
+    assert(r_rovecs[0].buf != nullptr &&
            strcmp((const char *)r_rovecs[0].buf, "BATCH_MSG_0") == 0);
-    assert(r_rovecs[1].buf != NULL &&
+    assert(r_rovecs[1].buf != nullptr &&
            strcmp((const char *)r_rovecs[1].buf, "BATCH_MSG_1") == 0);
     uint64_t r_tickets[2] = {r_rovecs[0].ticket, r_rovecs[1].ticket};
     rc = rbipc_read_release_batch(ring, 2, r_tickets);
@@ -98,13 +98,13 @@ static void test_consumer_crash_recovery(void) {
     const char *shm_name = "/rbipc_consumer_crash_test";
     rbipc_destroy(shm_name);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(shm_name, 4, 64, &ring);
     assert(rc == RBIPC_OK);
 
     /* Producer writes 4 messages filling the ring */
     for (uint32_t i = 0; i < 4; ++i) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
         rc = rbipc_reserve_write(ring, 16, &buf, &ticket);
         assert(rc == RBIPC_OK);
@@ -116,11 +116,11 @@ static void test_consumer_crash_recovery(void) {
 
     pid_t pid = fork();
     if (pid == 0) {
-        rbipc_ring_t *child_ring = NULL;
+        rbipc_ring_t *child_ring = nullptr;
         int c_rc = rbipc_attach(shm_name, &child_ring);
         assert(c_rc == RBIPC_OK);
 
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
         /* Child consumer acquires slot 0 (ticket 0) */
@@ -138,7 +138,7 @@ static void test_consumer_crash_recovery(void) {
 
     /* Producer attempts to produce message 5 (ticket 4), which wraps to slot 0
      */
-    void *w_buf = NULL;
+    void *w_buf = nullptr;
     uint64_t w_ticket = 0;
     rc = rbipc_reserve_write(ring, 16, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);
@@ -155,13 +155,13 @@ static void test_ticket_hole_crash_recovery(void) {
     const char *shm_name = "/rbipc_ticket_hole_test";
     rbipc_destroy(shm_name);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(shm_name, 16, 64, &ring);
     assert(rc == RBIPC_OK);
 
     pid_t pid = fork();
     if (pid == 0) {
-        rbipc_ring_t *child_ring = NULL;
+        rbipc_ring_t *child_ring = nullptr;
         int c_rc = rbipc_attach(shm_name, &child_ring);
         assert(c_rc == RBIPC_OK);
 
@@ -182,7 +182,7 @@ static void test_ticket_hole_crash_recovery(void) {
     waitpid(pid, &status, 0);
 
     /* Consumer attempts to read ticket 0, which is an abandoned ticket hole */
-    const void *r_buf = NULL;
+    const void *r_buf = nullptr;
     uint32_t r_len = 0;
     uint64_t r_ticket = 0;
 
@@ -195,7 +195,7 @@ static void test_ticket_hole_crash_recovery(void) {
     assert(rc == RBIPC_OK);
 
     /* Normal producer writes ticket 1 */
-    void *w_buf = NULL;
+    void *w_buf = nullptr;
     uint64_t w_ticket = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);
@@ -219,18 +219,18 @@ int main(void) {
     printf("[test_e2e_crash] Running dead-peer crash recovery test...\n");
     rbipc_destroy(TEST_CRASH_NAME);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(TEST_CRASH_NAME, 16, 64, &ring);
     assert(rc == RBIPC_OK);
 
     pid_t pid = fork();
     if (pid == 0) {
         /* Child process */
-        rbipc_ring_t *child_ring = NULL;
+        rbipc_ring_t *child_ring = nullptr;
         int c_rc = rbipc_attach(TEST_CRASH_NAME, &child_ring);
         assert(c_rc == RBIPC_OK);
 
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
         c_rc = rbipc_reserve_write(child_ring, 32, &buf, &ticket);
         assert(c_rc == RBIPC_OK);
@@ -246,7 +246,7 @@ int main(void) {
     waitpid(pid, &status, 0);
 
     /* Consumer attempts to read slot held by deceased child */
-    const void *r_buf = NULL;
+    const void *r_buf = nullptr;
     uint32_t r_len = 0;
     uint64_t r_ticket = 0;
 
@@ -259,7 +259,7 @@ int main(void) {
     assert(rc == RBIPC_OK);
 
     /* Verify subsequent normal communication works */
-    void *w_buf = NULL;
+    void *w_buf = nullptr;
     uint64_t w_ticket = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);

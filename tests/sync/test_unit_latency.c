@@ -39,7 +39,7 @@ static int compare_uint32_test(const void *a, const void *b) {
 
 static void compute_latency_distribution(uint32_t *samples, size_t n,
                                          test_latency_dist_t *out) {
-    assert(samples != NULL);
+    assert(samples != nullptr);
     assert(n > 0);
 
     qsort(samples, n, sizeof(uint32_t), compare_uint32_test);
@@ -77,7 +77,7 @@ static bool check_regression_sla(const test_latency_dist_t *dist,
 static void test_synthetic_percentiles(void) {
     const size_t N = 100000;
     uint32_t *samples = malloc(sizeof(uint32_t) * N);
-    assert(samples != NULL);
+    assert(samples != nullptr);
 
     /* Construct controlled distribution:
      * 0 .. 49999 (50%)     : 300 ns
@@ -120,7 +120,7 @@ static void test_synthetic_percentiles(void) {
 static void test_regression_violation_detection(void) {
     const size_t N = 10000;
     uint32_t *samples = malloc(sizeof(uint32_t) * N);
-    assert(samples != NULL);
+    assert(samples != nullptr);
 
     /* 9,990 samples at 1 us (99.9%) */
     for (size_t i = 0; i < 9990; ++i) {

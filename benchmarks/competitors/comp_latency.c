@@ -11,7 +11,7 @@ result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
     r.msgsz = 8;
     r.iters = iters;
     const char *sa = "/rbench_lat_a", *sb = "/rbench_lat_b";
-    rbipc_ring_t *rp = NULL, *rc = NULL, *rp2 = NULL, *rc2 = NULL;
+    rbipc_ring_t *rp = nullptr, *rc = nullptr, *rp2 = nullptr, *rc2 = nullptr;
     rbipc_destroy(sa);
     rbipc_destroy(sb);
     assert(rbipc_create_ex(sa, 256, 72, RBIPC_SHM_NAMED | flags, 0660, &rp) ==
@@ -27,7 +27,7 @@ result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
     rbipc_set_wait_policy(rc2, wait_pol);
 
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
-    assert(samp != NULL);
+    assert(samp != nullptr);
     int sync_pipe[2];
     assert(pipe(sync_pipe) == 0);
 
@@ -91,7 +91,7 @@ result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
         r.lat_p999 = comp_pct64(samp, iters, 99.9);
         r.lat_max = samp[iters - 1];
         r.tput_ops = (double)iters / ((double)tot * 2.0 / 1e9);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
     rbipc_detach(rp);
     rbipc_detach(rc2);
@@ -108,7 +108,7 @@ result_t bench_rte_lat(uint64_t iters) {
     r.iters = iters;
     rte_ring_t *ra = rte_ring_alloc(256), *rb = rte_ring_alloc(256);
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
-    assert(samp != NULL);
+    assert(samp != nullptr);
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -138,7 +138,7 @@ result_t bench_rte_lat(uint64_t iters) {
         r.lat_p999 = comp_pct64(samp, iters, 99.9);
         r.lat_max = samp[iters - 1];
         r.tput_ops = (double)iters / ((double)tot * 2.0 / 1e9);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
     rte_ring_free(ra);
     rte_ring_free(rb);
@@ -153,7 +153,7 @@ result_t bench_disruptor_lat(uint64_t iters) {
     r.iters = iters;
     disruptor_ring_t *da = disruptor_alloc(256), *db = disruptor_alloc(256);
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
-    assert(samp != NULL);
+    assert(samp != nullptr);
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -189,7 +189,7 @@ result_t bench_disruptor_lat(uint64_t iters) {
         r.lat_p999 = comp_pct64(samp, iters, 99.9);
         r.lat_max = samp[iters - 1];
         r.tput_ops = (double)iters / ((double)tot * 2.0 / 1e9);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
     disruptor_free(da);
     disruptor_free(db);
@@ -206,7 +206,7 @@ result_t bench_mq_lat(uint64_t iters) {
     mq_unlink(MQ_NAME_BA);
     mqd_t mba = mq_make(MQ_NAME_BA, 8, 10);
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
-    assert(samp != NULL);
+    assert(samp != nullptr);
     char buf[16];
     unsigned int prio;
 
@@ -240,7 +240,7 @@ result_t bench_mq_lat(uint64_t iters) {
         r.lat_p999 = comp_pct64(samp, iters, 99.9);
         r.lat_max = samp[iters - 1];
         r.tput_ops = (double)iters / ((double)tot * 2.0 / 1e9);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
     mq_close(mab);
     mq_close(mba);
@@ -258,7 +258,7 @@ result_t bench_uds_lat(uint64_t iters) {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == 0);
     uint64_t *samp = malloc(iters * sizeof(uint64_t));
-    assert(samp != NULL);
+    assert(samp != nullptr);
     char buf[16];
     char ping[8] = {};
 
@@ -293,7 +293,7 @@ result_t bench_uds_lat(uint64_t iters) {
         r.lat_max = samp[iters - 1];
         r.tput_ops = (double)iters / ((double)tot * 2.0 / 1e9);
         close(sv[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
     free(samp);
     return r;

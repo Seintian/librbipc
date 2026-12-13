@@ -230,7 +230,7 @@ int rbipc_uring_create_ex(
 
 int rbipc_uring_create(const rbipc_ring_t *ring, unsigned int entries,
                        uint32_t flags, int *out_uring_fd) {
-    return rbipc_uring_create_ex(ring, entries, flags, out_uring_fd, NULL);
+    return rbipc_uring_create_ex(ring, entries, flags, out_uring_fd, nullptr);
 }
 
 /**

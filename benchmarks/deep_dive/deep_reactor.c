@@ -8,7 +8,7 @@
 
 void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
     rbipc_destroy(DEEP_SHM_A);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(DEEP_SHM_A, 256, 64, &ring) == RBIPC_OK);
 
     int efd = -1;
@@ -22,7 +22,7 @@ void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
 
     uint64_t t0 = get_time_ns();
     for (int i = 0; i < iterations; ++i) {
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t wticket = 0;
         assert(rbipc_reserve_write(ring, 32, &wbuf, &wticket) == RBIPC_OK);
         assert(rbipc_commit_write(ring, wticket, 32) == RBIPC_OK);
@@ -34,7 +34,7 @@ void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
         uint64_t val = 0;
         assert(read(efd, &val, sizeof(val)) == (ssize_t)sizeof(val));
 
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);

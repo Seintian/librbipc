@@ -19,25 +19,25 @@ typedef struct {
 
 static void *abort_waiter_worker(void *arg) {
     abort_waiter_t *w = (abort_waiter_t *)arg;
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     w->rc = rbipc_read_acquire_timeout(w->ring, 2000000000ULL, &buf, &len,
                                        &w->ticket);
-    return NULL;
+    return nullptr;
 }
 
 int main(void) {
     printf("[test_io_abort] Running tests...\n");
 
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 8, 128, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 8, 128, &ring);
     assert(rc == RBIPC_OK);
 
     /* Negative argument check */
-    assert(rbipc_abort_write(NULL, 0) == RBIPC_ERR_INVAL);
+    assert(rbipc_abort_write(nullptr, 0) == RBIPC_ERR_INVAL);
 
     /* 1. Normal write */
-    void *w_buf = NULL;
+    void *w_buf = nullptr;
     uint64_t ticket0 = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &ticket0);
     assert(rc == RBIPC_OK);
@@ -65,7 +65,7 @@ int main(void) {
     assert(rc == RBIPC_OK);
 
     /* Consumer side */
-    const void *r_buf = NULL;
+    const void *r_buf = nullptr;
     uint32_t r_len = 0;
     uint64_t r_ticket = 0;
 
@@ -92,11 +92,11 @@ int main(void) {
     /* 4. Concurrent reader awakened by abort */
     abort_waiter_t waiter = {.ring = ring, .rc = -999, .ticket = 0};
     pthread_t th;
-    assert(pthread_create(&th, NULL, abort_waiter_worker, &waiter) == 0);
+    assert(pthread_create(&th, nullptr, abort_waiter_worker, &waiter) == 0);
 
     /* Allow reader to enter futex wait on slot */
     struct timespec wait_ts = {.tv_sec = 0, .tv_nsec = 20000000L}; /* 20ms */
-    nanosleep(&wait_ts, NULL);
+    nanosleep(&wait_ts, nullptr);
 
     uint64_t ticket3 = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &ticket3);
@@ -105,21 +105,21 @@ int main(void) {
     /* Abort while reader is waiting */
     assert(rbipc_abort_write(ring, ticket3) == RBIPC_OK);
 
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     assert(waiter.rc == RBIPC_ERR_POISONED);
     assert(waiter.ticket == ticket3);
     rbipc_read_release(ring, waiter.ticket);
 
     /* 5. Convenience read (rbipc_read) encountering aborted write & wrap-around
      * recycling */
-    rbipc_ring_t *wrap_ring = NULL;
-    assert(rbipc_create(NULL, 4, 64, &wrap_ring) == RBIPC_OK);
+    rbipc_ring_t *wrap_ring = nullptr;
+    assert(rbipc_create(nullptr, 4, 64, &wrap_ring) == RBIPC_OK);
 
     /* Write slot 0 */
     assert(rbipc_write(wrap_ring, "M0", 3) == RBIPC_OK);
     /* Write slot 1 then abort */
     uint64_t abort_t = 0;
-    void *abort_buf = NULL;
+    void *abort_buf = nullptr;
     assert(rbipc_reserve_write(wrap_ring, 32, &abort_buf, &abort_t) ==
            RBIPC_OK);
     assert(rbipc_abort_write(wrap_ring, abort_t) == RBIPC_OK);

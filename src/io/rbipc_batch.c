@@ -94,7 +94,7 @@ static void rbipc_batch_populate_acquired(
                     atomic_load_explicit(&soa[idx], memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
                 if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
-                    rovecs[i].buf = NULL;
+                    rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
                 } else {
                     rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
@@ -114,7 +114,7 @@ static void rbipc_batch_populate_acquired(
                     atomic_load_explicit(&slot->sequence, memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
                 if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
-                    rovecs[i].buf = NULL;
+                    rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
                 } else {
                     rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
@@ -171,7 +171,7 @@ static void rbipc_batch_populate_acquired(
                 RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
                                RBIPC_PREFETCH_LOCALITY_HIGH);
             } else {
-                rovecs[i].buf = NULL;
+                rovecs[i].buf = nullptr;
                 rovecs[i].len = 0;
             }
         }
@@ -544,7 +544,8 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             }
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_consumer_range_ex(
-                    hdr, slots, ring->is_soa ? ring->soa_seqs : NULL, t, count);
+                    hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
+                    count);
                 avail = rbipc_batch_scan_vacant(ring, slots, t, count);
                 if (avail > 0) {
                     continue;
@@ -601,7 +602,8 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                                           memory_order_acquire);
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_consumer_range_ex(
-                    hdr, slots, ring->is_soa ? ring->soa_seqs : NULL, t, count);
+                    hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
+                    count);
             }
             avail = rbipc_batch_scan_vacant(ring, slots, t, count);
             if (avail > 0 || RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
@@ -730,7 +732,8 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             }
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_producer_range_ex(
-                    hdr, slots, ring->is_soa ? ring->soa_seqs : NULL, t, count);
+                    hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
+                    count);
                 avail = rbipc_batch_scan_ready(ring, slots, t, count);
                 if (avail > 0) {
                     continue;
@@ -786,7 +789,8 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 atomic_load_explicit(&hdr->futex_seq, memory_order_acquire);
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_producer_range_ex(
-                    hdr, slots, ring->is_soa ? ring->soa_seqs : NULL, t, count);
+                    hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
+                    count);
             }
             avail = rbipc_batch_scan_ready(ring, slots, t, count);
             if (avail > 0 ||
@@ -806,8 +810,9 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 uint32_t idx_t = (uint32_t)(t & ring->cached_capacity_mask);
                 rbipc_slot_t *slot_t = &slots[idx_t];
                 rbipc_audit_check_and_heal_ticket_hole_ex(
-                    hdr, slot_t, ring->is_soa ? &ring->soa_seqs[idx_t] : NULL,
-                    t, &sync_state);
+                    hdr, slot_t,
+                    ring->is_soa ? &ring->soa_seqs[idx_t] : nullptr, t,
+                    &sync_state);
             }
 
             t = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);

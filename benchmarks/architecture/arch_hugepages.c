@@ -60,13 +60,13 @@ void run_module8_dynamic_hugepages(
             iters = 50000ULL;
 
         /* 1. Dynamic Transparent HugePages */
-        rbipc_ring_t *ring_thp = NULL;
-        int rc = rbipc_create(NULL, cap, slot_sz, &ring_thp);
-        assert(rc == RBIPC_OK && ring_thp != NULL);
+        rbipc_ring_t *ring_thp = nullptr;
+        int rc = rbipc_create(nullptr, cap, slot_sz, &ring_thp);
+        assert(rc == RBIPC_OK && ring_thp != nullptr);
 
         /* Touch data buffer to populate PMD entries */
         for (uint32_t i = 0; i < cap; ++i) {
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wt = 0;
             if (rbipc_reserve_write(ring_thp, 64, &wbuf, &wt) == RBIPC_OK) {
                 memset(wbuf, 0xAA, 64);
@@ -74,7 +74,7 @@ void run_module8_dynamic_hugepages(
             }
         }
         for (uint32_t i = 0; i < cap; ++i) {
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rl = 0;
             uint64_t rt = 0;
             if (rbipc_read_acquire(ring_thp, &rbuf, &rl, &rt) == RBIPC_OK) {
@@ -85,13 +85,13 @@ void run_module8_dynamic_hugepages(
 
         uint64_t t0 = arch_get_time_ns();
         for (uint64_t i = 0; i < iters; ++i) {
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wt = 0;
             if (rbipc_reserve_write(ring_thp, 64, &wbuf, &wt) == RBIPC_OK) {
                 memset(wbuf, (int)(i & 0xFF), 64);
                 rbipc_commit_write(ring_thp, wt, 64);
             }
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rl = 0;
             uint64_t rt = 0;
             if (rbipc_read_acquire(ring_thp, &rbuf, &rl, &rt) == RBIPC_OK) {
@@ -106,15 +106,15 @@ void run_module8_dynamic_hugepages(
         rbipc_detach(ring_thp);
 
         /* 2. Standard 4KB Paging (MADV_NOHUGEPAGE fallback) */
-        rbipc_ring_t *ring_std = NULL;
-        rc = rbipc_create(NULL, cap, slot_sz, &ring_std);
-        assert(rc == RBIPC_OK && ring_std != NULL);
+        rbipc_ring_t *ring_std = nullptr;
+        rc = rbipc_create(nullptr, cap, slot_sz, &ring_std);
+        assert(rc == RBIPC_OK && ring_std != nullptr);
 
         rbipc_stats_t stats;
         rc = rbipc_get_stats(ring_std, &stats);
         assert(rc == RBIPC_OK);
 
-        void *wbuf_probe = NULL;
+        void *wbuf_probe = nullptr;
         uint64_t wt_probe = 0;
         rc = rbipc_reserve_write(ring_std, 64, &wbuf_probe, &wt_probe);
         assert(rc == RBIPC_OK && wt_probe == 0);
@@ -128,7 +128,7 @@ void run_module8_dynamic_hugepages(
         madvise(data_base, stats.data_size, MADV_DONTNEED);
 #endif
         rbipc_commit_write(ring_std, wt_probe, 64);
-        const void *rbuf_probe = NULL;
+        const void *rbuf_probe = nullptr;
         uint32_t rl_probe = 0;
         uint64_t rt_probe = 0;
         rc = rbipc_read_acquire(ring_std, &rbuf_probe, &rl_probe, &rt_probe);
@@ -138,7 +138,7 @@ void run_module8_dynamic_hugepages(
         /* Pre-fault all 4 KB pages so t2..t3 measures TLB efficiency rather
          * than minor page-fault overhead (matching ring_thp warm-up). */
         for (uint32_t i = 0; i < cap; ++i) {
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wt = 0;
             if (rbipc_reserve_write(ring_std, 64, &wbuf, &wt) == RBIPC_OK) {
                 memset(wbuf, 0x55, 64);
@@ -146,7 +146,7 @@ void run_module8_dynamic_hugepages(
             }
         }
         for (uint32_t i = 0; i < cap; ++i) {
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rl = 0;
             uint64_t rt = 0;
             if (rbipc_read_acquire(ring_std, &rbuf, &rl, &rt) == RBIPC_OK) {
@@ -156,13 +156,13 @@ void run_module8_dynamic_hugepages(
 
         uint64_t t2 = arch_get_time_ns();
         for (uint64_t i = 0; i < iters; ++i) {
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wt = 0;
             if (rbipc_reserve_write(ring_std, 64, &wbuf, &wt) == RBIPC_OK) {
                 memset(wbuf, (int)(i & 0xFF), 64);
                 rbipc_commit_write(ring_std, wt, 64);
             }
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rl = 0;
             uint64_t rt = 0;
             if (rbipc_read_acquire(ring_std, &rbuf, &rl, &rt) == RBIPC_OK) {

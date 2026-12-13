@@ -13,47 +13,50 @@
 #define TEST_SLOT_SZ 128
 
 static void test_io_param_validation(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
     assert(rc == RBIPC_OK);
 
-    void *out_buf = NULL;
-    const void *in_buf = NULL;
+    void *out_buf = nullptr;
+    const void *in_buf = nullptr;
     uint64_t ticket = 0;
     uint32_t len = 0;
 
     /* Reserve validation */
-    assert(rbipc_reserve_write(NULL, 32, &out_buf, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_reserve_write(ring, 32, NULL, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_reserve_write(ring, 32, &out_buf, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_reserve_write(nullptr, 32, &out_buf, &ticket) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_reserve_write(ring, 32, nullptr, &ticket) == RBIPC_ERR_INVAL);
+    assert(rbipc_reserve_write(ring, 32, &out_buf, nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_reserve_write(ring, TEST_SLOT_SZ + 1000, &out_buf, &ticket) ==
            RBIPC_ERR_INVAL);
 
     /* Commit validation */
-    assert(rbipc_commit_write(NULL, 0, 32) == RBIPC_ERR_INVAL);
+    assert(rbipc_commit_write(nullptr, 0, 32) == RBIPC_ERR_INVAL);
     assert(rbipc_commit_write(ring, 0, TEST_SLOT_SZ + 1000) == RBIPC_ERR_INVAL);
 
     /* Abort validation */
-    assert(rbipc_abort_write(NULL, 0) == RBIPC_ERR_INVAL);
+    assert(rbipc_abort_write(nullptr, 0) == RBIPC_ERR_INVAL);
 
     /* Read acquire validation */
-    assert(rbipc_read_acquire(NULL, &in_buf, &len, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_read_acquire(ring, NULL, &len, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_read_acquire(ring, &in_buf, NULL, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_read_acquire(ring, &in_buf, &len, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_acquire(nullptr, &in_buf, &len, &ticket) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_read_acquire(ring, nullptr, &len, &ticket) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_acquire(ring, &in_buf, nullptr, &ticket) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_read_acquire(ring, &in_buf, &len, nullptr) == RBIPC_ERR_INVAL);
 
     /* Read release validation */
-    assert(rbipc_read_release(NULL, 0) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_release(nullptr, 0) == RBIPC_ERR_INVAL);
 
     rbipc_detach(ring);
 }
 
 static void test_nonblock_and_timeout(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
     assert(rc == RBIPC_OK);
 
-    const void *in_buf = NULL;
+    const void *in_buf = nullptr;
     uint32_t read_len = 0;
     uint64_t read_ticket = 0;
 
@@ -67,7 +70,7 @@ static void test_nonblock_and_timeout(void) {
                                       &read_ticket) == RBIPC_ERR_TIMEOUT);
 
     /* Fill all slots */
-    void *write_buf = NULL;
+    void *write_buf = nullptr;
     uint64_t write_ticket = 0;
 
     for (uint32_t i = 0; i < TEST_CAPACITY; ++i) {
@@ -108,13 +111,13 @@ static void test_nonblock_and_timeout(void) {
 }
 
 static void test_circular_wrap(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
     assert(rc == RBIPC_OK);
 
     /* Loop through 5 full capacity cycles (20 messages across 4 slots) */
     for (uint32_t i = 0; i < 20; ++i) {
-        void *w_buf = NULL;
+        void *w_buf = nullptr;
         uint64_t w_ticket = 0;
         rc = rbipc_reserve_write(ring, 32, &w_buf, &w_ticket);
         assert(rc == RBIPC_OK);
@@ -124,7 +127,7 @@ static void test_circular_wrap(void) {
         rc = rbipc_commit_write(ring, w_ticket, 32);
         assert(rc == RBIPC_OK);
 
-        const void *r_buf = NULL;
+        const void *r_buf = nullptr;
         uint32_t r_len = 0;
         uint64_t r_ticket = 0;
         rc = rbipc_read_acquire(ring, &r_buf, &r_len, &r_ticket);
@@ -145,8 +148,8 @@ static void test_circular_wrap(void) {
 static void test_stream_operations(void) {
     /* 1. NULL parameter checks */
     char buf[128] = {};
-    assert(rbipc_stream_copy(NULL, buf, 64) == RBIPC_ERR_INVAL);
-    assert(rbipc_stream_copy(buf, NULL, 64) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(nullptr, buf, 64) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(buf, nullptr, 64) == RBIPC_ERR_INVAL);
 
     /* 2. Direct streaming copy accuracy across diverse sizes */
     uint8_t src[4096];
@@ -166,20 +169,20 @@ static void test_stream_operations(void) {
 
     /* 3. High-level rbipc_write_stream through ring buffer */
     rbipc_destroy(TEST_IO_NAME);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(TEST_IO_NAME, 64, 4096, &ring);
     assert(rc == RBIPC_OK);
 
     uint64_t ticket = 0;
-    assert(rbipc_write_stream(NULL, src, 1024, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream(ring, NULL, 1024, &ticket) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream(ring, src, 1024, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_stream(nullptr, src, 1024, &ticket) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_stream(ring, nullptr, 1024, &ticket) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_stream(ring, src, 1024, nullptr) == RBIPC_ERR_INVAL);
 
     /* Transmit 1024-byte payload */
     rc = rbipc_write_stream(ring, src, 1024, &ticket);
     assert(rc == RBIPC_OK);
 
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);
@@ -203,30 +206,30 @@ static void test_stream_operations(void) {
 }
 
 static void test_convenience_copy_io(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, TEST_CAPACITY, TEST_SLOT_SZ, &ring);
     assert(rc == RBIPC_OK);
 
     char buf[TEST_SLOT_SZ];
     uint32_t out_len = 0;
 
     /* 1. Parameter validation */
-    assert(rbipc_write(NULL, "data", 4) == RBIPC_ERR_INVAL);
-    assert(rbipc_write(ring, NULL, 4) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_timeout(NULL, "data", 4, 1000) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_timeout(ring, NULL, 4, 1000) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_nonblock(NULL, "data", 4) == RBIPC_ERR_INVAL);
-    assert(rbipc_write_nonblock(ring, NULL, 4) == RBIPC_ERR_INVAL);
+    assert(rbipc_write(nullptr, "data", 4) == RBIPC_ERR_INVAL);
+    assert(rbipc_write(ring, nullptr, 4) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_timeout(nullptr, "data", 4, 1000) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_timeout(ring, nullptr, 4, 1000) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_nonblock(nullptr, "data", 4) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_nonblock(ring, nullptr, 4) == RBIPC_ERR_INVAL);
 
-    assert(rbipc_read(NULL, buf, sizeof(buf), &out_len) == RBIPC_ERR_INVAL);
-    assert(rbipc_read(ring, NULL, sizeof(buf), &out_len) == RBIPC_ERR_INVAL);
-    assert(rbipc_read_timeout(NULL, buf, sizeof(buf), &out_len, 1000) ==
+    assert(rbipc_read(nullptr, buf, sizeof(buf), &out_len) == RBIPC_ERR_INVAL);
+    assert(rbipc_read(ring, nullptr, sizeof(buf), &out_len) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_timeout(nullptr, buf, sizeof(buf), &out_len, 1000) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_read_timeout(ring, NULL, sizeof(buf), &out_len, 1000) ==
+    assert(rbipc_read_timeout(ring, nullptr, sizeof(buf), &out_len, 1000) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_read_nonblock(NULL, buf, sizeof(buf), &out_len) ==
+    assert(rbipc_read_nonblock(nullptr, buf, sizeof(buf), &out_len) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_read_nonblock(ring, NULL, sizeof(buf), &out_len) ==
+    assert(rbipc_read_nonblock(ring, nullptr, sizeof(buf), &out_len) ==
            RBIPC_ERR_INVAL);
 
     /* 2. Empty ring read checks */
@@ -260,7 +263,7 @@ static void test_convenience_copy_io(void) {
     /* Read with NULL out_len */
     rc = rbipc_write_nonblock(ring, "xyz", 3);
     assert(rc == RBIPC_OK);
-    rc = rbipc_read_nonblock(ring, buf, sizeof(buf), NULL);
+    rc = rbipc_read_nonblock(ring, buf, sizeof(buf), nullptr);
     assert(rc == RBIPC_OK);
     assert(memcmp(buf, "xyz", 3) == 0);
 
@@ -279,20 +282,20 @@ static void test_convenience_copy_io(void) {
     /* Drain all */
     for (uint32_t i = 0; i < TEST_CAPACITY; ++i) {
         char item[16];
-        rc = rbipc_read_nonblock(ring, item, sizeof(item), NULL);
+        rc = rbipc_read_nonblock(ring, item, sizeof(item), nullptr);
         assert(rc == RBIPC_OK);
         char expected[16];
         snprintf(expected, sizeof(expected), "ITEM_%u", i);
         assert(strcmp(item, expected) == 0);
     }
-    assert(rbipc_read_nonblock(ring, buf, sizeof(buf), NULL) ==
+    assert(rbipc_read_nonblock(ring, buf, sizeof(buf), nullptr) ==
            RBIPC_ERR_EMPTY);
 
     /* 6. Test rbipc_shutdown alias */
-    assert(rbipc_shutdown(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_shutdown(nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_shutdown(ring) == RBIPC_OK);
     assert(rbipc_write(ring, "test", 4) == RBIPC_ERR_SHUTDOWN);
-    assert(rbipc_read(ring, buf, sizeof(buf), NULL) == RBIPC_ERR_SHUTDOWN);
+    assert(rbipc_read(ring, buf, sizeof(buf), nullptr) == RBIPC_ERR_SHUTDOWN);
 
     rbipc_detach(ring);
 }

@@ -87,14 +87,14 @@ bool rbipc_audit_is_peer_alive(pid_t pid) {
 RBIPC_INLINE void rbipc_audit_sync_soa_and_cxl(rbipc_shm_header_t *hdr,
                                                rbipc_slot_t *slot,
                                                _Atomic uint64_t *soa_seq) {
-    if (RBIPC_UNLIKELY(soa_seq != NULL)) {
+    if (RBIPC_UNLIKELY(soa_seq != nullptr)) {
         uint64_t new_seq =
             atomic_load_explicit(&slot->sequence, memory_order_acquire);
         atomic_store_explicit(soa_seq, new_seq, memory_order_release);
     }
     if (RBIPC_UNLIKELY((le32toh(hdr->flags) & RBIPC_FLAG_CXL) != 0U)) {
         rbipc_clwb(&slot->sequence);
-        if (soa_seq != NULL) {
+        if (soa_seq != nullptr) {
             rbipc_clwb(soa_seq);
         }
         rbipc_clwb_fence();
@@ -156,7 +156,7 @@ bool rbipc_audit_recover_dead_producer_ex(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 bool rbipc_audit_recover_dead_producer(rbipc_shm_header_t *hdr,
                                        rbipc_slot_t *slot, uint64_t ticket) {
-    return rbipc_audit_recover_dead_producer_ex(hdr, slot, ticket, NULL);
+    return rbipc_audit_recover_dead_producer_ex(hdr, slot, ticket, nullptr);
 }
 
 RBIPC_INLINE void rbipc_audit_recover_range(
@@ -175,7 +175,7 @@ RBIPC_INLINE void rbipc_audit_recover_range(
         if (skip_pred(seq, ticket_i, is_packed)) {
             continue;
         }
-        recover(hdr, slot_i, ticket_i, soa_seqs ? &soa_seqs[idx] : NULL);
+        recover(hdr, slot_i, ticket_i, soa_seqs ? &soa_seqs[idx] : nullptr);
     }
 }
 
@@ -228,7 +228,7 @@ bool rbipc_audit_recover_dead_consumer_ex(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 bool rbipc_audit_recover_dead_consumer(rbipc_shm_header_t *hdr,
                                        rbipc_slot_t *slot, uint64_t ticket) {
-    return rbipc_audit_recover_dead_consumer_ex(hdr, slot, ticket, NULL);
+    return rbipc_audit_recover_dead_consumer_ex(hdr, slot, ticket, nullptr);
 }
 
 RBIPC_LEAF
@@ -291,7 +291,7 @@ RBIPC_LEAF
 bool rbipc_audit_check_and_heal_ticket_hole(rbipc_shm_header_t *hdr,
                                             rbipc_slot_t *slot, uint64_t ticket,
                                             rbipc_sync_state_t *sync_state) {
-    return rbipc_audit_check_and_heal_ticket_hole_ex(hdr, slot, NULL, ticket,
+    return rbipc_audit_check_and_heal_ticket_hole_ex(hdr, slot, nullptr, ticket,
                                                      sync_state);
 }
 
@@ -335,7 +335,7 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                 if (rbipc_slot_recover_expired_lease_ex(
                         slot, target_ticket, lease, now, is_packed)) {
                     rbipc_audit_sync_soa_and_cxl(
-                        hdr, slot, soa_seqs ? &soa_seqs[i] : NULL);
+                        hdr, slot, soa_seqs ? &soa_seqs[i] : nullptr);
                     revoked_count++;
                 }
             }

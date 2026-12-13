@@ -82,7 +82,7 @@ typedef struct rbipc_dsa_wq {
     void *portal; /**< mmap'd WQ submission portal, or NULL */
 } rbipc_dsa_wq_t;
 
-static rbipc_dsa_wq_t g_dsa_wq = {.fd = -1, .portal = NULL};
+static rbipc_dsa_wq_t g_dsa_wq = {.fd = -1, .portal = nullptr};
 /* 0 = uninitialized, 1 = initializing, 2 = ready, -1 = failed */
 static _Atomic int g_dsa_wq_state = 0;
 
@@ -99,9 +99,9 @@ static int rbipc_dsa_wq_init(rbipc_dsa_wq_t *wq) {
     if (!dir) {
         return -1;
     }
-    struct dirent *ent = NULL;
+    struct dirent *ent = nullptr;
     char wq_path[256];
-    while ((ent = readdir(dir)) != NULL) {
+    while ((ent = readdir(dir)) != nullptr) {
         if (strncmp(ent->d_name, "wq", 2) != 0) {
             continue;
         }
@@ -114,8 +114,8 @@ static int rbipc_dsa_wq_init(rbipc_dsa_wq_t *wq) {
         if (fd < 0) {
             continue;
         }
-        void *portal = mmap(NULL, RBIPC_DSA_PORTAL_SIZE, PROT_READ | PROT_WRITE,
-                            MAP_SHARED, fd, 0);
+        void *portal = mmap(nullptr, RBIPC_DSA_PORTAL_SIZE,
+                            PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (portal != MAP_FAILED) {
             closedir(dir);
             wq->fd = fd;
@@ -139,7 +139,7 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
         return &g_dsa_wq;
     }
     if (state == -1) {
-        return NULL;
+        return nullptr;
     }
 
     /* First caller claims initialization (0 -> 1); publishes 2 (ready) or -1
@@ -150,7 +150,7 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
                                                 memory_order_acquire)) {
         if (rbipc_dsa_wq_init(&g_dsa_wq) != 0) {
             atomic_store_explicit(&g_dsa_wq_state, -1, memory_order_release);
-            return NULL;
+            return nullptr;
         }
         atomic_store_explicit(&g_dsa_wq_state, 2, memory_order_release);
         return &g_dsa_wq;
@@ -162,7 +162,7 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
                                           memory_order_acquire)) == 1) {
         rbipc_cpu_pause();
     }
-    return (result == 2) ? &g_dsa_wq : NULL;
+    return (result == 2) ? &g_dsa_wq : nullptr;
 }
 
 /**
@@ -210,7 +210,7 @@ static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
  */
 static int rbipc_dma_reserve_copy_commit(rbipc_ring_t *ring, const void *buf,
                                          size_t len, uint64_t timeout_ns) {
-    void *slot_buf = NULL;
+    void *slot_buf = nullptr;
     uint64_t ticket = 0;
     int rc = rbipc_reserve_write_timeout(ring, (uint32_t)len, timeout_ns,
                                          &slot_buf, &ticket);
@@ -221,7 +221,7 @@ static int rbipc_dma_reserve_copy_commit(rbipc_ring_t *ring, const void *buf,
     /* Attempt hardware DMA dispatch when DSA is available; fall back to the
      * streaming pipeline on any failure (no WQ, SWQ full, completion error). */
     rbipc_dsa_wq_t *wq = rbipc_dsa_wq_get();
-    if (RBIPC_LIKELY(wq != NULL)) {
+    if (RBIPC_LIKELY(wq != nullptr)) {
         if (rbipc_dma_dispatch(wq, slot_buf, buf, len) == 0) {
             return rbipc_commit_write(ring, ticket, (uint32_t)len);
         }

@@ -63,7 +63,7 @@ static void *producer_worker(void *arg) {
         snprintf(payload, sizeof(payload), "Worker-%d Msg-%u", tid, counter++);
         uint32_t len = (uint32_t)strlen(payload) + 1;
 
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t ticket = 0;
         int rc = rbipc_reserve_write(ring, len, &wbuf, &ticket);
         if (rc == RBIPC_ERR_SHUTDOWN)
@@ -88,7 +88,7 @@ static void *producer_worker(void *arg) {
                                       memory_order_relaxed);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *consumer_worker(void *arg) {
@@ -98,7 +98,7 @@ static void *consumer_worker(void *arg) {
     uint32_t consumed = 0;
 
     while (!g_stop) {
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t ticket = 0;
         int rc = rbipc_read_acquire_timeout(ring, 10ULL * 1000ULL * 1000ULL,
@@ -122,7 +122,7 @@ static void *consumer_worker(void *arg) {
                 struct timespec ts = {
                     .tv_sec = 0,
                     .tv_nsec = 70L * 1000L * 1000L}; /* 70 ms > 50 ms lease */
-                nanosleep(&ts, NULL);
+                nanosleep(&ts, nullptr);
             }
 
             /* Release slot; if lease expired, rbipc_read_release returns
@@ -132,7 +132,7 @@ static void *consumer_worker(void *arg) {
                                       memory_order_relaxed);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *auditor_worker(void *arg) {
@@ -141,7 +141,7 @@ static void *auditor_worker(void *arg) {
         struct timespec ts = {
             .tv_sec = 0,
             .tv_nsec = 25L * 1000L * 1000L}; /* Audit every 25 ms */
-        nanosleep(&ts, NULL);
+        nanosleep(&ts, nullptr);
         if (g_stop)
             break;
         int revoked = rbipc_revoke_expired_leases(ring);
@@ -150,7 +150,7 @@ static void *auditor_worker(void *arg) {
                     rbipc_strerror(revoked));
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 int main(int argc, char **argv) {
@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
     double duration_sec = 3.0;
 
     if (argc > 2) {
-        char *endptr = NULL;
+        char *endptr = nullptr;
         errno = 0;
         double val = strtod(argv[2], &endptr);
         if (errno != 0 || endptr == argv[2] || *endptr != '\0' || val <= 0.0) {
@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
 
     rbipc_destroy(shm_name);
 
-    rbipc_ring_t *creator_ring = NULL;
+    rbipc_ring_t *creator_ring = nullptr;
     int rc = rbipc_create_ex(shm_name, DEFAULT_CAPACITY, DEFAULT_SLOT_SIZE,
                              RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER, 0660,
                              &creator_ring);
@@ -199,8 +199,8 @@ int main(int argc, char **argv) {
 
     struct sigaction sa = {};
     sa.sa_handler = handle_sig;
-    if (sigaction(SIGINT, &sa, NULL) != 0 ||
-        sigaction(SIGTERM, &sa, NULL) != 0) {
+    if (sigaction(SIGINT, &sa, nullptr) != 0 ||
+        sigaction(SIGTERM, &sa, nullptr) != 0) {
         perror("sigaction");
         rbipc_detach(creator_ring);
         rbipc_destroy(shm_name);
@@ -230,11 +230,11 @@ int main(int argc, char **argv) {
         }
         p_args[i].ring = p_rings[i];
         p_args[i].thread_id = i;
-        if (pthread_create(&prod_threads[i], NULL, producer_worker,
+        if (pthread_create(&prod_threads[i], nullptr, producer_worker,
                            &p_args[i]) != 0) {
             fprintf(stderr, "Error spawning producer thread %d\n", i);
             rbipc_detach(p_rings[i]);
-            p_rings[i] = NULL;
+            p_rings[i] = nullptr;
             exit_code = 1;
             goto cleanup;
         }
@@ -252,18 +252,18 @@ int main(int argc, char **argv) {
         }
         c_args[i].ring = c_rings[i];
         c_args[i].thread_id = i;
-        if (pthread_create(&cons_threads[i], NULL, consumer_worker,
+        if (pthread_create(&cons_threads[i], nullptr, consumer_worker,
                            &c_args[i]) != 0) {
             fprintf(stderr, "Error spawning consumer thread %d\n", i);
             rbipc_detach(c_rings[i]);
-            c_rings[i] = NULL;
+            c_rings[i] = nullptr;
             exit_code = 1;
             goto cleanup;
         }
         spawned_cons++;
     }
 
-    if (pthread_create(&audit_thread, NULL, auditor_worker, creator_ring) !=
+    if (pthread_create(&audit_thread, nullptr, auditor_worker, creator_ring) !=
         0) {
         fprintf(stderr, "Error spawning auditor thread\n");
         exit_code = 1;
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
     struct timespec ts = {
         .tv_sec = (time_t)duration_sec,
         .tv_nsec = (long)((duration_sec - (double)(time_t)duration_sec) * 1e9)};
-    nanosleep(&ts, NULL);
+    nanosleep(&ts, nullptr);
 
 cleanup:
     g_stop = 1;
@@ -286,15 +286,15 @@ cleanup:
 
     /* Join spawned threads */
     for (int i = 0; i < spawned_prods; ++i) {
-        pthread_join(prod_threads[i], NULL);
+        pthread_join(prod_threads[i], nullptr);
         rbipc_detach(p_rings[i]);
     }
     for (int i = 0; i < spawned_cons; ++i) {
-        pthread_join(cons_threads[i], NULL);
+        pthread_join(cons_threads[i], nullptr);
         rbipc_detach(c_rings[i]);
     }
     if (audit_spawned) {
-        pthread_join(audit_thread, NULL);
+        pthread_join(audit_thread, nullptr);
     }
 
     uint64_t total_p =

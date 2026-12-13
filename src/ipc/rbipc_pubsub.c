@@ -284,7 +284,7 @@ int rbipc_publish(rbipc_ring_t *ring, const void *buf, uint32_t len) {
     if (RBIPC_UNLIKELY(!ring || !ring->hdr || !buf)) {
         return RBIPC_ERR_INVAL;
     }
-    void *slot_ptr = NULL;
+    void *slot_ptr = nullptr;
     uint64_t ticket = 0;
     int rc = rbipc_publish_reserve(ring, len, &slot_ptr, &ticket);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
@@ -624,7 +624,7 @@ int rbipc_sub_read_copy(rbipc_sub_t *sub, void *dst, uint32_t max_len,
     if (RBIPC_UNLIKELY(!sub || !dst || !out_len || !out_seq)) {
         return RBIPC_ERR_INVAL;
     }
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
     int rc = rbipc_sub_poll(sub, &buf, &len, &seq);

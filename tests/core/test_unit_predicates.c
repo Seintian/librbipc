@@ -15,9 +15,9 @@
 static void test_pointer_and_descriptor_predicates(void) {
     int dummy = 42;
     assert(rbipc_is_valid_ptr(&dummy) == true);
-    assert(rbipc_is_valid_ptr(NULL) == false);
+    assert(rbipc_is_valid_ptr(nullptr) == false);
 
-    assert(rbipc_is_null(NULL) == true);
+    assert(rbipc_is_null(nullptr) == true);
     assert(rbipc_is_null(&dummy) == false);
 
     assert(rbipc_is_valid_fd(0) == true);
@@ -34,7 +34,7 @@ static void test_pointer_and_descriptor_predicates(void) {
            false); /* Filesystem path with multiple slashes prohibited */
     assert(rbipc_is_valid_shm_name("my_ring") ==
            false); /* Missing leading slash */
-    assert(rbipc_is_valid_shm_name(NULL) == false);
+    assert(rbipc_is_valid_shm_name(nullptr) == false);
 
     char long_name[NAME_MAX + 2];
     long_name[0] = '/';
@@ -188,7 +188,7 @@ static void test_header_and_sync_predicates(void) {
     atomic_init(&waiters, 0);
     assert(rbipc_sync_has_waiters(&waiters) == false);
     assert(rbipc_sync_should_wake(&waiters) == false);
-    assert(rbipc_sync_should_wake(NULL) == true); /* safe default */
+    assert(rbipc_sync_should_wake(nullptr) == true); /* safe default */
 
     atomic_store(&waiters, 1);
     assert(rbipc_sync_has_waiters(&waiters) == true);

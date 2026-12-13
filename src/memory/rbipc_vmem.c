@@ -30,8 +30,8 @@
  */
 RBIPC_INLINE int rbipc_vmem_map_shared(int fd, size_t offset, size_t size,
                                        void **RBIPC_RESTRICT out_map) {
-    void *map =
-        mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)offset);
+    void *map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                     (off_t)offset);
     if (map == MAP_FAILED) {
         return RBIPC_ERR_SYS;
     }
@@ -123,7 +123,7 @@ void rbipc_vmem_unmap_data(void *data_map, size_t data_size) {
 RBIPC_INLINE int rbipc_vmem_reserve_address_space(
     size_t total_size, size_t align, void **RBIPC_RESTRICT out_anon) {
     if (align <= rbipc_page_size()) {
-        void *anon = mmap(NULL, total_size, PROT_NONE,
+        void *anon = mmap(nullptr, total_size, PROT_NONE,
                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (anon == MAP_FAILED) {
             return RBIPC_ERR_NOMEM;
@@ -136,8 +136,8 @@ RBIPC_INLINE int rbipc_vmem_reserve_address_space(
     if (RBIPC_UNLIKELY(RBIPC_CKD_ADD(&reserve_size, total_size, align))) {
         return RBIPC_ERR_OVERFLOW;
     }
-    void *raw =
-        mmap(NULL, reserve_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    void *raw = mmap(nullptr, reserve_size, PROT_NONE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (raw == MAP_FAILED) {
         return RBIPC_ERR_NOMEM;
     }
@@ -218,7 +218,7 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
         return RBIPC_ERR_OVERFLOW;
     }
 
-    void *anon = NULL;
+    void *anon = nullptr;
     size_t hps = rbipc_huge_page_size();
     size_t align = (data_size >= hps) ? hps : rbipc_page_size();
     int rc = rbipc_vmem_reserve_address_space(total_size, align, &anon);

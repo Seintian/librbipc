@@ -64,7 +64,7 @@ typedef struct {
 
 static void run_producer_process(uint32_t producer_id,
                                  proc_coordination_t *coord) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(SHM_RING_NAME, &ring);
     if (rc != RBIPC_OK) {
         atomic_fetch_add(&coord->error_count, 1);
@@ -93,7 +93,7 @@ static void run_producer_process(uint32_t producer_id,
             _exit(2);
         }
 
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t ticket = 0;
         rc = rbipc_reserve_write(ring, sizeof(proc_msg_t), &wbuf, &ticket);
         if (rc != RBIPC_OK) {
@@ -128,7 +128,7 @@ static void run_producer_process(uint32_t producer_id,
 }
 
 static void run_consumer_process(proc_coordination_t *coord) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(SHM_RING_NAME, &ring);
     if (rc != RBIPC_OK) {
         atomic_fetch_add(&coord->error_count, 1);
@@ -143,7 +143,7 @@ static void run_consumer_process(proc_coordination_t *coord) {
 
     while (atomic_load_explicit(&coord->total_consumed, memory_order_relaxed) <
            TOTAL_MSGS) {
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t ticket = 0;
 
@@ -213,13 +213,13 @@ static void test_process_stress_round(uint32_t wait_policy,
 
     /* Allocate shared coordination region */
     proc_coordination_t *coord = (proc_coordination_t *)mmap(
-        NULL, sizeof(proc_coordination_t), PROT_READ | PROT_WRITE,
+        nullptr, sizeof(proc_coordination_t), PROT_READ | PROT_WRITE,
         MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     assert(coord != MAP_FAILED);
     memset(coord, 0, sizeof(proc_coordination_t));
 
     /* Create shared memory ring */
-    rbipc_ring_t *master_ring = NULL;
+    rbipc_ring_t *master_ring = nullptr;
     int rc =
         rbipc_create(SHM_RING_NAME, RING_CAPACITY, SLOT_SIZE, &master_ring);
     assert(rc == RBIPC_OK);
@@ -251,7 +251,7 @@ static void test_process_stress_round(uint32_t wait_policy,
     /* Allow children to initialize and attach, then give start signal */
     struct timespec start_delay = {.tv_sec = 0,
                                    .tv_nsec = 10000000L}; /* 10ms */
-    nanosleep(&start_delay, NULL);
+    nanosleep(&start_delay, nullptr);
     atomic_store_explicit(&coord->start_flag, 1, memory_order_release);
 
     /* Wait for producers to complete */

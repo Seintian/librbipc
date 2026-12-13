@@ -25,7 +25,7 @@
 static void test_reactor_eventfd_lifecycle(void) {
     rbipc_destroy(REACTOR_RING_NAME);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(REACTOR_RING_NAME, REACTOR_CAPACITY,
                           REACTOR_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -54,7 +54,7 @@ static void test_reactor_eventfd_lifecycle(void) {
 
     /* Verify eventfd_waiters is tracked in shared memory via public telemetry
      */
-    rbipc_ring_t *peer = NULL;
+    rbipc_ring_t *peer = nullptr;
     rc = rbipc_attach(REACTOR_RING_NAME, &peer);
     assert(rc == RBIPC_OK);
 
@@ -77,7 +77,7 @@ static void test_reactor_eventfd_lifecycle(void) {
 static void test_reactor_epoll_integration(void) {
     rbipc_destroy(REACTOR_RING_NAME);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(REACTOR_RING_NAME, REACTOR_CAPACITY,
                           REACTOR_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -102,7 +102,7 @@ static void test_reactor_epoll_integration(void) {
     assert(n == 0);
 
     /* 2. Write and commit a message */
-    void *buf = NULL;
+    void *buf = nullptr;
     uint64_t ticket = 0;
     rc = rbipc_reserve_write(ring, 14, &buf, &ticket);
     assert(rc == RBIPC_OK);
@@ -121,7 +121,7 @@ static void test_reactor_epoll_integration(void) {
     assert(n == 0);
 
     /* 5. Acquire and release */
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);
@@ -177,20 +177,20 @@ static void test_reactor_epoll_integration(void) {
 
 static void test_reactor_external_eventfd_and_negative_paths(void) {
     rbipc_destroy(REACTOR_RING_NAME);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(REACTOR_RING_NAME, REACTOR_CAPACITY,
                           REACTOR_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
 
     int fd = -1;
     /* Parameter validations */
-    assert(rbipc_enable_eventfd(NULL, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_enable_eventfd(ring, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_set_eventfd(NULL, 3) == RBIPC_ERR_INVAL);
+    assert(rbipc_enable_eventfd(nullptr, &fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_enable_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_set_eventfd(nullptr, 3) == RBIPC_ERR_INVAL);
     assert(rbipc_set_eventfd(ring, -1) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_eventfd(NULL, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_eventfd(ring, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_eventfd_drain(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_eventfd(nullptr, &fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_eventfd_drain(nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_eventfd_drain(ring) == RBIPC_ERR_NOTSUP);
 
     /* External eventfd binding */
@@ -207,7 +207,7 @@ static void test_reactor_external_eventfd_and_negative_paths(void) {
     assert(stats.eventfd_waiters == 1);
 
     /* Signal via commit_write */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t ticket = 0;
     assert(rbipc_reserve_write(ring, 8, &wbuf, &ticket) == RBIPC_OK);
     memcpy(wbuf, "12345678", 8);

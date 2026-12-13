@@ -31,8 +31,8 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
         rbipc_destroy(ARCH_SHM_LAT_A);
         rbipc_destroy(ARCH_SHM_LAT_B);
 
-        rbipc_ring_t *ring_a = NULL;
-        rbipc_ring_t *ring_b = NULL;
+        rbipc_ring_t *ring_a = nullptr;
+        rbipc_ring_t *ring_b = nullptr;
         assert(rbipc_create_ex(ARCH_SHM_LAT_A, 1024, 64,
                                RBIPC_SHM_NAMED | modes[m].flags, 0660,
                                &ring_a) == RBIPC_OK);
@@ -46,13 +46,13 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
 
         if (pid == 0) {
             arch_pin_to_core(3);
-            rbipc_ring_t *c_a = NULL;
-            rbipc_ring_t *c_b = NULL;
+            rbipc_ring_t *c_a = nullptr;
+            rbipc_ring_t *c_b = nullptr;
             assert(rbipc_attach(ARCH_SHM_LAT_A, &c_a) == RBIPC_OK);
             assert(rbipc_attach(ARCH_SHM_LAT_B, &c_b) == RBIPC_OK);
 
             for (uint64_t i = 0; i < total_rounds; ++i) {
-                const void *rbuf = NULL;
+                const void *rbuf = nullptr;
                 uint32_t rlen = 0;
                 uint64_t rticket = 0;
                 int rc = rbipc_read_acquire(c_a, &rbuf, &rlen, &rticket);
@@ -61,7 +61,7 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
                 uint64_t ts = *(const uint64_t *)rbuf;
                 rbipc_read_release(c_a, rticket);
 
-                void *wbuf = NULL;
+                void *wbuf = nullptr;
                 uint64_t wticket = 0;
                 rc =
                     rbipc_reserve_write(c_b, sizeof(uint64_t), &wbuf, &wticket);
@@ -81,12 +81,12 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
         arch_pin_to_core(2);
         uint32_t *samples =
             (uint32_t *)malloc(sizeof(uint32_t) * (size_t)iterations);
-        assert(samples != NULL);
+        assert(samples != nullptr);
 
         double sum = 0.0;
         for (uint64_t i = 0; i < total_rounds; ++i) {
             uint64_t t0 = arch_get_time_ns();
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wticket = 0;
             assert(rbipc_reserve_write(ring_a, sizeof(uint64_t), &wbuf,
                                        &wticket) == RBIPC_OK);
@@ -94,7 +94,7 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
             assert(rbipc_commit_write(ring_a, wticket, sizeof(uint64_t)) ==
                    RBIPC_OK);
 
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rlen = 0;
             uint64_t rticket = 0;
             assert(rbipc_read_acquire(ring_b, &rbuf, &rlen, &rticket) ==
@@ -110,7 +110,7 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
             }
         }
 
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
         arch_unpin_core();
 
         rbipc_detach(ring_a);

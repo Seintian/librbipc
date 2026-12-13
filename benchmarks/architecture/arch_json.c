@@ -21,7 +21,7 @@ void export_json_telemetry(
     }
 
     fprintf(fp, "{\n");
-    fprintf(fp, "  \"timestamp\": %lu,\n", (unsigned long)time(NULL));
+    fprintf(fp, "  \"timestamp\": %lu,\n", (unsigned long)time(nullptr));
     fprintf(fp, "  \"hardware\": {\n");
     fprintf(fp, "    \"profile\": \"%s\",\n", hw->profile_name);
     fprintf(fp, "    \"cpu\": \"%s\",\n", hw->cpu_model);

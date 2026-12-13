@@ -338,7 +338,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
     uint32_t start_idx = (ring->help_slot_index < RBIPC_HELP_MAX_PEERS)
                              ? ring->help_slot_index
                              : 0U;
-    rbipc_help_slot_t *help = NULL;
+    rbipc_help_slot_t *help = nullptr;
     for (uint32_t probe = 0; probe < RBIPC_HELP_MAX_PEERS; ++probe) {
         uint32_t idx = (start_idx + probe) % RBIPC_HELP_MAX_PEERS;
         uint32_t expected_idle = RBIPC_HELP_IDLE;

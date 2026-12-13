@@ -9,7 +9,7 @@ void run_bench_payload(uint32_t payload_size, int count,
                        payload_result_t *out_res) {
     rbipc_destroy(BENCH_SHM_A);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(BENCH_SHM_A, 512, payload_size, &ring) == RBIPC_OK);
 
     pid_t pid = fork();
@@ -19,11 +19,11 @@ void run_bench_payload(uint32_t payload_size, int count,
     }
 
     if (pid == 0) {
-        rbipc_ring_t *p_ring = NULL;
+        rbipc_ring_t *p_ring = nullptr;
         assert(rbipc_attach(BENCH_SHM_A, &p_ring) == RBIPC_OK);
 
         for (int i = 0; i < count; ++i) {
-            void *buf = NULL;
+            void *buf = nullptr;
             uint64_t ticket = 0;
             assert(rbipc_reserve_write(p_ring, payload_size, &buf, &ticket) ==
                    RBIPC_OK);
@@ -41,7 +41,7 @@ void run_bench_payload(uint32_t payload_size, int count,
     int rec = 0;
 
     while (rec < count) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
         int rc = rbipc_read_acquire(ring, &buf, &len, &ticket);
@@ -54,7 +54,7 @@ void run_bench_payload(uint32_t payload_size, int count,
 
     uint64_t t1 = get_time_ns();
     double elapsed = (double)(t1 - t0) / 1e9;
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     rbipc_detach(ring);
     rbipc_destroy(BENCH_SHM_A);

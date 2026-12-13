@@ -60,7 +60,7 @@ int rbipc_futex_wait(_Atomic uint32_t *uaddr, uint32_t val,
     }
     /* Process-shared futex wait (FUTEX_WAIT without FUTEX_PRIVATE_FLAG) */
     long ret = syscall(SYS_futex, (uint32_t *)uaddr, FUTEX_WAIT, val, timeout,
-                       NULL, 0);
+                       nullptr, 0);
     if (ret != 0) {
         return -errno;
     }
@@ -75,8 +75,8 @@ int rbipc_futex_wake(_Atomic uint32_t *uaddr, int count) {
     if (RBIPC_UNLIKELY(rbipc_is_null(uaddr))) {
         return -EINVAL;
     }
-    long ret =
-        syscall(SYS_futex, (uint32_t *)uaddr, FUTEX_WAKE, count, NULL, NULL, 0);
+    long ret = syscall(SYS_futex, (uint32_t *)uaddr, FUTEX_WAKE, count, nullptr,
+                       nullptr, 0);
     if (ret < 0) {
         return -errno;
     }
@@ -100,7 +100,7 @@ int rbipc_futex_wake_slot(const _Atomic uint64_t *slot_seq, int count) {
     }
     const uint32_t *low_uaddr = rbipc_futex_low32_addr(slot_seq);
     long ret = syscall(SYS_futex, (const uint32_t *)low_uaddr, FUTEX_WAKE,
-                       count, NULL, NULL, 0);
+                       count, nullptr, nullptr, 0);
     if (ret < 0) {
         return -errno;
     }
@@ -122,7 +122,7 @@ bool rbipc_futex_has_waitv(void) {
         .flags = FUTEX2_SIZE_U32,
         .__reserved = 0,
     };
-    long ret = syscall(SYS_futex_waitv, &probe, 1, 0, NULL, CLOCK_MONOTONIC);
+    long ret = syscall(SYS_futex_waitv, &probe, 1, 0, nullptr, CLOCK_MONOTONIC);
     /* Treat seccomp EPERM/ENOSYS/EINVAL as unsupported so containers fall back
      * cleanly to legacy SYS_futex. */
     int res =
@@ -155,7 +155,7 @@ bool rbipc_futex2_has_u64(void) {
         .flags = FUTEX2_SIZE_U64,
         .__reserved = 0,
     };
-    long ret = syscall(SYS_futex_waitv, &w, 1, 0, NULL, CLOCK_MONOTONIC);
+    long ret = syscall(SYS_futex_waitv, &w, 1, 0, nullptr, CLOCK_MONOTONIC);
     /*
      * A working 64-bit futex_waitv returns -1 with errno == EAGAIN (or
      * EWOULDBLOCK) because dummy(0) != w.val(1), or 0 if woken. Any other
@@ -184,7 +184,7 @@ int rbipc_futex_waitv(RBIPC_MAYBE_UNUSED const struct futex_waitv *waiters,
     }
 
     struct timespec ts;
-    struct timespec *pts = NULL;
+    struct timespec *pts = nullptr;
     if (timeout_ns != UINT64_MAX) {
         clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t sec_add = timeout_ns / RBIPC_NSEC_PER_SEC;
@@ -265,7 +265,7 @@ int rbipc_futex_wait_or_shutdown(_Atomic uint32_t *uaddr, uint32_t val,
     }
 
     struct timespec ts;
-    struct timespec *pts = NULL;
+    struct timespec *pts = nullptr;
     if (timeout_ns != UINT64_MAX) {
         rbipc_ns_to_timespec(timeout_ns, &ts);
         pts = &ts;
@@ -342,14 +342,14 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
     }
 
     struct timespec ts;
-    struct timespec *pts = NULL;
+    struct timespec *pts = nullptr;
     if (timeout_ns != UINT64_MAX) {
         rbipc_ns_to_timespec(timeout_ns, &ts);
         pts = &ts;
     }
     const uint32_t *low_uaddr = rbipc_futex_low32_addr(slot_seq);
     long ret = syscall(SYS_futex, (const uint32_t *)low_uaddr, FUTEX_WAIT,
-                       (uint32_t)expected_seq, pts, NULL, 0);
+                       (uint32_t)expected_seq, pts, nullptr, 0);
     int rc = (ret != 0) ? -errno : 0;
     return rbipc_futex_normalize_wait_status(rc);
 }
@@ -360,5 +360,5 @@ int rbipc_futex2_wait_slot_or_shutdown(const _Atomic uint64_t *slot_seq,
                                        const _Atomic uint32_t *shutdown_flag,
                                        uint64_t timeout_ns) {
     return rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-        slot_seq, expected_seq, NULL, shutdown_flag, timeout_ns);
+        slot_seq, expected_seq, nullptr, shutdown_flag, timeout_ns);
 }

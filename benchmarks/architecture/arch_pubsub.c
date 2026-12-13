@@ -14,7 +14,7 @@ static void *arch_pubsub_worker_func(void *arg) {
     arch_sub_worker_arg_t *w = (arch_sub_worker_arg_t *)arg;
     uint64_t last_seq = 0;
     while (last_seq < w->expected_msgs) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t seq = 0;
         int rc = rbipc_sub_read(w->sub, 200000000ULL, &buf, &len, &seq);
@@ -24,7 +24,7 @@ static void *arch_pubsub_worker_func(void *arg) {
             break;
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
@@ -50,7 +50,7 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
             results[idx].fanout = fanout;
 
             rbipc_destroy(ARCH_SHM_PUBSUB);
-            rbipc_ring_t *ring = NULL;
+            rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_PUBSUB, 16384, 64,
                                    RBIPC_SHM_NAMED | configs[c].flags, 0660,
                                    &ring) == RBIPC_OK);
@@ -63,7 +63,7 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
                 assert(rbipc_sub_create(ring, &subs[s]) == RBIPC_OK);
                 args[s].sub = subs[s];
                 args[s].expected_msgs = iterations;
-                pthread_create(&threads[s], NULL, arch_pubsub_worker_func,
+                pthread_create(&threads[s], nullptr, arch_pubsub_worker_func,
                                &args[s]);
             }
 
@@ -75,7 +75,7 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
                 }
             } else {
                 for (uint64_t i = 0; i < iterations; ++i) {
-                    void *wbuf = NULL;
+                    void *wbuf = nullptr;
                     uint64_t ticket = 0;
                     assert(rbipc_publish_reserve(ring, sizeof(uint64_t), &wbuf,
                                                  &ticket) == RBIPC_OK);
@@ -86,7 +86,7 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
             }
 
             for (uint32_t s = 0; s < fanout; ++s) {
-                pthread_join(threads[s], NULL);
+                pthread_join(threads[s], nullptr);
                 rbipc_sub_destroy(subs[s]);
             }
             uint64_t t1 = arch_get_time_ns();

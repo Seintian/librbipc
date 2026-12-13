@@ -17,8 +17,8 @@ static const struct {
 #define NPSIZES ((int)(sizeof(psizes) / sizeof(psizes[0])))
 
 int main(void) {
-    setvbuf(stdout, NULL, _IONBF, 0);
-    setvbuf(stderr, NULL, _IONBF, 0);
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
 
     /* Clean up any leftover artifacts */
     rbipc_destroy("/rbench_rbipc_tput");
@@ -51,7 +51,7 @@ int main(void) {
         bench_hardware_info_t hw;
         bench_get_hardware_info(&hw);
         fprintf(json_fp, "{\n  \"timestamp\": %lu,\n",
-                (unsigned long)time(NULL));
+                (unsigned long)time(nullptr));
         fprintf(json_fp, "  \"hardware\": {\n");
         fprintf(json_fp, "    \"profile\": \"%s\",\n", hw.profile_name);
         fprintf(json_fp, "    \"cpu\": \"%s\",\n", hw.cpu_model);

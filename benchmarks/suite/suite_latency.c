@@ -12,8 +12,8 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
     rbipc_destroy(BENCH_SHM_A);
     rbipc_destroy(BENCH_SHM_B);
 
-    rbipc_ring_t *ring_a = NULL;
-    rbipc_ring_t *ring_b = NULL;
+    rbipc_ring_t *ring_a = nullptr;
+    rbipc_ring_t *ring_b = nullptr;
     int rc = rbipc_create(BENCH_SHM_A, 256, 64, &ring_a);
     assert(rc == RBIPC_OK);
     rc = rbipc_create(BENCH_SHM_B, 256, 64, &ring_b);
@@ -27,12 +27,12 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
 
     if (pid == 0) {
         /* Echo Server Process: Read from A, write back to B */
-        rbipc_ring_t *c_a = NULL, *c_b = NULL;
+        rbipc_ring_t *c_a = nullptr, *c_b = nullptr;
         assert(rbipc_attach(BENCH_SHM_A, &c_a) == RBIPC_OK);
         assert(rbipc_attach(BENCH_SHM_B, &c_b) == RBIPC_OK);
 
         for (int i = 0; i < iterations; ++i) {
-            const void *rbuf = NULL;
+            const void *rbuf = nullptr;
             uint32_t rlen = 0;
             uint64_t rticket = 0;
             rc = rbipc_read_acquire(c_a, &rbuf, &rlen, &rticket);
@@ -42,7 +42,7 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
             uint64_t ts = *(const uint64_t *)rbuf;
             rbipc_read_release(c_a, rticket);
 
-            void *wbuf = NULL;
+            void *wbuf = nullptr;
             uint64_t wticket = 0;
             assert(rbipc_reserve_write(c_b, sizeof(uint64_t), &wbuf,
                                        &wticket) == RBIPC_OK);
@@ -58,12 +58,12 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
 
     /* Client Process: Send to A, receive from B, record RTT / 2 */
     uint32_t *samples = malloc(sizeof(uint32_t) * (size_t)iterations);
-    assert(samples != NULL);
+    assert(samples != nullptr);
 
     double sum = 0;
     for (int i = 0; i < iterations; ++i) {
         uint64_t t0 = get_time_ns();
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t wticket = 0;
 
         assert(rbipc_reserve_write(ring_a, sizeof(uint64_t), &wbuf, &wticket) ==
@@ -72,7 +72,7 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
         assert(rbipc_commit_write(ring_a, wticket, sizeof(uint64_t)) ==
                RBIPC_OK);
 
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring_b, &rbuf, &rlen, &rticket) == RBIPC_OK);
@@ -85,7 +85,7 @@ void run_bench_ping_pong(int iterations, latency_dist_t *out_dist) {
         sum += (double)one_way;
     }
 
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
     rbipc_detach(ring_a);
     rbipc_detach(ring_b);
     rbipc_destroy(BENCH_SHM_A);
@@ -135,7 +135,7 @@ bool verify_latency_regression(const latency_dist_t *dist, bool strict,
     if (max_p99_9_us == 0) {
         max_p99_9_us = RBIPC_DEFAULT_MAX_P99_9_US;
         if (p99_env && p99_env[0] != '\0') {
-            char *endp = NULL;
+            char *endp = nullptr;
             errno = 0;
             unsigned long v = strtoul(p99_env, &endp, 10);
             if (errno == 0 && endp != p99_env && *endp == '\0' &&
@@ -148,7 +148,7 @@ bool verify_latency_regression(const latency_dist_t *dist, bool strict,
     if (max_lat_us == 0) {
         max_lat_us = RBIPC_DEFAULT_MAX_LAT_US;
         if (max_env && max_env[0] != '\0') {
-            char *endp = NULL;
+            char *endp = nullptr;
             errno = 0;
             unsigned long v = strtoul(max_env, &endp, 10);
             if (errno == 0 && endp != max_env && *endp == '\0' &&

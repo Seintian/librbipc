@@ -51,9 +51,9 @@ int main(void) {
     assert(r == 4);
 
     /* 5. Defensive null / zero count */
-    assert(rbipc_simd_scan_vacant_slots(NULL, mask, 0, 10) == 0);
+    assert(rbipc_simd_scan_vacant_slots(nullptr, mask, 0, 10) == 0);
     assert(rbipc_simd_scan_vacant_slots(slots, mask, 0, 0) == 0);
-    assert(rbipc_simd_scan_ready_slots(NULL, mask, 0, 10) == 0);
+    assert(rbipc_simd_scan_ready_slots(nullptr, mask, 0, 10) == 0);
     assert(rbipc_simd_scan_ready_slots(slots, mask, 0, 0) == 0);
 
     printf("[test_unit_simd] All tests passed successfully.\n");

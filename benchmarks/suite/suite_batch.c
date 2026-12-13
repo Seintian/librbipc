@@ -9,7 +9,7 @@ void run_bench_batching(uint32_t batch_size, int total_msgs,
                         batch_result_t *out_res) {
     rbipc_destroy(BENCH_SHM_A);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(BENCH_SHM_A, 2048, 128, &ring) == RBIPC_OK);
 
     pid_t pid = fork();
@@ -20,7 +20,7 @@ void run_bench_batching(uint32_t batch_size, int total_msgs,
 
     if (pid == 0) {
         /* Producer Child */
-        rbipc_ring_t *p_ring = NULL;
+        rbipc_ring_t *p_ring = nullptr;
         assert(rbipc_attach(BENCH_SHM_A, &p_ring) == RBIPC_OK);
 
         rbipc_iovec_t iovecs[128];
@@ -81,7 +81,7 @@ void run_bench_batching(uint32_t batch_size, int total_msgs,
 
     uint64_t t1 = get_time_ns();
     double elapsed = (double)(t1 - t0) / 1e9;
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     rbipc_detach(ring);
     rbipc_destroy(BENCH_SHM_A);

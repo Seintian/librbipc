@@ -61,10 +61,10 @@ static inline uint64_t get_ns(void) {
  * missing, non-numeric, or non-positive input.
  */
 static int parse_positive_int(const char *s, int def) {
-    if (s == NULL || *s == '\0') {
+    if (s == nullptr || *s == '\0') {
         return def;
     }
-    char *end = NULL;
+    char *end = nullptr;
     long v = strtol(s, &end, 10);
     if (end == s || *end != '\0' || v < 1 || v > INT_MAX) {
         return def;
@@ -128,7 +128,7 @@ static void *consumer_fn(void *arg) {
             rbipc_read_release(r, ticket);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 /* --- Producer Worker --- */
@@ -186,7 +186,7 @@ static void *producer_fn(void *arg) {
             rbipc_commit_write(r, ticket, 64);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 /* --- MPMC Consumer Worker --- */
@@ -197,7 +197,7 @@ static void *consumer_mpmc_fn(void *arg) {
     char sink[64];
 
     for (uint64_t n = 0; n < iters; n++) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
 
@@ -212,7 +212,7 @@ static void *consumer_mpmc_fn(void *arg) {
         }
         rbipc_read_release(r, ticket);
     }
-    return NULL;
+    return nullptr;
 }
 
 /* --- MPMC Producer Worker --- */
@@ -223,7 +223,7 @@ static void *producer_mpmc_fn(void *arg) {
 
     if (ctx->mode == BENCH_MODE_PTR) {
         for (uint64_t i = 0; i < iters; i++) {
-            void *buf = NULL;
+            void *buf = nullptr;
             uint64_t ticket = 0;
             while (rbipc_reserve_write(r, 8, &buf, &ticket) != RBIPC_OK) {
                 bench_cpu_pause();
@@ -235,7 +235,7 @@ static void *producer_mpmc_fn(void *arg) {
         char payload[64];
         memset(payload, 0x5A, sizeof(payload));
         for (uint64_t i = 0; i < iters; i++) {
-            void *buf = NULL;
+            void *buf = nullptr;
             uint64_t ticket = 0;
             while (rbipc_reserve_write(r, 64, &buf, &ticket) != RBIPC_OK) {
                 bench_cpu_pause();
@@ -244,7 +244,7 @@ static void *producer_mpmc_fn(void *arg) {
             rbipc_commit_write(r, ticket, 64);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 int main(int argc, char **argv) {
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--soa") == 0) {
             soa = true;
         } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
-            iters = strtoull(argv[++i], NULL, 10);
+            iters = strtoull(argv[++i], nullptr, 10);
         } else if (strcmp(argv[i], "--mpmc") == 0 && i + 2 < argc) {
             num_prods = parse_positive_int(argv[++i], 1);
             num_cons = parse_positive_int(argv[++i], 1);
@@ -320,7 +320,7 @@ int main(int argc, char **argv) {
            "===\n");
 
     rbipc_destroy(BENCH_SHM_NAME);
-    rbipc_ring_t *rp = NULL, *rc = NULL;
+    rbipc_ring_t *rp = nullptr, *rc = nullptr;
     uint32_t flags = RBIPC_SHM_NAMED;
     if (trusted)
         flags |= RBIPC_FLAG_TRUSTED;
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {
             ssize_t r = read(sync_pipe[0], ack, 2);
             (void)r;
             close(sync_pipe[0]);
-            waitpid(pid, NULL, 0);
+            waitpid(pid, nullptr, 0);
         }
     } else if (num_prods > 1 || num_cons > 1) {
         pthread_t *prod_ths = malloc((size_t)num_prods * sizeof(pthread_t));
@@ -392,17 +392,17 @@ int main(int argc, char **argv) {
         }
 
         for (int i = 0; i < num_cons; i++) {
-            pthread_create(&cons_ths[i], NULL, consumer_mpmc_fn, &c_ctxs[i]);
+            pthread_create(&cons_ths[i], nullptr, consumer_mpmc_fn, &c_ctxs[i]);
         }
         for (int i = 0; i < num_prods; i++) {
-            pthread_create(&prod_ths[i], NULL, producer_mpmc_fn, &p_ctxs[i]);
+            pthread_create(&prod_ths[i], nullptr, producer_mpmc_fn, &p_ctxs[i]);
         }
 
         for (int i = 0; i < num_prods; i++) {
-            pthread_join(prod_ths[i], NULL);
+            pthread_join(prod_ths[i], nullptr);
         }
         for (int i = 0; i < num_cons; i++) {
-            pthread_join(cons_ths[i], NULL);
+            pthread_join(cons_ths[i], nullptr);
         }
 
         free(prod_ths);
@@ -411,9 +411,9 @@ int main(int argc, char **argv) {
         free(c_ctxs);
     } else {
         pthread_t cons_th;
-        pthread_create(&cons_th, NULL, consumer_fn, &cons_ctx);
+        pthread_create(&cons_th, nullptr, consumer_fn, &cons_ctx);
         producer_fn(&prod_ctx);
-        pthread_join(cons_th, NULL);
+        pthread_join(cons_th, nullptr);
     }
 
     uint64_t t1 = get_ns();

@@ -23,7 +23,7 @@ static void test_layout_calculation(void) {
     assert(rbipc_shm_calc_layout(100, 64, 4096, &layout) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_calc_layout(64, 0, 4096, &layout) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_calc_layout(64, 64, 0, &layout) == RBIPC_ERR_INVAL);
-    assert(rbipc_shm_calc_layout(64, 64, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_shm_calc_layout(64, 64, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     /* Huge values / overflow */
     assert(rbipc_shm_calc_layout(1024, UINT32_MAX, 4096, &layout) ==
@@ -100,16 +100,16 @@ static void test_shm_lifecycle(void) {
 
     /* Invalid arguments */
     assert(rbipc_shm_create("/valid_name", 0, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_shm_create("/valid_name", 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_shm_create("/valid_name", 4096, nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_create("invalid_no_slash", 4096, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_shm_open(NULL, &fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_shm_open(nullptr, &fd) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_open("no_slash", &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_shm_unlink(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_shm_unlink(nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_unlink("no_slash") == RBIPC_ERR_INVAL);
     assert(rbipc_shm_seal(-1) == RBIPC_ERR_INVAL);
 
     /* Anonymous memfd creation */
-    int rc = rbipc_shm_create(NULL, 8192, &fd);
+    int rc = rbipc_shm_create(nullptr, 8192, &fd);
     assert(rc == RBIPC_OK);
     assert(fd >= 0);
     assert(rbipc_shm_seal(fd) == RBIPC_OK);
@@ -134,7 +134,7 @@ static void test_shm_lifecycle(void) {
                                &fd_coll) == RBIPC_ERR_EXISTS);
     assert(rbipc_shm_create_ex(test_name, 16384, 0x8000, 0, &fd_coll) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_shm_create_ex(NULL, 16384, RBIPC_SHM_NAMED, 0, &fd_coll) ==
+    assert(rbipc_shm_create_ex(nullptr, 16384, RBIPC_SHM_NAMED, 0, &fd_coll) ==
            RBIPC_ERR_INVAL);
     assert(rbipc_shm_create_ex(test_name, 16384,
                                RBIPC_SHM_ANON | RBIPC_SHM_NAMED, 0,
@@ -188,7 +188,7 @@ static void test_shm_hugetlb_support_and_fallback(void) {
      * rbipc_create_ex so ring->is_hugetlb is never mis-stamped). */
     int fd_huge = -1;
     int rc = rbipc_shm_create_ex(
-        NULL, 4096, RBIPC_SHM_ANON | RBIPC_FLAG_HUGETLB, 0, &fd_huge);
+        nullptr, 4096, RBIPC_SHM_ANON | RBIPC_FLAG_HUGETLB, 0, &fd_huge);
     if (hugetlb_avail) {
         assert(rc == RBIPC_OK);
         assert(fd_huge >= 0);
@@ -206,10 +206,10 @@ static void test_shm_hugetlb_support_and_fallback(void) {
                                &fd_err) == RBIPC_ERR_INVAL);
 
     /* 4. Full ring buffer creation with RBIPC_FLAG_HUGETLB */
-    rbipc_ring_t *ring = NULL;
-    rc = rbipc_create_ex(NULL, 16, 64, RBIPC_FLAG_HUGETLB, 0, &ring);
+    rbipc_ring_t *ring = nullptr;
+    rc = rbipc_create_ex(nullptr, 16, 64, RBIPC_FLAG_HUGETLB, 0, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     /* Verify rbipc_ring_is_hugetlb matches expected availability */
     if (hugetlb_avail) {
@@ -219,13 +219,13 @@ static void test_shm_hugetlb_support_and_fallback(void) {
     }
 
     /* Verify transmission and reception through the allocated ring buffer */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t wticket = 0;
     assert(rbipc_reserve_write(ring, 16, &wbuf, &wticket) == RBIPC_OK);
     memcpy(wbuf, "HugeTLB Test Msg", 16);
     assert(rbipc_commit_write(ring, wticket, 16) == RBIPC_OK);
 
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);
@@ -236,7 +236,7 @@ static void test_shm_hugetlb_support_and_fallback(void) {
     rbipc_detach(ring);
 
     /* 5. rbipc_create_ex with invalid flag combination (named + hugetlb) */
-    rbipc_ring_t *err_ring = NULL;
+    rbipc_ring_t *err_ring = nullptr;
     assert(rbipc_create_ex("/named_huge", 16, 64,
                            RBIPC_SHM_NAMED | RBIPC_FLAG_HUGETLB, 0,
                            &err_ring) == RBIPC_ERR_INVAL);
@@ -245,10 +245,10 @@ static void test_shm_hugetlb_support_and_fallback(void) {
 static void test_shm_thp_dynamic_hugepages(void) {
     /* Test zero-config Dynamic HugePages: 4MB buffer automatically collapses
      * into 2MB THP hugepages */
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 1024, 4096, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 1024, 4096, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     rbipc_stats_t stats;
     assert(rbipc_get_stats(ring, &stats) == RBIPC_OK);
@@ -262,7 +262,7 @@ static void test_shm_thp_dynamic_hugepages(void) {
     /* Touch slots across all pages in the data buffer to populate page tables
      */
     for (uint32_t i = 0; i < 1024; ++i) {
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t wticket = 0;
         assert(rbipc_reserve_write(ring, 64, &wbuf, &wticket) == RBIPC_OK);
         memset(wbuf, (int)(i & 0xFF), 64);
@@ -271,7 +271,7 @@ static void test_shm_thp_dynamic_hugepages(void) {
 
     /* Read and verify */
     for (uint32_t i = 0; i < 1024; ++i) {
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);

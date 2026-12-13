@@ -21,7 +21,7 @@ int main(void) {
     printf("[test_unit_stream] Running streaming copy tests...\n");
 
     /* Defensive tests */
-    assert(rbipc_stream_copy(NULL, NULL, 100) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(nullptr, nullptr, 100) == RBIPC_ERR_INVAL);
 
     /* Test sizes: 1 B, 63 B, 64 B, 255 B, 256 B, 512 B, 4096 B, 65536 B */
     const size_t test_sizes[] = {1,   15,  16,  31,  32,   63,   64,
@@ -88,23 +88,24 @@ int main(void) {
 }
 
 static void test_stream_ring_integration(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 4, 256, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 4, 256, &ring) == RBIPC_OK);
 
     uint64_t ticket = 0;
     char payload[256];
     memset(payload, 0x42, sizeof(payload));
 
     /* Negative parameter validation */
-    assert(rbipc_write_stream_timeout(NULL, payload, 32, 0, &ticket) ==
+    assert(rbipc_write_stream_timeout(nullptr, payload, 32, 0, &ticket) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream_timeout(ring, NULL, 32, 0, &ticket) ==
+    assert(rbipc_write_stream_timeout(ring, nullptr, 32, 0, &ticket) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream_timeout(ring, payload, 32, 0, NULL) ==
+    assert(rbipc_write_stream_timeout(ring, payload, 32, 0, nullptr) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream_nonblock(NULL, payload, 32, &ticket) ==
+    assert(rbipc_write_stream_nonblock(nullptr, payload, 32, &ticket) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_write_stream(NULL, payload, 32, &ticket) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_stream(nullptr, payload, 32, &ticket) ==
+           RBIPC_ERR_INVAL);
     assert(rbipc_write_stream(ring, payload, 300, &ticket) == RBIPC_ERR_INVAL);
 
     /* Fill ring using stream writes */
@@ -123,7 +124,7 @@ static void test_stream_ring_integration(void) {
 
     /* Consume slots and verify payload */
     for (int i = 0; i < 4; ++i) {
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);

@@ -35,7 +35,7 @@ static inline uint64_t get_time_ns(void) {
 }
 
 static void run_producer(int iterations) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(TEST_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Producer] Failed to attach: %s (%d)\n",
@@ -45,7 +45,7 @@ static void run_producer(int iterations) {
 
     printf("[Producer] Starting transmission of %d messages...\n", iterations);
     for (int i = 0; i < iterations; ++i) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
 
         rc = rbipc_reserve_write(ring, sizeof(test_msg_t), &buf, &ticket);
@@ -75,7 +75,7 @@ static void run_producer(int iterations) {
 }
 
 static void run_consumer(int expected_iterations) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_attach(TEST_SHM_NAME, &ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "[Consumer] Failed to attach: %s (%d)\n",
@@ -89,7 +89,7 @@ static void run_consumer(int expected_iterations) {
     uint64_t expected_seq = 0;
 
     while (received_count < expected_iterations) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
 
@@ -144,7 +144,7 @@ int main(void) {
 
     rbipc_destroy(TEST_SHM_NAME);
 
-    rbipc_ring_t *creator_ring = NULL;
+    rbipc_ring_t *creator_ring = nullptr;
     int rc = rbipc_create(TEST_SHM_NAME, TEST_CAPACITY, TEST_SLOT_SIZE,
                           &creator_ring);
     if (rc != RBIPC_OK) {
@@ -164,7 +164,7 @@ int main(void) {
     }
 
     run_consumer(TEST_ITERATIONS);
-    waitpid(prod_pid, NULL, 0);
+    waitpid(prod_pid, nullptr, 0);
 
     rbipc_detach(creator_ring);
     rbipc_destroy(TEST_SHM_NAME);

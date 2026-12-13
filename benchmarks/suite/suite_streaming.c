@@ -11,7 +11,7 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
            iterations);
     rbipc_destroy(BENCH_SHM_A);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(BENCH_SHM_A, 2048, 128, &ring) == RBIPC_OK);
 
     int pipefd[2];
@@ -26,14 +26,14 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
     if (pid == 0) {
         /* Producer Child */
         close(pipefd[0]);
-        rbipc_ring_t *p_ring = NULL;
+        rbipc_ring_t *p_ring = nullptr;
         assert(rbipc_attach(BENCH_SHM_A, &p_ring) == RBIPC_OK);
 
         char payload[64];
         memset(payload, 0x42, sizeof(payload));
 
         for (int i = 0; i < iterations; ++i) {
-            void *buf = NULL;
+            void *buf = nullptr;
             uint64_t ticket = 0;
             int rc =
                 rbipc_reserve_write(p_ring, sizeof(payload), &buf, &ticket);
@@ -62,7 +62,7 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
     int count = 0;
 
     while (count < iterations) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
         int rc = rbipc_read_acquire(ring, &buf, &len, &ticket);
@@ -80,7 +80,7 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
     ssize_t r = read(pipefd[0], prod_cs, sizeof(prod_cs));
     (void)r;
     close(pipefd[0]);
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
 
     struct rusage ru;
     getrusage(RUSAGE_SELF, &ru);

@@ -15,11 +15,11 @@ static void test_ipc_invalid_params(void) {
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_send_fd(-1, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_send_fd(sv[0], NULL) == RBIPC_ERR_INVAL);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_send_fd(-1, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_send_fd(sv[0], nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_recv_fd(-1, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_recv_fd(sv[1], NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_recv_fd(sv[1], nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_recv_fd_ex(-1, RBIPC_ROLE_CONSUMER, &ring) == RBIPC_ERR_INVAL);
     assert(rbipc_recv_fd_ex(sv[1], 0, &ring) == RBIPC_ERR_INVAL);
     assert(rbipc_recv_fd_ex(sv[1], 0xFFFF, &ring) == RBIPC_ERR_INVAL);
@@ -28,7 +28,7 @@ static void test_ipc_invalid_params(void) {
     assert(rbipc_ipc_send_fd(-1, sv[0]) == RBIPC_ERR_INVAL);
     assert(rbipc_ipc_send_fd(sv[0], -1) == RBIPC_ERR_INVAL);
     assert(rbipc_ipc_recv_fd(-1, &out_fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_ipc_recv_fd(sv[1], NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_ipc_recv_fd(sv[1], nullptr) == RBIPC_ERR_INVAL);
 
     close(sv[0]);
     close(sv[1]);
@@ -39,13 +39,13 @@ static void test_ipc_send_recv_ring(void) {
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
     /* 1. Create anonymous ring buffer (memfd, no path in /dev/shm) */
-    rbipc_ring_t *sender_ring = NULL;
-    int rc = rbipc_create(NULL, 64, 256, &sender_ring);
+    rbipc_ring_t *sender_ring = nullptr;
+    int rc = rbipc_create(nullptr, 64, 256, &sender_ring);
     assert(rc == RBIPC_OK);
-    assert(sender_ring != NULL);
+    assert(sender_ring != nullptr);
 
     /* 2. Write a message into the ring before sending */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t wticket = 0;
     const char *test_msg = "Zero-trust memfd passing via SCM_RIGHTS";
     uint32_t msg_len = (uint32_t)strlen(test_msg) + 1;
@@ -61,13 +61,13 @@ static void test_ipc_send_recv_ring(void) {
     assert(rc == RBIPC_OK);
 
     /* 4. Receive ring descriptor on other end and attach as consumer */
-    rbipc_ring_t *recv_ring = NULL;
+    rbipc_ring_t *recv_ring = nullptr;
     rc = rbipc_recv_fd_ex(sv[1], RBIPC_ROLE_CONSUMER, &recv_ring);
     assert(rc == RBIPC_OK);
-    assert(recv_ring != NULL);
+    assert(recv_ring != nullptr);
 
     /* 5. Read message through received ring handle */
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(recv_ring, &rbuf, &rlen, &rticket);
@@ -91,7 +91,7 @@ static void test_ipc_peer_credentials_and_auth(void) {
     rbipc_peer_cred_t cred;
     memset(&cred, 0, sizeof(cred));
     assert(rbipc_ipc_get_peer_cred(-1, &cred) == RBIPC_ERR_INVAL);
-    assert(rbipc_ipc_get_peer_cred(sv[0], NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_ipc_get_peer_cred(sv[0], nullptr) == RBIPC_ERR_INVAL);
 
     int rc = rbipc_ipc_get_peer_cred(sv[0], &cred);
     assert(rc == RBIPC_OK);
@@ -108,8 +108,8 @@ static void test_ipc_peer_credentials_and_auth(void) {
     assert(rbipc_ipc_verify_peer(sv[0], cred.uid, cred.gid + 9999) ==
            RBIPC_ERR_INVAL);
 
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 64, 256, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 64, 256, &ring) == RBIPC_OK);
 
     /* Failed send due to wrong expected peer UID */
     assert(rbipc_send_fd_auth(sv[0], ring, cred.uid + 9999, cred.gid) ==
@@ -118,10 +118,10 @@ static void test_ipc_peer_credentials_and_auth(void) {
     /* Successful authenticated send and receive */
     assert(rbipc_send_fd_auth(sv[0], ring, cred.uid, cred.gid) == RBIPC_OK);
 
-    rbipc_ring_t *recv_ring = NULL;
+    rbipc_ring_t *recv_ring = nullptr;
     assert(rbipc_recv_fd_auth(sv[1], RBIPC_ROLE_CONSUMER, cred.uid, cred.gid,
                               &recv_ring) == RBIPC_OK);
-    assert(recv_ring != NULL);
+    assert(recv_ring != nullptr);
 
     rbipc_detach(recv_ring);
     rbipc_detach(ring);
@@ -170,8 +170,8 @@ static void test_ipc_auto_eventfd_binding(void) {
     assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
     /* 1. Create anonymous ring and enable eventfd reactor */
-    rbipc_ring_t *sender_ring = NULL;
-    assert(rbipc_create(NULL, 16, 64, &sender_ring) == RBIPC_OK);
+    rbipc_ring_t *sender_ring = nullptr;
+    assert(rbipc_create(nullptr, 16, 64, &sender_ring) == RBIPC_OK);
     int s_efd = -1;
     assert(rbipc_enable_eventfd(sender_ring, &s_efd) == RBIPC_OK);
     assert(s_efd >= 0);
@@ -181,9 +181,9 @@ static void test_ipc_auto_eventfd_binding(void) {
     assert(rbipc_send_fd(sv[0], sender_ring) == RBIPC_OK);
 
     /* 3. Receive ring on peer end */
-    rbipc_ring_t *recv_ring = NULL;
+    rbipc_ring_t *recv_ring = nullptr;
     assert(rbipc_recv_fd(sv[1], &recv_ring) == RBIPC_OK);
-    assert(recv_ring != NULL);
+    assert(recv_ring != nullptr);
 
     /* 4. Verify receiver automatically bound the eventfd */
     int r_efd = -1;

@@ -11,32 +11,32 @@
 #include <assert.h>
 
 static void test_vmem_ctrl_map(void) {
-    void *map = NULL;
+    void *map = nullptr;
     assert(rbipc_vmem_map_ctrl(-1, 4096, &map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_ctrl(0, 0, &map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_ctrl(0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_ctrl(0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     /* Safe unmap on NULL */
-    rbipc_vmem_unmap_ctrl(NULL, 0);
-    rbipc_vmem_unmap_ctrl(NULL, 4096);
+    rbipc_vmem_unmap_ctrl(nullptr, 0);
+    rbipc_vmem_unmap_ctrl(nullptr, 4096);
 }
 
 static void test_vmem_double_map(void) {
-    void *data_map = NULL;
+    void *data_map = nullptr;
     assert(rbipc_vmem_map_double(-1, 0, 4096, &data_map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_double(0, 0, 0, &data_map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_double(0, 0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_double(0, 0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     /* Create anonymous memfd */
     int fd = -1;
     size_t data_size = 65536;
-    int rc = rbipc_shm_create(NULL, data_size, &fd);
+    int rc = rbipc_shm_create(nullptr, data_size, &fd);
     assert(rc == RBIPC_OK);
 
     /* Map double virtual ring */
     rc = rbipc_vmem_map_double(fd, 0, data_size, &data_map);
     assert(rc == RBIPC_OK);
-    assert(data_map != NULL);
+    assert(data_map != nullptr);
 
     /* Verify mirroring property.
      * Writing bytes at the start of buffer 1 must immediately be reflected at
@@ -70,19 +70,19 @@ static void test_vmem_double_map(void) {
 }
 
 static void test_vmem_data_map(void) {
-    void *map = NULL;
+    void *map = nullptr;
     assert(rbipc_vmem_map_data(-1, 0, 4096, &map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_data(0, 0, 0, &map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_data(0, 0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_data(0, 0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     int fd = -1;
     size_t data_size = 65536;
-    int rc = rbipc_shm_create(NULL, data_size, &fd);
+    int rc = rbipc_shm_create(nullptr, data_size, &fd);
     assert(rc == RBIPC_OK);
 
     rc = rbipc_vmem_map_data(fd, 0, data_size, &map);
     assert(rc == RBIPC_OK);
-    assert(map != NULL);
+    assert(map != nullptr);
 
     memset(map, 0xAB, 128);
     assert(((unsigned char *)map)[0] == 0xAB);

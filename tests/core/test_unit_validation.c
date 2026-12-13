@@ -19,20 +19,20 @@
 #include <string.h>
 
 static void test_create_and_attach_validation(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
 
     /* Capacity validation */
-    assert(rbipc_create(NULL, 0, 64, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_create(NULL, (size_t)RBIPC_MAX_CAPACITY + 1, 64, &ring) ==
+    assert(rbipc_create(nullptr, 0, 64, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_create(nullptr, (size_t)RBIPC_MAX_CAPACITY + 1, 64, &ring) ==
            RBIPC_ERR_OVERFLOW);
-    assert(rbipc_create(NULL, SIZE_MAX, 64, &ring) == RBIPC_ERR_OVERFLOW);
+    assert(rbipc_create(nullptr, SIZE_MAX, 64, &ring) == RBIPC_ERR_OVERFLOW);
 
     /* Slot size validation */
-    assert(rbipc_create(NULL, 64, 0, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_create(NULL, 64, UINT32_MAX, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_create(nullptr, 64, 0, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_create(nullptr, 64, UINT32_MAX, &ring) == RBIPC_ERR_INVAL);
 
     /* Null output pointer */
-    assert(rbipc_create(NULL, 64, 64, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_create(nullptr, 64, 64, nullptr) == RBIPC_ERR_INVAL);
 
     /* Invalid POSIX names */
     assert(rbipc_create("", 64, 64, &ring) == RBIPC_ERR_INVAL);
@@ -41,27 +41,27 @@ static void test_create_and_attach_validation(void) {
     assert(rbipc_create("/", 64, 64, &ring) == RBIPC_ERR_INVAL);
 
     /* Invalid creation flags */
-    assert(rbipc_create_ex(NULL, 64, 64, 0xFFFFFFFFU, 0660, &ring) ==
+    assert(rbipc_create_ex(nullptr, 64, 64, 0xFFFFFFFFU, 0660, &ring) ==
            RBIPC_ERR_INVAL);
 
     /* Attach invalid arguments */
-    assert(rbipc_attach(NULL, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_attach(nullptr, &ring) == RBIPC_ERR_INVAL);
     assert(rbipc_attach("invalid_no_slash", &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_attach("/valid_name", NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_attach("/valid_name", nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_attach("/non_existent_shm_ring_rbipc_xyz", &ring) ==
            RBIPC_ERR_SYS);
 
     /* Attach fd invalid arguments */
     assert(rbipc_attach_fd(-1, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_attach_fd(0, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_attach_fd(0, nullptr) == RBIPC_ERR_INVAL);
 
     /* Detach and destroy invalid arguments */
-    assert(rbipc_detach(NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_destroy(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_detach(nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_destroy(nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_destroy("no_slash") == RBIPC_ERR_INVAL);
     assert(rbipc_destroy("//double_slash") == RBIPC_ERR_INVAL);
     assert(rbipc_destroy("/") == RBIPC_ERR_INVAL);
-    assert(rbipc_signal_shutdown(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_signal_shutdown(nullptr) == RBIPC_ERR_INVAL);
 }
 
 static void test_layout_and_vmem_validation(void) {
@@ -73,7 +73,7 @@ static void test_layout_and_vmem_validation(void) {
     assert(rbipc_shm_calc_layout(65, 64, 4096, &layout) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_calc_layout(64, 0, 4096, &layout) == RBIPC_ERR_INVAL);
     assert(rbipc_shm_calc_layout(64, 64, 0, &layout) == RBIPC_ERR_INVAL);
-    assert(rbipc_shm_calc_layout(64, 64, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_shm_calc_layout(64, 64, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     /* Overflow calculation */
     assert(rbipc_shm_calc_layout(1024, UINT32_MAX, 4096, &layout) ==
@@ -88,45 +88,45 @@ static void test_layout_and_vmem_validation(void) {
     assert(layout.total_shm_size >= layout.data_offset + layout.data_size);
 
     /* vmem validation */
-    void *map = NULL;
+    void *map = nullptr;
     assert(rbipc_vmem_map_ctrl(-1, 4096, &map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_ctrl(0, 0, &map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_ctrl(0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_ctrl(0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     assert(rbipc_vmem_map_data(-1, 0, 4096, &map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_data(0, 0, 0, &map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_data(0, 0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_data(0, 0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     assert(rbipc_vmem_map_double(-1, 0, 4096, &map) == RBIPC_ERR_INVAL);
     assert(rbipc_vmem_map_double(0, 0, 0, &map) == RBIPC_ERR_INVAL);
-    assert(rbipc_vmem_map_double(0, 0, 4096, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_vmem_map_double(0, 0, 4096, nullptr) == RBIPC_ERR_INVAL);
 
     /* Defensive unmap checks (safe no-ops) */
-    rbipc_vmem_unmap_ctrl(NULL, 0);
-    rbipc_vmem_unmap_ctrl(NULL, 4096);
-    rbipc_vmem_unmap_data(NULL, 0);
-    rbipc_vmem_unmap_data(NULL, 4096);
-    rbipc_vmem_unmap_double(NULL, 0);
-    rbipc_vmem_unmap_double(NULL, 4096);
+    rbipc_vmem_unmap_ctrl(nullptr, 0);
+    rbipc_vmem_unmap_ctrl(nullptr, 4096);
+    rbipc_vmem_unmap_data(nullptr, 0);
+    rbipc_vmem_unmap_data(nullptr, 4096);
+    rbipc_vmem_unmap_double(nullptr, 0);
+    rbipc_vmem_unmap_double(nullptr, 4096);
 }
 
 static void test_telemetry_and_policy_validation(void) {
     rbipc_stats_t stats;
     rbipc_slot_stats_t slot_stats;
 
-    assert(rbipc_get_stats(NULL, &stats) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_slot_stats(NULL, &slot_stats) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_wait_policy(NULL) == RBIPC_WAIT_ADAPTIVE);
-    assert(rbipc_set_wait_policy(NULL, RBIPC_WAIT_ZERO_SPIN) ==
+    assert(rbipc_get_stats(nullptr, &stats) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_slot_stats(nullptr, &slot_stats) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_wait_policy(nullptr) == RBIPC_WAIT_ADAPTIVE);
+    assert(rbipc_set_wait_policy(nullptr, RBIPC_WAIT_ZERO_SPIN) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_get_lease_timeout(NULL) == 0);
-    assert(rbipc_set_lease_timeout(NULL, 1000) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_lease_timeout(nullptr) == 0);
+    assert(rbipc_set_lease_timeout(nullptr, 1000) == RBIPC_ERR_INVAL);
 
     /* Test on valid ring */
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 8, 128, &ring) == RBIPC_OK);
-    assert(rbipc_get_stats(ring, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_slot_stats(ring, NULL) == RBIPC_ERR_INVAL);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 128, &ring) == RBIPC_OK);
+    assert(rbipc_get_stats(ring, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_slot_stats(ring, nullptr) == RBIPC_ERR_INVAL);
 
     assert(rbipc_get_stats(ring, &stats) == RBIPC_OK);
     assert(stats.capacity == 8);
@@ -147,16 +147,16 @@ static void test_telemetry_and_policy_validation(void) {
 
 static void test_reactor_validation(void) {
     int fd = -1;
-    assert(rbipc_enable_eventfd(NULL, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_set_eventfd(NULL, 5) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_eventfd(NULL, &fd) == RBIPC_ERR_INVAL);
-    assert(rbipc_eventfd_drain(NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_enable_eventfd(nullptr, &fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_set_eventfd(nullptr, 5) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_eventfd(nullptr, &fd) == RBIPC_ERR_INVAL);
+    assert(rbipc_eventfd_drain(nullptr) == RBIPC_ERR_INVAL);
 
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 8, 128, &ring) == RBIPC_OK);
-    assert(rbipc_enable_eventfd(ring, NULL) == RBIPC_ERR_INVAL);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 128, &ring) == RBIPC_OK);
+    assert(rbipc_enable_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_set_eventfd(ring, -1) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_eventfd(ring, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
 
     /* Before enabling, querying fd should return RBIPC_ERR_NOTSUP */
     assert(rbipc_get_eventfd(ring, &fd) == RBIPC_ERR_NOTSUP);
@@ -184,7 +184,7 @@ static void test_strerror_coverage(void) {
     const size_t num_codes = sizeof(codes) / sizeof(codes[0]);
     for (size_t i = 0; i < num_codes; ++i) {
         const char *msg = rbipc_strerror(codes[i]);
-        assert(msg != NULL);
+        assert(msg != nullptr);
         assert(strlen(msg) > 0);
     }
 }

@@ -305,7 +305,7 @@ int rbipc_sync_wait_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
                                _Atomic uint32_t *futex_word,
                                _Atomic uint32_t *futex_waiters) {
     return rbipc_sync_wait_registered_or_shutdown(state, futex_word,
-                                                  futex_waiters, NULL);
+                                                  futex_waiters, nullptr);
 }
 
 /**

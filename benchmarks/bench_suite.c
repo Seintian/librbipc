@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
             strcmp(argv[i], "--strict-latency") == 0) {
             strict_regression = true;
         } else if (strncmp(argv[i], "--p99-threshold=", 16) == 0) {
-            char *endp = NULL;
+            char *endp = nullptr;
             errno = 0;
             unsigned long v = strtoul(argv[i] + 16, &endp, 10);
             if (errno == 0 && endp != argv[i] + 16 && *endp == '\0' &&
@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
                 custom_p99_9_us = (uint32_t)v;
             }
         } else if (strncmp(argv[i], "--max-threshold=", 16) == 0) {
-            char *endp = NULL;
+            char *endp = nullptr;
             errno = 0;
             unsigned long v = strtoul(argv[i] + 16, &endp, 10);
             if (errno == 0 && endp != argv[i] + 16 && *endp == '\0' &&

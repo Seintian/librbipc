@@ -21,10 +21,10 @@ struct lmax_ring {
 lmax_ring_t *lmax_ring_alloc(uint32_t cap) {
     assert((cap & (cap - 1)) == 0);
     size_t sz = sizeof(lmax_ring_t) + cap * sizeof(uintptr_t);
-    lmax_ring_t *d = (lmax_ring_t *)mmap(NULL, sz, PROT_READ | PROT_WRITE,
+    lmax_ring_t *d = (lmax_ring_t *)mmap(nullptr, sz, PROT_READ | PROT_WRITE,
                                          MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (d == MAP_FAILED)
-        return NULL;
+        return nullptr;
     atomic_init(&d->prod_cursor, -1);
     atomic_init(&d->prod_claim, -1);
     atomic_init(&d->work_sequence, -1);
@@ -140,7 +140,7 @@ static inline bool lmax_consume(lmax_ring_t *d, int64_t max_seq, uintptr_t *out,
                     counter--;
                     sched_yield();
                 } else {
-                    nanosleep(&ts, NULL);
+                    nanosleep(&ts, nullptr);
                 }
             }
             break;
@@ -235,7 +235,7 @@ static void *lmax_tput_worker(void *p) {
         lmax_consume(a->d, (int64_t)g_tput_iters, &val, a->strat);
     }
     atomic_store_explicit(a->done, true, memory_order_release);
-    return NULL;
+    return nullptr;
 }
 
 double run_lmax_tput(lmax_ring_t *d, lmax_strat_t strat) {
@@ -243,14 +243,14 @@ double run_lmax_tput(lmax_ring_t *d, lmax_strat_t strat) {
     lmax_th_arg_t arg = {d, strat, &start, &done};
 
     pthread_t th;
-    pthread_create(&th, NULL, lmax_tput_worker, &arg);
+    pthread_create(&th, nullptr, lmax_tput_worker, &arg);
 
     uint64_t t0 = idle_get_ns();
     atomic_store_explicit(&start, true, memory_order_release);
     for (uint64_t i = 0; i < g_tput_iters; i++) {
         lmax_publish(d, (int64_t)i, (uintptr_t)i, strat);
     }
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t t1 = idle_get_ns();
 
     double sec = (double)(t1 - t0) / 1e9;
@@ -275,7 +275,7 @@ static void *lmax_lat_worker(void *p) {
             break;
         lmax_publish(a->ba, seq++, val, a->strat);
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_lmax_lat(lmax_ring_t *ab, lmax_ring_t *ba, lmax_strat_t strat,
@@ -284,7 +284,7 @@ void run_lmax_lat(lmax_ring_t *ab, lmax_ring_t *ba, lmax_strat_t strat,
     lmax_lat_arg_t arg = {ab, ba, strat, &stop};
 
     pthread_t th;
-    pthread_create(&th, NULL, lmax_lat_worker, &arg);
+    pthread_create(&th, nullptr, lmax_lat_worker, &arg);
 
     uintptr_t resp;
     for (uint64_t i = 0; i < g_lat_iters; i++) {
@@ -296,7 +296,7 @@ void run_lmax_lat(lmax_ring_t *ab, lmax_ring_t *ba, lmax_strat_t strat,
     }
     atomic_store_explicit(&stop, true, memory_order_release);
     lmax_publish(ab, (int64_t)g_lat_iters, UINTPTR_MAX, strat);
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 /* Wakeup */
@@ -317,7 +317,7 @@ static void *lmax_wake_worker(void *p) {
             break;
         atomic_store_explicit(a->recv_ts, now, memory_order_release);
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_lmax_wake(lmax_ring_t *d, lmax_strat_t strat, uint64_t *wake_samples) {
@@ -326,13 +326,13 @@ void run_lmax_wake(lmax_ring_t *d, lmax_strat_t strat, uint64_t *wake_samples) {
     lmax_wake_arg_t arg = {d, strat, &stop, &recv_ts};
 
     pthread_t th;
-    pthread_create(&th, NULL, lmax_wake_worker, &arg);
+    pthread_create(&th, nullptr, lmax_wake_worker, &arg);
 
     struct timespec sleep_gap = {
         .tv_sec = (time_t)(g_wake_gap_ns / 1000000000ULL),
         .tv_nsec = (long)(g_wake_gap_ns % 1000000000ULL)};
     for (uint64_t i = 0; i < g_wake_iters; i++) {
-        nanosleep(&sleep_gap, NULL);
+        nanosleep(&sleep_gap, nullptr);
         atomic_store_explicit(&recv_ts, 0, memory_order_relaxed);
         uint64_t send_ts = idle_get_ns();
         lmax_publish(d, (int64_t)i, (uintptr_t)i, strat);
@@ -345,7 +345,7 @@ void run_lmax_wake(lmax_ring_t *d, lmax_strat_t strat, uint64_t *wake_samples) {
 
     atomic_store_explicit(&stop, true, memory_order_release);
     lmax_publish(d, (int64_t)g_wake_iters, UINTPTR_MAX, strat);
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 /* Idle CPU */
@@ -374,7 +374,7 @@ static void *lmax_idle_worker(void *p) {
             sched_yield();
         } else if (a->strat == LMAX_STRAT_SLEEPING) {
             struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000};
-            nanosleep(&ts, NULL);
+            nanosleep(&ts, nullptr);
         } else {
             pthread_mutex_lock(&a->d->mutex);
             atomic_store_explicit(&a->d->signal_needed, true,
@@ -397,7 +397,7 @@ static void *lmax_idle_worker(void *p) {
                           memory_order_release);
     *(a->vol_ctx) = ru1.ru_nvcsw - ru0.ru_nvcsw;
     *(a->invol_ctx) = ru1.ru_nivcsw - ru0.ru_nivcsw;
-    return NULL;
+    return nullptr;
 }
 
 double measure_lmax_idle_cpu(lmax_ring_t *d, lmax_strat_t strat, long *vol_ctx,
@@ -408,17 +408,17 @@ double measure_lmax_idle_cpu(lmax_ring_t *d, lmax_strat_t strat, long *vol_ctx,
                            vol_ctx, invol_ctx};
 
     pthread_t th;
-    pthread_create(&th, NULL, lmax_idle_worker, &arg);
+    pthread_create(&th, nullptr, lmax_idle_worker, &arg);
 
     uint64_t w0 = idle_get_ns();
     atomic_store_explicit(&start, true, memory_order_release);
     struct timespec sleep_sec = {
         .tv_sec = (time_t)(g_idle_obs_ns / 1000000000ULL),
         .tv_nsec = (long)(g_idle_obs_ns % 1000000000ULL)};
-    nanosleep(&sleep_sec, NULL);
+    nanosleep(&sleep_sec, nullptr);
     atomic_store_explicit(&stop, true, memory_order_release);
 
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t w1 = idle_get_ns();
 
     double wall_ns = (double)(w1 - w0);

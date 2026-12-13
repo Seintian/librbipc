@@ -84,7 +84,7 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
     if (ring->is_trusted) {
         if (ring->is_packed && RBIPC_UNLIKELY(rbipc_slot_unpack_state(seq) ==
                                               RBIPC_SLOT_POISONED)) {
-            *out_buf = NULL;
+            *out_buf = nullptr;
             *out_len = 0;
             return RBIPC_ERR_POISONED;
         }
@@ -101,7 +101,7 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
     if (ring->is_packed) {
         if (RBIPC_UNLIKELY(rbipc_slot_unpack_state(seq) ==
                            RBIPC_SLOT_POISONED)) {
-            *out_buf = NULL;
+            *out_buf = nullptr;
             *out_len = 0;
             return RBIPC_ERR_POISONED;
         }
@@ -135,7 +135,7 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
      * RBIPC_ERR_POISONED so the caller releases it instead of leaking the
      * claimed read_ticket. */
     rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-    *out_buf = NULL;
+    *out_buf = nullptr;
     *out_len = 0;
     return RBIPC_ERR_POISONED;
 }
@@ -211,7 +211,7 @@ static int rbipc_io_handle_write_backoff(
     uint32_t idx = (uint32_t)(t_ticket & ring->cached_capacity_mask);
     if (!ring->is_trusted) {
         rbipc_audit_recover_dead_consumer_ex(
-            hdr, slot, t_ticket, ring->is_soa ? &ring->soa_seqs[idx] : NULL);
+            hdr, slot, t_ticket, ring->is_soa ? &ring->soa_seqs[idx] : nullptr);
     }
     _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     uint64_t initial_seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
@@ -293,7 +293,7 @@ static int rbipc_io_handle_read_backoff(
     uint32_t idx = (uint32_t)(t & ring->cached_capacity_mask);
     if (!ring->is_trusted) {
         rbipc_audit_recover_dead_producer_ex(
-            hdr, slot, t, ring->is_soa ? &ring->soa_seqs[idx] : NULL);
+            hdr, slot, t, ring->is_soa ? &ring->soa_seqs[idx] : nullptr);
     }
 
     if (RBIPC_UNLIKELY(rbipc_ring_is_drained_on_shutdown(hdr, t))) {
@@ -349,7 +349,7 @@ static int rbipc_io_handle_read_backoff(
     /* Unified ticket-hole audit & healing */
     if (!ring->is_trusted) {
         rbipc_audit_check_and_heal_ticket_hole_ex(
-            hdr, slot, ring->is_soa ? &ring->soa_seqs[idx] : NULL, t,
+            hdr, slot, ring->is_soa ? &ring->soa_seqs[idx] : nullptr, t,
             sync_state);
     }
 
@@ -888,7 +888,7 @@ int rbipc_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_ERR_INVAL;
     }
 
-    void *slot_buf = NULL;
+    void *slot_buf = nullptr;
     uint64_t ticket = 0;
     int rc =
         rbipc_reserve_write_timeout(ring, len, timeout_ns, &slot_buf, &ticket);
@@ -922,7 +922,7 @@ int rbipc_read_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_ERR_INVAL;
     }
 
-    const void *slot_buf = NULL;
+    const void *slot_buf = nullptr;
     uint32_t actual_len = 0;
     uint64_t ticket = 0;
     int rc = rbipc_read_acquire_timeout(ring, timeout_ns, &slot_buf,

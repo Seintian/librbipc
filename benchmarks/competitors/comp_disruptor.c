@@ -18,10 +18,10 @@ struct disruptor_ring {
 disruptor_ring_t *disruptor_alloc(uint32_t cap) {
     assert((cap & (cap - 1)) == 0);
     size_t sz = sizeof(disruptor_ring_t) + cap * sizeof(uintptr_t);
-    void *m = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS,
-                   -1, 0);
+    void *m = mmap(nullptr, sz, PROT_READ | PROT_WRITE,
+                   MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (m == MAP_FAILED)
-        return NULL;
+        return nullptr;
     disruptor_ring_t *d = (disruptor_ring_t *)m;
     atomic_init(&d->prod_cursor, -1);
     atomic_init(&d->prod_claim, -1);

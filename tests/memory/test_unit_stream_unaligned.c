@@ -64,15 +64,15 @@ static void test_streaming_exhaustive_sizes(void) {
 static void test_streaming_defensive_nulls(void) {
     uint8_t dummy_dst[64] = {};
     uint8_t dummy_src[64] = {};
-    assert(rbipc_stream_copy(NULL, dummy_src, 64) == RBIPC_ERR_INVAL);
-    assert(rbipc_stream_copy(dummy_dst, NULL, 64) == RBIPC_ERR_INVAL);
-    assert(rbipc_stream_copy(NULL, NULL, 64) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(nullptr, dummy_src, 64) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(dummy_dst, nullptr, 64) == RBIPC_ERR_INVAL);
+    assert(rbipc_stream_copy(nullptr, nullptr, 64) == RBIPC_ERR_INVAL);
     assert(rbipc_stream_copy(dummy_dst, dummy_src, 0) == RBIPC_OK);
 }
 
 static void test_write_stream_lifecycle(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 8, 512, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 512, &ring) == RBIPC_OK);
 
     uint8_t payload[512];
     for (size_t i = 0; i < sizeof(payload); ++i) {
@@ -88,7 +88,7 @@ static void test_write_stream_lifecycle(void) {
     assert(ticket == 0);
 
     /* Consume zero-length message */
-    const void *empty_data = NULL;
+    const void *empty_data = nullptr;
     uint32_t empty_len = 999;
     uint64_t empty_ticket = 999;
     assert(rbipc_read_acquire(ring, &empty_data, &empty_len, &empty_ticket) ==
@@ -102,7 +102,7 @@ static void test_write_stream_lifecycle(void) {
     assert(ticket == 1);
 
     /* Read back and verify exact payload */
-    const void *data = NULL;
+    const void *data = nullptr;
     uint32_t len = 0;
     uint64_t rticket = 0;
     assert(rbipc_read_acquire(ring, &data, &len, &rticket) == RBIPC_OK);

@@ -15,7 +15,7 @@
 
 static void test_batch_validation(void) {
     rbipc_destroy(BATCH_RING_NAME);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc =
         rbipc_create(BATCH_RING_NAME, BATCH_CAPACITY, BATCH_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -28,30 +28,34 @@ static void test_batch_validation(void) {
     uint32_t lens[16] = {};
 
     /* NULL / invalid argument tests */
-    assert(rbipc_reserve_write_batch(NULL, 4, iovecs, &reserved) ==
+    assert(rbipc_reserve_write_batch(nullptr, 4, iovecs, &reserved) ==
            RBIPC_ERR_INVAL);
     assert(rbipc_reserve_write_batch(ring, 0, iovecs, &reserved) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_reserve_write_batch(ring, 4, NULL, &reserved) ==
+    assert(rbipc_reserve_write_batch(ring, 4, nullptr, &reserved) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_reserve_write_batch(ring, 4, iovecs, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_reserve_write_batch(ring, 4, iovecs, nullptr) ==
+           RBIPC_ERR_INVAL);
 
-    assert(rbipc_commit_write_batch(NULL, 4, tickets, lens) == RBIPC_ERR_INVAL);
+    assert(rbipc_commit_write_batch(nullptr, 4, tickets, lens) ==
+           RBIPC_ERR_INVAL);
     assert(rbipc_commit_write_batch(ring, 0, tickets, lens) == RBIPC_ERR_INVAL);
-    assert(rbipc_commit_write_batch(ring, 4, NULL, lens) == RBIPC_ERR_INVAL);
-    assert(rbipc_commit_write_batch(ring, 4, tickets, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_commit_write_batch(ring, 4, nullptr, lens) == RBIPC_ERR_INVAL);
+    assert(rbipc_commit_write_batch(ring, 4, tickets, nullptr) ==
+           RBIPC_ERR_INVAL);
 
-    assert(rbipc_read_acquire_batch(NULL, 4, rovecs, &acquired) ==
+    assert(rbipc_read_acquire_batch(nullptr, 4, rovecs, &acquired) ==
            RBIPC_ERR_INVAL);
     assert(rbipc_read_acquire_batch(ring, 0, rovecs, &acquired) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_read_acquire_batch(ring, 4, NULL, &acquired) ==
+    assert(rbipc_read_acquire_batch(ring, 4, nullptr, &acquired) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_read_acquire_batch(ring, 4, rovecs, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_acquire_batch(ring, 4, rovecs, nullptr) ==
+           RBIPC_ERR_INVAL);
 
-    assert(rbipc_read_release_batch(NULL, 4, tickets) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_release_batch(nullptr, 4, tickets) == RBIPC_ERR_INVAL);
     assert(rbipc_read_release_batch(ring, 0, tickets) == RBIPC_ERR_INVAL);
-    assert(rbipc_read_release_batch(ring, 4, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_read_release_batch(ring, 4, nullptr) == RBIPC_ERR_INVAL);
 
     /* Commit with invalid length exceeding slot size */
     lens[0] = rbipc_get_slot_size(ring) + 100;
@@ -62,7 +66,7 @@ static void test_batch_validation(void) {
 }
 
 static void test_batch_roundtrip(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc =
         rbipc_create(BATCH_RING_NAME, BATCH_CAPACITY, BATCH_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -80,7 +84,7 @@ static void test_batch_roundtrip(void) {
     uint32_t lens[16];
 
     for (uint32_t i = 0; i < batch_size; ++i) {
-        assert(iovecs[i].buf != NULL);
+        assert(iovecs[i].buf != nullptr);
         assert(iovecs[i].ticket == i);
         assert(iovecs[i].max_len >= BATCH_SLOT_SIZE);
 
@@ -107,7 +111,7 @@ static void test_batch_roundtrip(void) {
     for (uint32_t i = 0; i < 8; ++i) {
         char expected[64];
         snprintf(expected, sizeof(expected), "BATCH_MESSAGE_%u", i);
-        assert(rovecs[i].buf != NULL);
+        assert(rovecs[i].buf != nullptr);
         assert(rovecs[i].len == strlen(expected) + 1);
         assert(strcmp((const char *)rovecs[i].buf, expected) == 0);
         assert(rovecs[i].ticket == i);
@@ -126,7 +130,7 @@ static void test_batch_roundtrip(void) {
     for (uint32_t i = 0; i < 8; ++i) {
         char expected[64];
         snprintf(expected, sizeof(expected), "BATCH_MESSAGE_%u", i + 8);
-        assert(rovecs[i].buf != NULL);
+        assert(rovecs[i].buf != nullptr);
         assert(rovecs[i].len == strlen(expected) + 1);
         assert(strcmp((const char *)rovecs[i].buf, expected) == 0);
         assert(rovecs[i].ticket == i + 8);
@@ -152,9 +156,9 @@ static void test_batch_roundtrip(void) {
     rc = rbipc_read_acquire_batch(ring, 2, rovecs, &acquired);
     assert(rc == RBIPC_OK);
     assert(acquired == 2);
-    assert(rovecs[0].buf != NULL);
+    assert(rovecs[0].buf != nullptr);
     assert(rovecs[0].len == 15);
-    assert(rovecs[1].buf == NULL); /* Poisoned slot */
+    assert(rovecs[1].buf == nullptr); /* Poisoned slot */
     assert(rovecs[1].len == 0);
 
     uint64_t rel_tickets[2] = {rovecs[0].ticket, rovecs[1].ticket};
@@ -167,7 +171,7 @@ static void test_batch_roundtrip(void) {
 static void test_batch_nonblock_and_timeout(void) {
     rbipc_destroy(BATCH_RING_NAME);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc =
         rbipc_create(BATCH_RING_NAME, BATCH_CAPACITY, BATCH_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -238,7 +242,7 @@ static void test_batch_nonblock_and_timeout(void) {
 
 static void test_batch_vector_scanning(void) {
     rbipc_destroy(BATCH_RING_NAME);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc =
         rbipc_create(BATCH_RING_NAME, BATCH_CAPACITY, BATCH_SLOT_SIZE, &ring);
     assert(rc == RBIPC_OK);
@@ -308,11 +312,11 @@ static void test_batch_vector_scanning(void) {
 }
 
 static void test_batch_soa_contiguous_simd(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |
                      RBIPC_FLAG_SOA;
-    int rc =
-        rbipc_create_ex(NULL, BATCH_CAPACITY, BATCH_SLOT_SIZE, flags, 0, &ring);
+    int rc = rbipc_create_ex(nullptr, BATCH_CAPACITY, BATCH_SLOT_SIZE, flags, 0,
+                             &ring);
     assert(rc == RBIPC_OK);
     assert(rbipc_ring_is_soa(ring));
 
@@ -357,8 +361,8 @@ static void test_batch_soa_all_tiers_and_stats(void) {
     };
 
     for (size_t f = 0; f < sizeof(flag_sets) / sizeof(flag_sets[0]); ++f) {
-        rbipc_ring_t *ring = NULL;
-        assert(rbipc_create_ex(NULL, BATCH_CAPACITY, BATCH_SLOT_SIZE,
+        rbipc_ring_t *ring = nullptr;
+        assert(rbipc_create_ex(nullptr, BATCH_CAPACITY, BATCH_SLOT_SIZE,
                                flag_sets[f], 0, &ring) == RBIPC_OK);
         assert(rbipc_ring_is_soa(ring));
 
@@ -399,11 +403,11 @@ static void test_batch_soa_all_tiers_and_stats(void) {
 
         /* Verify single-slot abort_write + read returns RBIPC_ERR_POISONED on
          * packed trusted & zero-trust modes */
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t wt = 0;
         assert(rbipc_reserve_write(ring, 16, &wbuf, &wt) == RBIPC_OK);
         assert(rbipc_abort_write(ring, wt) == RBIPC_OK);
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rt = 0;
         int rrc = rbipc_read_acquire(ring, &rbuf, &rlen, &rt);

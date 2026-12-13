@@ -33,7 +33,7 @@
  * @return true if @p ptr is non-null, false otherwise.
  */
 RBIPC_INLINE RBIPC_CONST bool rbipc_is_valid_ptr(const void *ptr) {
-    return ptr != NULL;
+    return ptr != nullptr;
 }
 
 /**
@@ -43,7 +43,7 @@ RBIPC_INLINE RBIPC_CONST bool rbipc_is_valid_ptr(const void *ptr) {
  * @return true if @p ptr is NULL, false otherwise.
  */
 RBIPC_INLINE RBIPC_CONST bool rbipc_is_null(const void *ptr) {
-    return ptr == NULL;
+    return ptr == nullptr;
 }
 
 /**
@@ -447,7 +447,7 @@ RBIPC_INLINE bool rbipc_ring_is_drained_on_shutdown(
  */
 RBIPC_INLINE RBIPC_PURE bool rbipc_sync_has_deadline(
     const rbipc_sync_state_t *state) {
-    return state != NULL && state->has_deadline;
+    return state != nullptr && state->has_deadline;
 }
 
 /**
@@ -473,7 +473,7 @@ RBIPC_INLINE RBIPC_PURE bool rbipc_sync_is_expired(
  * @return true if waiter count > 0, false otherwise.
  */
 RBIPC_INLINE bool rbipc_sync_has_waiters(const _Atomic uint32_t *waiters) {
-    return waiters != NULL &&
+    return waiters != nullptr &&
            atomic_load_explicit(waiters, memory_order_acquire) > 0;
 }
 

@@ -51,7 +51,7 @@ static void *inv_producer_thread(void *arg) {
         int rc = rbipc_write(ring, payload, sizeof(payload));
         assert(rc == RBIPC_OK);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *inv_consumer_thread(void *arg) {
@@ -73,15 +73,15 @@ static void *inv_consumer_thread(void *arg) {
         atomic_fetch_add_explicit(&g_last_observed_read_ticket, 1,
                                   memory_order_relaxed);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void test_formal_invariants_under_concurrency(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_SHM_ANON;
     int rc =
-        rbipc_create_ex(NULL, INV_CAPACITY, INV_SLOT_SIZE, flags, 0, &ring);
+        rbipc_create_ex(nullptr, INV_CAPACITY, INV_SLOT_SIZE, flags, 0, &ring);
     assert(rc == RBIPC_OK);
 
     pthread_t producers[INV_PRODUCERS];
@@ -99,21 +99,23 @@ static void test_formal_invariants_under_concurrency(void) {
         cons_ctx[i].ring = ring;
         cons_ctx[i].thread_id = (uint32_t)i;
         cons_ctx[i].count = items_per_consumer;
-        pthread_create(&consumers[i], NULL, inv_consumer_thread, &cons_ctx[i]);
+        pthread_create(&consumers[i], nullptr, inv_consumer_thread,
+                       &cons_ctx[i]);
     }
 
     for (int i = 0; i < INV_PRODUCERS; ++i) {
         prod_ctx[i].ring = ring;
         prod_ctx[i].thread_id = (uint32_t)i;
         prod_ctx[i].count = INV_ITEMS_PER_PRODUCER;
-        pthread_create(&producers[i], NULL, inv_producer_thread, &prod_ctx[i]);
+        pthread_create(&producers[i], nullptr, inv_producer_thread,
+                       &prod_ctx[i]);
     }
 
     for (int i = 0; i < INV_PRODUCERS; ++i) {
-        pthread_join(producers[i], NULL);
+        pthread_join(producers[i], nullptr);
     }
     for (int i = 0; i < INV_CONSUMERS; ++i) {
-        pthread_join(consumers[i], NULL);
+        pthread_join(consumers[i], nullptr);
     }
 
     /* Verify Invariant 1 (Strict Monotonic Ticket Ordering) */
@@ -136,7 +138,7 @@ static void test_formal_invariants_under_concurrency(void) {
     }
 
     /* Verify Invariant 3 (Cooperative helping state is cleanly quiescent) */
-    assert(ring->help_slots != NULL);
+    assert(ring->help_slots != nullptr);
     for (uint32_t i = 0; i < RBIPC_HELP_MAX_PEERS; ++i) {
         uint32_t st = atomic_load_explicit(&ring->help_slots[i].state,
                                            memory_order_acquire);

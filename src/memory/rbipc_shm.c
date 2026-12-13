@@ -237,7 +237,7 @@ bool rbipc_shm_hugetlb_available(void) {
 
     bool ok = false;
     if (ftruncate(fd, (off_t)hps) == 0) {
-        void *p = mmap(NULL, hps, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        void *p = mmap(nullptr, hps, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (p != MAP_FAILED) {
             ok = true;
             munmap(p, hps);
@@ -394,7 +394,7 @@ int rbipc_shm_create_ex(const char *RBIPC_RESTRICT name, size_t total_size,
     } else {
         /* Anonymous is the default if user does not emit an explicit choice
          * (name == NULL) */
-        is_named = (name != NULL);
+        is_named = (name != nullptr);
     }
 
     int fd = -1;

@@ -144,7 +144,7 @@ int main(void) {
     /* Allocate 1 MiB (+ 64-byte padding for unaligned offsets) 64-byte aligned
      * buffer */
     size_t max_buf_size = 1024 * 1024 + 64;
-    uint8_t *raw_buf = NULL;
+    uint8_t *raw_buf = nullptr;
     int ret = posix_memalign((void **)&raw_buf, 64, max_buf_size);
     if (ret != 0 || !raw_buf) {
         fprintf(stderr, "Failed to allocate aligned memory buffer\n");

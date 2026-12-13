@@ -18,7 +18,7 @@ static void *mpmc_prod_thread(void *arg) {
     uint32_t count = targ->count;
 
     for (uint32_t i = 0; i < count; ++i) {
-        void *buf = NULL;
+        void *buf = nullptr;
         uint64_t ticket = 0;
         int rc = rbipc_reserve_write(ring, 64, &buf, &ticket);
         assert(rc == RBIPC_OK);
@@ -26,7 +26,7 @@ static void *mpmc_prod_thread(void *arg) {
         rc = rbipc_commit_write(ring, ticket, 64);
         assert(rc == RBIPC_OK);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *mpmc_cons_thread(void *arg) {
@@ -36,7 +36,7 @@ static void *mpmc_cons_thread(void *arg) {
 
     while (atomic_load_explicit(&g_mpmc_consumed, memory_order_relaxed) <
            total) {
-        const void *buf = NULL;
+        const void *buf = nullptr;
         uint32_t len = 0;
         uint64_t ticket = 0;
         int rc =
@@ -51,15 +51,15 @@ static void *mpmc_cons_thread(void *arg) {
         atomic_fetch_add_explicit(&g_mpmc_consumed, 1, memory_order_relaxed);
         rbipc_read_release(ring, ticket);
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total,
                     mpmc_result_t *out_res) {
     atomic_init(&g_mpmc_consumed, 0);
 
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 1024, 64, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 1024, 64, &ring) == RBIPC_OK);
 
     pthread_t prods[np];
     pthread_t cons[nc];
@@ -71,17 +71,17 @@ void run_bench_mpmc(uint32_t np, uint32_t nc, uint32_t total,
     uint64_t t0 = get_time_ns();
 
     for (uint32_t i = 0; i < nc; ++i) {
-        pthread_create(&cons[i], NULL, mpmc_cons_thread, &carg);
+        pthread_create(&cons[i], nullptr, mpmc_cons_thread, &carg);
     }
     for (uint32_t i = 0; i < np; ++i) {
-        pthread_create(&prods[i], NULL, mpmc_prod_thread, &parg);
+        pthread_create(&prods[i], nullptr, mpmc_prod_thread, &parg);
     }
 
     for (uint32_t i = 0; i < np; ++i) {
-        pthread_join(prods[i], NULL);
+        pthread_join(prods[i], nullptr);
     }
     for (uint32_t i = 0; i < nc; ++i) {
-        pthread_join(cons[i], NULL);
+        pthread_join(cons[i], nullptr);
     }
 
     uint64_t t1 = get_time_ns();

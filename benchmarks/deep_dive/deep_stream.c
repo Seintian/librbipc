@@ -9,7 +9,7 @@
 void run_stream_store_bench(uint32_t payload_size, int iterations,
                             stream_store_bench_t *out) {
     rbipc_destroy(DEEP_SHM_A);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(DEEP_SHM_A, 64, payload_size, &ring) == RBIPC_OK);
 
     void *src_buffer = malloc(payload_size);
@@ -18,14 +18,14 @@ void run_stream_store_bench(uint32_t payload_size, int iterations,
     /* Test 1: Standard write (memcpy) */
     uint64_t t0 = get_time_ns();
     for (int i = 0; i < iterations; ++i) {
-        void *wbuf = NULL;
+        void *wbuf = nullptr;
         uint64_t wticket = 0;
         assert(rbipc_reserve_write(ring, payload_size, &wbuf, &wticket) ==
                RBIPC_OK);
         memcpy(wbuf, src_buffer, payload_size);
         assert(rbipc_commit_write(ring, wticket, payload_size) == RBIPC_OK);
 
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);
@@ -45,7 +45,7 @@ void run_stream_store_bench(uint32_t payload_size, int iterations,
             rbipc_write_stream(ring, src_buffer, payload_size, &stream_ticket);
         assert(rc == RBIPC_OK);
 
-        const void *rbuf = NULL;
+        const void *rbuf = nullptr;
         uint32_t rlen = 0;
         uint64_t rticket = 0;
         assert(rbipc_read_acquire(ring, &rbuf, &rlen, &rticket) == RBIPC_OK);

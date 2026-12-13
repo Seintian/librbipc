@@ -56,7 +56,7 @@ static void *rbipc_tput_worker(void *p) {
         rbipc_read_release(a->r, ticket);
     }
     atomic_store_explicit(a->done, true, memory_order_release);
-    return NULL;
+    return nullptr;
 }
 
 double run_rbipc_tput(rbipc_env_t *env) {
@@ -64,7 +64,7 @@ double run_rbipc_tput(rbipc_env_t *env) {
     rbipc_th_arg_t arg = {env->ring_ab_cons, &start, &done};
 
     pthread_t th;
-    pthread_create(&th, NULL, rbipc_tput_worker, &arg);
+    pthread_create(&th, nullptr, rbipc_tput_worker, &arg);
 
     uint64_t t0 = idle_get_ns();
     atomic_store_explicit(&start, true, memory_order_release);
@@ -76,7 +76,7 @@ double run_rbipc_tput(rbipc_env_t *env) {
             idle_cpu_pause();
         rbipc_commit_write(env->ring_ab_prod, wtick, MSG_PAYLOAD_SIZE);
     }
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t t1 = idle_get_ns();
 
     double sec = (double)(t1 - t0) / 1e9;
@@ -108,7 +108,7 @@ static void *rbipc_lat_worker(void *p) {
             rbipc_read_release(a->ab, rtick);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_rbipc_lat(rbipc_env_t *env, uint64_t *samples) {
@@ -116,7 +116,7 @@ void run_rbipc_lat(rbipc_env_t *env, uint64_t *samples) {
     rbipc_lat_arg_t arg = {env->ring_ab_cons, env->ring_ba_prod, &stop};
 
     pthread_t th;
-    pthread_create(&th, NULL, rbipc_lat_worker, &arg);
+    pthread_create(&th, nullptr, rbipc_lat_worker, &arg);
 
     const void *rbuf;
     uint32_t rlen;
@@ -141,7 +141,7 @@ void run_rbipc_lat(rbipc_env_t *env, uint64_t *samples) {
     while (rbipc_reserve_write(env->ring_ab_prod, 0, &wbuf, &wtick) != RBIPC_OK)
         idle_cpu_pause();
     rbipc_commit_write(env->ring_ab_prod, wtick, 0);
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 typedef struct {
@@ -166,7 +166,7 @@ static void *rbipc_wake_worker(void *p) {
             rbipc_read_release(a->r, ticket);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_rbipc_wake(rbipc_env_t *env, uint64_t *wake_samples) {
@@ -175,7 +175,7 @@ void run_rbipc_wake(rbipc_env_t *env, uint64_t *wake_samples) {
     rbipc_wake_arg_t arg = {env->ring_ab_cons, &stop, &recv_ts};
 
     pthread_t th;
-    pthread_create(&th, NULL, rbipc_wake_worker, &arg);
+    pthread_create(&th, nullptr, rbipc_wake_worker, &arg);
 
     void *wbuf;
     uint64_t wtick;
@@ -183,7 +183,7 @@ void run_rbipc_wake(rbipc_env_t *env, uint64_t *wake_samples) {
         .tv_sec = (time_t)(g_wake_gap_ns / 1000000000ULL),
         .tv_nsec = (long)(g_wake_gap_ns % 1000000000ULL)};
     for (uint64_t i = 0; i < g_wake_iters; i++) {
-        nanosleep(&sleep_gap, NULL);
+        nanosleep(&sleep_gap, nullptr);
         atomic_store_explicit(&recv_ts, 0, memory_order_relaxed);
         uint64_t send_ts = idle_get_ns();
         int rres = rbipc_reserve_write(env->ring_ab_prod, MSG_PAYLOAD_SIZE,
@@ -201,7 +201,7 @@ void run_rbipc_wake(rbipc_env_t *env, uint64_t *wake_samples) {
     while (rbipc_reserve_write(env->ring_ab_prod, 0, &wbuf, &wtick) != RBIPC_OK)
         idle_cpu_pause();
     rbipc_commit_write(env->ring_ab_prod, wtick, 0);
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 typedef struct {
@@ -239,7 +239,7 @@ static void *rbipc_idle_worker(void *p) {
                           memory_order_release);
     *(a->vol_ctx) = ru1.ru_nvcsw - ru0.ru_nvcsw;
     *(a->invol_ctx) = ru1.ru_nivcsw - ru0.ru_nivcsw;
-    return NULL;
+    return nullptr;
 }
 
 double measure_rbipc_idle_cpu(rbipc_env_t *env, long *vol_ctx,
@@ -250,17 +250,17 @@ double measure_rbipc_idle_cpu(rbipc_env_t *env, long *vol_ctx,
                             &cpu_time_spent,   vol_ctx, invol_ctx};
 
     pthread_t th;
-    pthread_create(&th, NULL, rbipc_idle_worker, &arg);
+    pthread_create(&th, nullptr, rbipc_idle_worker, &arg);
 
     uint64_t w0 = idle_get_ns();
     atomic_store_explicit(&start, true, memory_order_release);
     struct timespec sleep_sec = {
         .tv_sec = (time_t)(g_idle_obs_ns / 1000000000ULL),
         .tv_nsec = (long)(g_idle_obs_ns % 1000000000ULL)};
-    nanosleep(&sleep_sec, NULL);
+    nanosleep(&sleep_sec, nullptr);
     atomic_store_explicit(&stop, true, memory_order_release);
 
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t w1 = idle_get_ns();
 
     double wall_ns = (double)(w1 - w0);

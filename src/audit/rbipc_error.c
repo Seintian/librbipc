@@ -62,7 +62,7 @@ static void rbipc_strerror_sys(int sys_errno, char *out, size_t out_size) {
     }
 #ifdef __USE_GNU
     char *msg = strerror_r(sys_errno, out, out_size);
-    if (msg != NULL && msg != out) {
+    if (msg != nullptr && msg != out) {
         /*
          * GNU strerror_r may return a pointer to an internal static buffer
          * instead of the caller-provided one. Copy the result out so the

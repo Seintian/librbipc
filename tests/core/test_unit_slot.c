@@ -59,11 +59,11 @@ static void test_slot_state_lifecycle(void) {
     assert(rbipc_slot_poison(&slots[1], 1) == false);
 
     /* NULL safety */
-    rbipc_slot_init_table(NULL, 0);
-    rbipc_slot_mark_reserved(NULL, 0);
-    rbipc_slot_commit(NULL, 0, 0);
-    assert(rbipc_slot_poison(NULL, 0) == false);
-    rbipc_slot_release(NULL, 0, 0);
+    rbipc_slot_init_table(nullptr, 0);
+    rbipc_slot_mark_reserved(nullptr, 0);
+    rbipc_slot_commit(nullptr, 0, 0);
+    assert(rbipc_slot_poison(nullptr, 0) == false);
+    rbipc_slot_release(nullptr, 0, 0);
 }
 
 static void test_peer_liveness(void) {
@@ -79,7 +79,7 @@ static void test_peer_liveness(void) {
     if (pid == 0) {
         _exit(0);
     }
-    waitpid(pid, NULL, 0);
+    waitpid(pid, nullptr, 0);
     /* Now pid is dead */
     assert(rbipc_slot_is_peer_alive(pid) == false);
 

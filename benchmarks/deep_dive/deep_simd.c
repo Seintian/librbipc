@@ -11,7 +11,7 @@
 
 void run_simd_scan_bench(int iterations, simd_scan_bench_t *out) {
     rbipc_destroy(DEEP_SHM_A);
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     assert(rbipc_create(DEEP_SHM_A, 1024, 64, &ring) == RBIPC_OK);
 
     uint32_t mask = ring->hdr->capacity_mask;

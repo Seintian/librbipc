@@ -62,11 +62,11 @@ int main(void) {
     assert(strcmp(buf, "Shared memory object already exists") == 0);
 
     assert(rbipc_error_format(RBIPC_ERR_SYS, ENOENT, buf, sizeof(buf)) == buf);
-    assert(strstr(buf, "System call error") != NULL);
-    assert(strstr(buf, "No such file") != NULL);
+    assert(strstr(buf, "System call error") != nullptr);
+    assert(strstr(buf, "No such file") != nullptr);
 
     /* NULL / zero size buffer safety */
-    assert(rbipc_error_format(RBIPC_ERR_SYS, 0, NULL, 0) == NULL);
+    assert(rbipc_error_format(RBIPC_ERR_SYS, 0, nullptr, 0) == nullptr);
 
     printf("[test_unit_error] All tests passed successfully.\n");
     return 0;

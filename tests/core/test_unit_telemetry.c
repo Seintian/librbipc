@@ -24,17 +24,17 @@
 static void sleep_ms(int ms) {
     struct timespec ts = {.tv_sec = ms / 1000,
                           .tv_nsec = (ms % 1000) * 1000000L};
-    nanosleep(&ts, NULL);
+    nanosleep(&ts, nullptr);
 }
 
 static void test_stats_waiter_disaggregation(void) {
     rbipc_destroy(TEST_RING_NAME);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create(TEST_RING_NAME, 16, 128, &ring);
     assert(rc == RBIPC_OK);
 
-    rbipc_ring_t *cons = NULL;
+    rbipc_ring_t *cons = nullptr;
     rc = rbipc_attach_ex(TEST_RING_NAME, RBIPC_ROLE_CONSUMER, &cons);
     assert(rc == RBIPC_OK);
 
@@ -59,8 +59,8 @@ static void test_stats_waiter_disaggregation(void) {
 }
 
 static void test_stats_backlog_tracking(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 16, 64, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 16, 64, &ring);
     assert(rc == RBIPC_OK);
 
     rbipc_stats_t stats;
@@ -111,8 +111,8 @@ static void test_stats_backlog_tracking(void) {
 }
 
 static void test_stats_lease_and_cumulative_counters(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 16, 64, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 16, 64, &ring);
     assert(rc == RBIPC_OK);
 
     /* Set lease timeout to 50ms */
@@ -129,7 +129,7 @@ static void test_stats_lease_and_cumulative_counters(void) {
     assert(stats.ticket_holes_healed == 0);
 
     /* 1. Abort a write to verify poisoned_slots_count */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t wticket = 0;
     rc = rbipc_reserve_write(ring, 32, &wbuf, &wticket);
     assert(rc == RBIPC_OK);
@@ -140,7 +140,7 @@ static void test_stats_lease_and_cumulative_counters(void) {
     assert(stats.poisoned_slots_count == 1);
 
     /* Drain the poisoned slot 0 */
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);
@@ -229,13 +229,13 @@ static void test_audit_recovery_counters(void) {
 }
 
 static void test_slot_stats_histogram(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 8, 64, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 8, 64, &ring);
     assert(rc == RBIPC_OK);
 
     rbipc_slot_stats_t ss;
-    assert(rbipc_get_slot_stats(NULL, &ss) == RBIPC_ERR_INVAL);
-    assert(rbipc_get_slot_stats(ring, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_slot_stats(nullptr, &ss) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_slot_stats(ring, nullptr) == RBIPC_ERR_INVAL);
 
     /* Initial state: all 8 slots must be EMPTY */
     assert(rbipc_get_slot_stats(ring, &ss) == RBIPC_OK);
@@ -249,7 +249,7 @@ static void test_slot_stats_histogram(void) {
     assert(ss.max_lease_elapsed_ns == 0);
 
     /* 1. Reserve one slot (state becomes RESERVED) */
-    void *wbuf1 = NULL;
+    void *wbuf1 = nullptr;
     uint64_t ticket1 = 0;
     rc = rbipc_reserve_write(ring, 32, &wbuf1, &ticket1);
     assert(rc == RBIPC_OK);
@@ -269,7 +269,7 @@ static void test_slot_stats_histogram(void) {
     assert(ss.committed_count == 1);
 
     /* 3. Reserve and abort slot 2 (state becomes POISONED) */
-    void *wbuf2 = NULL;
+    void *wbuf2 = nullptr;
     uint64_t ticket2 = 0;
     rc = rbipc_reserve_write(ring, 32, &wbuf2, &ticket2);
     assert(rc == RBIPC_OK);
@@ -283,7 +283,7 @@ static void test_slot_stats_histogram(void) {
 
     /* 4. Consumer acquires committed slot 1 with a lease enabled */
     assert(rbipc_set_lease_timeout(ring, 100000000ULL) == RBIPC_OK);
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);
@@ -308,8 +308,8 @@ static void test_slot_stats_histogram(void) {
 }
 
 static void test_slot_stats_histogram_packed(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create_ex(NULL, 8, 64, RBIPC_FLAG_PACKED, 0, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create_ex(nullptr, 8, 64, RBIPC_FLAG_PACKED, 0, &ring);
     assert(rc == RBIPC_OK);
 
     rbipc_slot_stats_t ss;
@@ -320,7 +320,7 @@ static void test_slot_stats_histogram_packed(void) {
     assert(ss.poisoned_count == 0);
 
     /* 1. Write a message and commit */
-    void *wbuf1 = NULL;
+    void *wbuf1 = nullptr;
     uint64_t ticket1 = 0;
     rc = rbipc_reserve_write(ring, 32, &wbuf1, &ticket1);
     assert(rc == RBIPC_OK);
@@ -333,7 +333,7 @@ static void test_slot_stats_histogram_packed(void) {
     assert(ss.poisoned_count == 0);
 
     /* 2. Abort a write */
-    void *wbuf2 = NULL;
+    void *wbuf2 = nullptr;
     uint64_t ticket2 = 0;
     rc = rbipc_reserve_write(ring, 32, &wbuf2, &ticket2);
     assert(rc == RBIPC_OK);
@@ -346,7 +346,7 @@ static void test_slot_stats_histogram_packed(void) {
     assert(ss.poisoned_count == 1);
 
     /* 3. Read and release message 1 */
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rticket = 0;
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);

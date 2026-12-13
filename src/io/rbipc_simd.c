@@ -438,7 +438,7 @@ RBIPC_INLINE uint32_t rbipc_simd_scan_slots(const rbipc_slot_t *slots,
     if (count < 2U) {
         return rbipc_simd_scan_scalar(slots, mask, t, count, offset, is_packed);
     }
-    static _Atomic(rbipc_simd_scan_fn) s_scanner = NULL;
+    static _Atomic(rbipc_simd_scan_fn) s_scanner = nullptr;
     rbipc_simd_scan_fn fn =
         atomic_load_explicit(&s_scanner, memory_order_relaxed);
     if (RBIPC_UNLIKELY(!fn)) {
@@ -684,7 +684,7 @@ RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
         return rbipc_simd_scan_soa_scalar(seqs, mask, t, count, offset,
                                           is_packed);
     }
-    static _Atomic(rbipc_simd_soa_fn) s_soa_scanner = NULL;
+    static _Atomic(rbipc_simd_soa_fn) s_soa_scanner = nullptr;
     rbipc_simd_soa_fn fn =
         atomic_load_explicit(&s_soa_scanner, memory_order_relaxed);
     if (RBIPC_UNLIKELY(!fn)) {

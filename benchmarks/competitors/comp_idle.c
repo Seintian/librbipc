@@ -53,7 +53,7 @@ void run_bench_idle_cpu(FILE *json_fp) {
                             .mq_maxmsg = 10,
                             .mq_msgsize = 8,
                             .mq_curmsgs = 0};
-        mq_setattr(imq, &a, NULL);
+        mq_setattr(imq, &a, nullptr);
         struct rusage ru0, ru1;
         getrusage(RUSAGE_SELF, &ru0);
         uint64_t t0 = comp_get_ns();
@@ -91,7 +91,7 @@ void run_bench_idle_cpu(FILE *json_fp) {
 
     /* librbipc: futex passive wait */
     {
-        rbipc_ring_t *ir = NULL;
+        rbipc_ring_t *ir = nullptr;
         rbipc_destroy("/rbench_idle");
         if (rbipc_create_ex("/rbench_idle", RING_CAPACITY, 72,
                             RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED, 0660,

@@ -11,22 +11,22 @@
 #include <unistd.h>
 
 static void test_pubsub_basic_multicast(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 16, 256, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 16, 256, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     /* Create 3 independent subscribers */
-    rbipc_sub_t *sub1 = NULL;
-    rbipc_sub_t *sub2 = NULL;
-    rbipc_sub_t *sub3 = NULL;
+    rbipc_sub_t *sub1 = nullptr;
+    rbipc_sub_t *sub2 = nullptr;
+    rbipc_sub_t *sub3 = nullptr;
 
     assert(rbipc_sub_create(ring, &sub1) == RBIPC_OK);
     assert(rbipc_sub_create(ring, &sub2) == RBIPC_OK);
     assert(rbipc_sub_create(ring, &sub3) == RBIPC_OK);
 
     /* Initially no messages */
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
     assert(rbipc_sub_poll(sub1, &buf, &len, &seq) == RBIPC_ERR_EMPTY);
@@ -80,10 +80,10 @@ static void test_pubsub_basic_multicast(void) {
 
 static void test_pubsub_lapped_subscriber(void) {
     /* Capacity 4 topic */
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 4, 128, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 4, 128, &ring) == RBIPC_OK);
 
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
     /* Publish 10 messages, wrapping the 4-slot ring multiple times */
@@ -95,7 +95,7 @@ static void test_pubsub_lapped_subscriber(void) {
 
     /* Subscriber was lapped: oldest available in 4-slot ring is message 6 (10 -
      * 4 = 6) */
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
 
@@ -109,7 +109,7 @@ static void test_pubsub_lapped_subscriber(void) {
     assert(strcmp((const char *)buf, "msg 6") == 0);
 
     /* Test batch polling under lag overrun */
-    rbipc_sub_t *sub_batch = NULL;
+    rbipc_sub_t *sub_batch = nullptr;
     assert(rbipc_sub_create(ring, &sub_batch) == RBIPC_OK);
     for (int i = 10; i < 20; ++i) {
         char msg[32];
@@ -132,7 +132,7 @@ static void test_pubsub_lapped_subscriber(void) {
     rbipc_sub_destroy(sub_batch);
 
     /* Test timed read under lag overrun */
-    rbipc_sub_t *sub_timed = NULL;
+    rbipc_sub_t *sub_timed = nullptr;
     assert(rbipc_sub_create(ring, &sub_timed) == RBIPC_OK);
     for (int i = 20; i < 30; ++i) {
         char msg[32];
@@ -152,10 +152,10 @@ static void test_pubsub_lapped_subscriber(void) {
 
 static void test_pubsub_batch_and_streaming(void) {
     /* Create 32-slot topic with 512-byte slot size */
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 32, 512, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 32, 512, &ring) == RBIPC_OK);
 
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
     /* 1. Test publish_batch with 8 messages */
@@ -196,7 +196,7 @@ static void test_pubsub_batch_and_streaming(void) {
            RBIPC_OK);
     assert(rbipc_sub_get_lag(sub) == 1);
 
-    const void *recv_large = NULL;
+    const void *recv_large = nullptr;
     uint32_t recv_len = 0;
     uint64_t recv_seq = 0;
     assert(rbipc_sub_poll(sub, &recv_large, &recv_len, &recv_seq) == RBIPC_OK);
@@ -209,44 +209,44 @@ static void test_pubsub_batch_and_streaming(void) {
 }
 
 static void test_pubsub_from_oldest_and_validation(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 8, 64, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 64, &ring) == RBIPC_OK);
 
     /* Negative parameter validation */
-    rbipc_sub_t *sub = NULL;
-    const void *buf = NULL;
+    rbipc_sub_t *sub = nullptr;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
 
-    assert(rbipc_publish(NULL, "a", 1) == RBIPC_ERR_INVAL);
-    assert(rbipc_publish(ring, NULL, 1) == RBIPC_ERR_INVAL);
+    assert(rbipc_publish(nullptr, "a", 1) == RBIPC_ERR_INVAL);
+    assert(rbipc_publish(ring, nullptr, 1) == RBIPC_ERR_INVAL);
     assert(rbipc_publish(ring, "a", rbipc_get_slot_size(ring) + 1) ==
            RBIPC_ERR_INVAL);
 
     const void *bufs[2] = {"a", "b"};
     uint32_t lens[2] = {1, 1};
-    assert(rbipc_publish_batch(NULL, 2, bufs, lens) == RBIPC_ERR_INVAL);
+    assert(rbipc_publish_batch(nullptr, 2, bufs, lens) == RBIPC_ERR_INVAL);
     assert(rbipc_publish_batch(ring, 0, bufs, lens) == RBIPC_ERR_INVAL);
-    assert(rbipc_publish_batch(ring, 2, NULL, lens) == RBIPC_ERR_INVAL);
-    assert(rbipc_publish_batch(ring, 2, bufs, NULL) == RBIPC_ERR_INVAL);
-    const void *null_bufs[2] = {NULL, "b"};
+    assert(rbipc_publish_batch(ring, 2, nullptr, lens) == RBIPC_ERR_INVAL);
+    assert(rbipc_publish_batch(ring, 2, bufs, nullptr) == RBIPC_ERR_INVAL);
+    const void *null_bufs[2] = {nullptr, "b"};
     assert(rbipc_publish_batch(ring, 2, null_bufs, lens) == RBIPC_ERR_INVAL);
     uint32_t bad_lens[2] = {1, rbipc_get_slot_size(ring) + 1};
     assert(rbipc_publish_batch(ring, 2, bufs, bad_lens) == RBIPC_ERR_INVAL);
 
-    assert(rbipc_sub_create(NULL, &sub) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_create(ring, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_create_ex(NULL, true, &sub) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_create_ex(ring, true, NULL) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_poll(NULL, &buf, &len, &seq) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_poll_batch(NULL, 1, &buf, &len, &seq, &len) ==
+    assert(rbipc_sub_create(nullptr, &sub) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_create(ring, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_create_ex(nullptr, true, &sub) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_create_ex(ring, true, nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_poll(nullptr, &buf, &len, &seq) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_poll_batch(nullptr, 1, &buf, &len, &seq, &len) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_sub_read(NULL, 1000, &buf, &len, &seq) == RBIPC_ERR_INVAL);
-    assert(rbipc_sub_get_lag(NULL) == 0);
-    rbipc_sub_destroy(NULL);
+    assert(rbipc_sub_read(nullptr, 1000, &buf, &len, &seq) == RBIPC_ERR_INVAL);
+    assert(rbipc_sub_get_lag(nullptr) == 0);
+    rbipc_sub_destroy(nullptr);
 
     /* Test A: Empty ring from_oldest */
-    rbipc_sub_t *sub_oldest = NULL;
+    rbipc_sub_t *sub_oldest = nullptr;
     assert(rbipc_sub_create_ex(ring, true, &sub_oldest) == RBIPC_OK);
     assert(rbipc_sub_get_lag(sub_oldest) == 0);
     assert(rbipc_sub_poll(sub_oldest, &buf, &len, &seq) == RBIPC_ERR_EMPTY);
@@ -263,7 +263,7 @@ static void test_pubsub_from_oldest_and_validation(void) {
     assert(rbipc_sub_create_ex(ring, true, &sub_oldest) == RBIPC_OK);
     assert(rbipc_sub_get_lag(sub_oldest) == 4);
 
-    rbipc_sub_t *sub_latest = NULL;
+    rbipc_sub_t *sub_latest = nullptr;
     assert(rbipc_sub_create_ex(ring, false, &sub_latest) == RBIPC_OK);
     assert(rbipc_sub_get_lag(sub_latest) == 0);
     assert(rbipc_sub_poll(sub_latest, &buf, &len, &seq) == RBIPC_ERR_EMPTY);
@@ -311,24 +311,24 @@ typedef struct {
 
 static void *pubsub_waiter_thread(void *arg) {
     pubsub_thread_arg_t *ctx = (pubsub_thread_arg_t *)arg;
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     ctx->rc = rbipc_sub_read(ctx->sub, ctx->timeout_ns, &buf, &len, &ctx->seq);
     if (ctx->rc == RBIPC_OK && buf && len < sizeof(ctx->payload)) {
         memcpy(ctx->payload, buf, len);
         ctx->payload[len] = '\0';
     }
-    return NULL;
+    return nullptr;
 }
 
 static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 16, 128, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 16, 128, &ring) == RBIPC_OK);
 
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
 
@@ -346,17 +346,17 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
                                 .payload = {},
                                 .seq = 0};
     pthread_t th1;
-    assert(pthread_create(&th1, NULL, pubsub_waiter_thread, &arg1) == 0);
+    assert(pthread_create(&th1, nullptr, pubsub_waiter_thread, &arg1) == 0);
 
     /* Give thread time to enter futex wait */
     struct timespec wait_ts = {.tv_sec = 0, .tv_nsec = 20000000L}; /* 20ms */
-    nanosleep(&wait_ts, NULL);
+    nanosleep(&wait_ts, nullptr);
 
     const char *wake_msg = "Wakeup multicast payload";
     assert(rbipc_publish(ring, wake_msg, (uint32_t)strlen(wake_msg) + 1) ==
            RBIPC_OK);
 
-    pthread_join(th1, NULL);
+    pthread_join(th1, nullptr);
     assert(arg1.rc == RBIPC_OK);
     assert(strcmp(arg1.payload, wake_msg) == 0);
     assert(arg1.seq == 0);
@@ -368,13 +368,13 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
                                 .payload = {},
                                 .seq = 0};
     pthread_t th2;
-    assert(pthread_create(&th2, NULL, pubsub_waiter_thread, &arg2) == 0);
+    assert(pthread_create(&th2, nullptr, pubsub_waiter_thread, &arg2) == 0);
 
-    nanosleep(&wait_ts, NULL);
+    nanosleep(&wait_ts, nullptr);
 
     assert(rbipc_signal_shutdown(ring) == RBIPC_OK);
 
-    pthread_join(th2, NULL);
+    pthread_join(th2, nullptr);
     assert(arg2.rc == RBIPC_ERR_SHUTDOWN);
 
     /* 5. Read on shutdown topic returns RBIPC_ERR_SHUTDOWN immediately */
@@ -386,17 +386,17 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
 }
 
 static void test_pubsub_packed_multicast(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create_ex(NULL, 16, 256, RBIPC_FLAG_PACKED, 0, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create_ex(nullptr, 16, 256, RBIPC_FLAG_PACKED, 0, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
-    rbipc_sub_t *sub1 = NULL;
-    rbipc_sub_t *sub2 = NULL;
+    rbipc_sub_t *sub1 = nullptr;
+    rbipc_sub_t *sub2 = nullptr;
     assert(rbipc_sub_create(ring, &sub1) == RBIPC_OK);
     assert(rbipc_sub_create(ring, &sub2) == RBIPC_OK);
 
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
     assert(rbipc_sub_poll(sub1, &buf, &len, &seq) == RBIPC_ERR_EMPTY);
@@ -444,14 +444,14 @@ static void test_pubsub_packed_multicast(void) {
 }
 
 static void test_pubsub_zero_copy_and_abort(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 8, 128, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 128, &ring) == RBIPC_OK);
 
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
     /* 1. Zero-copy reserve and commit */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t ticket = 0;
     assert(rbipc_publish_reserve(ring, 64, &wbuf, &ticket) == RBIPC_OK);
     assert(ticket == 0);
@@ -459,7 +459,7 @@ static void test_pubsub_zero_copy_and_abort(void) {
     assert(rbipc_publish_commit(
                ring, ticket, (uint32_t)strlen((char *)wbuf) + 1) == RBIPC_OK);
 
-    const void *rbuf = NULL;
+    const void *rbuf = nullptr;
     uint32_t rlen = 0;
     uint64_t rseq = 0;
     assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_OK);
@@ -491,16 +491,16 @@ static void test_pubsub_zero_copy_and_abort(void) {
 }
 
 static void test_pubsub_wait_policies(void) {
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create(NULL, 16, 128, &ring) == RBIPC_OK);
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 16, 128, &ring) == RBIPC_OK);
 
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
     const uint32_t policies[] = {RBIPC_WAIT_ZERO_SPIN, RBIPC_WAIT_ADAPTIVE,
                                  RBIPC_WAIT_HW_MONITOR};
 
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
 
@@ -527,21 +527,21 @@ static void test_pubsub_wait_policies(void) {
 
 static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
     /* 1. Wrap-around rbipc_publish_abort + seqlock invalidation + NULL args */
-    rbipc_ring_t *ring = NULL;
-    assert(rbipc_create_ex(NULL, 4, 64, RBIPC_SHM_ANON | RBIPC_FLAG_SOA, 0,
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create_ex(nullptr, 4, 64, RBIPC_SHM_ANON | RBIPC_FLAG_SOA, 0,
                            &ring) == RBIPC_OK);
-    rbipc_sub_t *sub = NULL;
+    rbipc_sub_t *sub = nullptr;
     assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
 
     /* NULL output args must return RBIPC_ERR_INVAL immediately (not hang) */
-    const void *buf = NULL;
+    const void *buf = nullptr;
     uint32_t len = 0;
     uint64_t seq = 0;
-    assert(rbipc_sub_read(sub, UINT64_MAX, NULL, &len, &seq) ==
+    assert(rbipc_sub_read(sub, UINT64_MAX, nullptr, &len, &seq) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, NULL, &seq) ==
+    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, nullptr, &seq) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, &len, NULL) ==
+    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, &len, nullptr) ==
            RBIPC_ERR_INVAL);
 
     /* Fill one full lap (4 messages) so slot 0..3 hold sequences 1..4 */
@@ -556,7 +556,7 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
 
     /* Second lap (ticket 4 -> slot 0): reserve must immediately invalidate
      * seq 0 for seqlock readers BEFORE payload write! */
-    void *wbuf = NULL;
+    void *wbuf = nullptr;
     uint64_t wticket = 0;
     assert(rbipc_publish_reserve(ring, 16, &wbuf, &wticket) == RBIPC_OK);
     assert(wticket == 4);
@@ -579,7 +579,7 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
     rbipc_detach(ring);
 
     /* 2. TRUSTED | PACKED | SOA PubSub roundtrip */
-    assert(rbipc_create_ex(NULL, 8, 64,
+    assert(rbipc_create_ex(nullptr, 8, 64,
                            RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED |
                                RBIPC_FLAG_PACKED | RBIPC_FLAG_SOA,
                            0, &ring) == RBIPC_OK);

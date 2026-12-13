@@ -27,9 +27,9 @@ static void test_cxl_probes(void) {
 
 static void test_clwb_execution(void) {
     /* Allocate memory aligned to 64 bytes and test CLWB execution */
-    void *mem = NULL;
+    void *mem = nullptr;
     int rc = posix_memalign(&mem, 64, 512);
-    assert(rc == 0 && mem != NULL);
+    assert(rc == 0 && mem != nullptr);
 
     memset(mem, 0x42, 512);
 
@@ -43,10 +43,10 @@ static void test_clwb_execution(void) {
 }
 
 static void test_cxl_ring_attributes(void) {
-    rbipc_ring_t *ring = NULL;
-    int rc = rbipc_create(NULL, 16, 64, &ring);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(nullptr, 16, 64, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
 
     /* Standard ring should not report as CXL */
     assert(rbipc_ring_is_cxl(ring) == false);
@@ -55,12 +55,12 @@ static void test_cxl_ring_attributes(void) {
 }
 
 static void test_cxl_create_validation(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
 
     /* Invalid arguments */
-    assert(rbipc_create_cxl(NULL, 0, 64, 0, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_create_cxl(NULL, 16, 0, 0, &ring) == RBIPC_ERR_INVAL);
-    assert(rbipc_create_cxl(NULL, 16, 64, 0, NULL) == RBIPC_ERR_INVAL);
+    assert(rbipc_create_cxl(nullptr, 0, 64, 0, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_create_cxl(nullptr, 16, 0, 0, &ring) == RBIPC_ERR_INVAL);
+    assert(rbipc_create_cxl(nullptr, 16, 64, 0, nullptr) == RBIPC_ERR_INVAL);
 
     /* Non-existent DAX path */
     assert(rbipc_create_cxl("/dev/dax999.999", 16, 64, 0, &ring) ==
@@ -68,12 +68,12 @@ static void test_cxl_create_validation(void) {
 }
 
 static void test_cxl_flag_execution(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_CXL | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, 16, 64, flags, 0, &ring);
+    int rc = rbipc_create_ex(nullptr, 16, 64, flags, 0, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
     assert(rbipc_ring_is_cxl(ring) == true);
 
     const char msg[] = "CXL CLWB Test Message";
@@ -94,11 +94,11 @@ static void test_cxl_file_backed_creation(void) {
     const char *mock_path = "/tmp/test_mock_cxl_dax.raw";
     unlink(mock_path);
 
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     int rc = rbipc_create_cxl(mock_path, 32, 128,
                               RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
     assert(rbipc_ring_is_cxl(ring) == true);
 
     const char test_data[] = "CXL DAX Persisted Message Payload";
@@ -120,11 +120,11 @@ static void test_cxl_file_backed_creation(void) {
     int fd = open(mock_path, O_RDWR);
     assert(fd >= 0);
 
-    rbipc_ring_t *ring_attached = NULL;
+    rbipc_ring_t *ring_attached = nullptr;
     rc = rbipc_attach_fd_ex(fd, RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER,
                             &ring_attached);
     assert(rc == RBIPC_OK);
-    assert(ring_attached != NULL);
+    assert(ring_attached != nullptr);
 
     rc = rbipc_detach(ring_attached);
     assert(rc == RBIPC_OK);

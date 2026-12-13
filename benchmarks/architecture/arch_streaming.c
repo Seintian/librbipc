@@ -32,7 +32,7 @@ void run_module2_streaming(uint64_t iterations,
             results[idx].pinned = pinned;
 
             rbipc_destroy(ARCH_SHM_STREAM);
-            rbipc_ring_t *ring = NULL;
+            rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_STREAM, 1024, 256,
                                    RBIPC_SHM_NAMED | modes[m].flags, 0660,
                                    &ring) == RBIPC_OK);
@@ -46,11 +46,11 @@ void run_module2_streaming(uint64_t iterations,
                     arch_pin_to_core(2);
                 else
                     arch_unpin_core();
-                rbipc_ring_t *p_ring = NULL;
+                rbipc_ring_t *p_ring = nullptr;
                 assert(rbipc_attach(ARCH_SHM_STREAM, &p_ring) == RBIPC_OK);
 
                 for (uint64_t i = 0; i < iterations; ++i) {
-                    void *wbuf = NULL;
+                    void *wbuf = nullptr;
                     uint64_t wticket = 0;
                     int rc = rbipc_reserve_write(p_ring, 64, &wbuf, &wticket);
                     if (rc != RBIPC_OK)
@@ -70,13 +70,13 @@ void run_module2_streaming(uint64_t iterations,
                 arch_pin_to_core(3);
             else
                 arch_unpin_core();
-            rbipc_ring_t *c_ring = NULL;
+            rbipc_ring_t *c_ring = nullptr;
             assert(rbipc_attach(ARCH_SHM_STREAM, &c_ring) == RBIPC_OK);
 
             uint64_t t0 = arch_get_time_ns();
             uint64_t received = 0;
             while (received < iterations) {
-                const void *rbuf = NULL;
+                const void *rbuf = nullptr;
                 uint32_t rlen = 0;
                 uint64_t rticket = 0;
                 int rc = rbipc_read_acquire(c_ring, &rbuf, &rlen, &rticket);
@@ -89,7 +89,7 @@ void run_module2_streaming(uint64_t iterations,
             }
             uint64_t t1 = arch_get_time_ns();
 
-            waitpid(pid, NULL, 0);
+            waitpid(pid, nullptr, 0);
             arch_unpin_core();
 
             rbipc_detach(c_ring);

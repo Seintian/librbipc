@@ -31,12 +31,12 @@ static void test_availability_probes(void) {
 }
 
 static void test_isolated_ring_lifecycle(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_ISOLATED | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, 32, 128, flags, 0, &ring);
+    int rc = rbipc_create_ex(nullptr, 32, 128, flags, 0, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
     assert(rbipc_ring_is_isolated(ring) == true);
 
     /* Verify payload writes with hardware MPK permission transitions */
@@ -60,7 +60,7 @@ static void test_isolated_ring_lifecycle(void) {
 
 static void test_vmem_seal_direct(void) {
     size_t page_sz = (size_t)sysconf(_SC_PAGESIZE);
-    void *mem = mmap(NULL, page_sz, PROT_READ | PROT_WRITE,
+    void *mem = mmap(nullptr, page_sz, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(mem != MAP_FAILED);
 

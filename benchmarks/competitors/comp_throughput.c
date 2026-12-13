@@ -14,7 +14,7 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters,
     r.iters = iters;
 
     const char *shm = "/rbench_rbipc_tput";
-    rbipc_ring_t *rp = NULL, *rc = NULL;
+    rbipc_ring_t *rp = nullptr, *rc = nullptr;
     uint32_t slot = (mode == TRANSFER_VALUE_COPY) ? (uint32_t)(msgsz + 64) : 64;
     uint32_t req_sz = (mode == TRANSFER_VALUE_COPY)
                           ? (uint32_t)msgsz
@@ -79,7 +79,7 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters,
         (void)s;
         t1 = comp_get_ns();
         close(sync_pipe[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
 
     rbipc_detach(rp);
@@ -100,7 +100,7 @@ result_t bench_rte_tput(size_t msgsz, uint64_t iters,
     r.iters = iters;
 
     size_t pool_sz = RING_CAPACITY * (msgsz > 64 ? msgsz : 64);
-    char *pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+    char *pool = mmap(nullptr, pool_sz, PROT_READ | PROT_WRITE,
                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     memset(pool, 0xBC, pool_sz);
     char *pay = aligned_alloc(64, msgsz > 64 ? msgsz : 64);
@@ -137,7 +137,7 @@ result_t bench_rte_tput(size_t msgsz, uint64_t iters,
         (void)s;
         t1 = comp_get_ns();
         close(sync_pipe[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
 
     rte_ring_free(ring);
@@ -157,7 +157,7 @@ result_t bench_disruptor_tput(size_t msgsz, uint64_t iters,
     r.iters = iters;
 
     size_t pool_sz = RING_CAPACITY * (msgsz > 64 ? msgsz : 64);
-    char *pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+    char *pool = mmap(nullptr, pool_sz, PROT_READ | PROT_WRITE,
                       MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     memset(pool, 0xAA, pool_sz);
     char *pay = aligned_alloc(64, msgsz > 64 ? msgsz : 64);
@@ -196,7 +196,7 @@ result_t bench_disruptor_tput(size_t msgsz, uint64_t iters,
         (void)s;
         t1 = comp_get_ns();
         close(sync_pipe[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
 
     disruptor_free(ring);
@@ -255,7 +255,7 @@ result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
         (void)s;
         t1 = comp_get_ns();
         close(sync_pipe[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
 
     mq_close(mq);
@@ -317,7 +317,7 @@ result_t bench_uds_tput(size_t msgsz, uint64_t iters) {
         t1 = comp_get_ns();
         close(sv[0]);
         close(sync_pipe[0]);
-        waitpid(pid, NULL, 0);
+        waitpid(pid, nullptr, 0);
     }
 
     free(pay);

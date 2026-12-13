@@ -18,7 +18,7 @@ typedef struct {
 static void *rte_prod_th(void *a) {
     rte_mc_t *c = a;
     char *pay = malloc(c->msgsz > 0 ? c->msgsz : 8);
-    assert(pay != NULL);
+    assert(pay != nullptr);
     memset(pay, 0x12, c->msgsz > 0 ? c->msgsz : 8);
 
     for (uint64_t i = 0; i < c->iters; i++) {
@@ -33,7 +33,7 @@ static void *rte_prod_th(void *a) {
         rte_enqueue_wait(c->ring, v);
     }
     free(pay);
-    return NULL;
+    return nullptr;
 }
 
 static void *rte_cons_th(void *a) {
@@ -56,14 +56,14 @@ static void *rte_cons_th(void *a) {
             bench_spin_pause(&spins);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 double bench_rte_mpmc(int np, int nc, uint64_t iters_p, size_t msgsz) {
     size_t pool_sz = (msgsz > 0) ? (RING_CAPACITY * msgsz) : 0;
-    char *pool = NULL;
+    char *pool = nullptr;
     if (pool_sz > 0) {
-        pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+        pool = mmap(nullptr, pool_sz, PROT_READ | PROT_WRITE,
                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         assert(pool != MAP_FAILED);
     }
@@ -77,17 +77,17 @@ double bench_rte_mpmc(int np, int nc, uint64_t iters_p, size_t msgsz) {
 
     pthread_t *pt = malloc((size_t)np * sizeof(pthread_t));
     pthread_t *ct = malloc((size_t)nc * sizeof(pthread_t));
-    assert(pt != NULL && ct != NULL);
+    assert(pt != nullptr && ct != nullptr);
 
     uint64_t t0 = comp_get_ns();
     for (int i = 0; i < nc; i++)
-        pthread_create(&ct[i], NULL, rte_cons_th, &c);
+        pthread_create(&ct[i], nullptr, rte_cons_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_create(&pt[i], NULL, rte_prod_th, &c);
+        pthread_create(&pt[i], nullptr, rte_prod_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_join(pt[i], NULL);
+        pthread_join(pt[i], nullptr);
     for (int i = 0; i < nc; i++)
-        pthread_join(ct[i], NULL);
+        pthread_join(ct[i], nullptr);
     uint64_t t1 = comp_get_ns();
 
     double r = (double)((uint64_t)np * iters_p) / ((double)(t1 - t0) / 1e9);
@@ -111,7 +111,7 @@ typedef struct {
 static void *disr_prod_th(void *a) {
     disr_mc_t *c = a;
     char *pay = malloc(c->msgsz > 0 ? c->msgsz : 8);
-    assert(pay != NULL);
+    assert(pay != nullptr);
     memset(pay, 0x56, c->msgsz > 0 ? c->msgsz : 8);
 
     for (uint64_t i = 0; i < c->iters; i++) {
@@ -126,7 +126,7 @@ static void *disr_prod_th(void *a) {
         disruptor_publish_mp(c->ring, v);
     }
     free(pay);
-    return NULL;
+    return nullptr;
 }
 
 static void *disr_cons_th(void *a) {
@@ -139,14 +139,14 @@ static void *disr_cons_th(void *a) {
                    c->msgsz > sizeof(sink) ? sizeof(sink) : c->msgsz);
         }
     }
-    return NULL;
+    return nullptr;
 }
 
 double bench_disruptor_mpmc(int np, int nc, uint64_t iters_p, size_t msgsz) {
     size_t pool_sz = (msgsz > 0) ? (RING_CAPACITY * msgsz) : 0;
-    char *pool = NULL;
+    char *pool = nullptr;
     if (pool_sz > 0) {
-        pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+        pool = mmap(nullptr, pool_sz, PROT_READ | PROT_WRITE,
                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         assert(pool != MAP_FAILED);
     }
@@ -159,17 +159,17 @@ double bench_disruptor_mpmc(int np, int nc, uint64_t iters_p, size_t msgsz) {
 
     pthread_t *pt = malloc((size_t)np * sizeof(pthread_t));
     pthread_t *ct = malloc((size_t)nc * sizeof(pthread_t));
-    assert(pt != NULL && ct != NULL);
+    assert(pt != nullptr && ct != nullptr);
 
     uint64_t t0 = comp_get_ns();
     for (int i = 0; i < nc; i++)
-        pthread_create(&ct[i], NULL, disr_cons_th, &c);
+        pthread_create(&ct[i], nullptr, disr_cons_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_create(&pt[i], NULL, disr_prod_th, &c);
+        pthread_create(&pt[i], nullptr, disr_prod_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_join(pt[i], NULL);
+        pthread_join(pt[i], nullptr);
     for (int i = 0; i < nc; i++)
-        pthread_join(ct[i], NULL);
+        pthread_join(ct[i], nullptr);
     uint64_t t1 = comp_get_ns();
 
     double r = (double)((uint64_t)np * iters_p) / ((double)(t1 - t0) / 1e9);
@@ -192,7 +192,7 @@ typedef struct {
 static void *rbi_prod_th(void *a) {
     rbi_mc_t *c = a;
     char *pay = malloc(c->msgsz);
-    assert(pay != NULL);
+    assert(pay != nullptr);
     memset(pay, 0xAB, c->msgsz);
 
     for (uint64_t i = 0; i < c->iters; i++) {
@@ -205,7 +205,7 @@ static void *rbi_prod_th(void *a) {
         rbipc_commit_write(c->ring, tk, (uint32_t)c->msgsz);
     }
     free(pay);
-    return NULL;
+    return nullptr;
 }
 
 static void *rbi_cons_th(void *a) {
@@ -226,7 +226,7 @@ static void *rbi_cons_th(void *a) {
         }
         rbipc_read_release(c->ring, tk);
     }
-    return NULL;
+    return nullptr;
 }
 
 double bench_rbi_mpmc(int np, int nc, uint64_t iters_p, rbipc_ring_t *ring,
@@ -239,17 +239,17 @@ double bench_rbi_mpmc(int np, int nc, uint64_t iters_p, rbipc_ring_t *ring,
 
     pthread_t *pt = malloc((size_t)np * sizeof(pthread_t));
     pthread_t *ct = malloc((size_t)nc * sizeof(pthread_t));
-    assert(pt != NULL && ct != NULL);
+    assert(pt != nullptr && ct != nullptr);
 
     uint64_t t0 = comp_get_ns();
     for (int i = 0; i < nc; i++)
-        pthread_create(&ct[i], NULL, rbi_cons_th, &c);
+        pthread_create(&ct[i], nullptr, rbi_cons_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_create(&pt[i], NULL, rbi_prod_th, &c);
+        pthread_create(&pt[i], nullptr, rbi_prod_th, &c);
     for (int i = 0; i < np; i++)
-        pthread_join(pt[i], NULL);
+        pthread_join(pt[i], nullptr);
     for (int i = 0; i < nc; i++)
-        pthread_join(ct[i], NULL);
+        pthread_join(ct[i], nullptr);
     uint64_t t1 = comp_get_ns();
 
     double r = (double)((uint64_t)np * iters_p) / ((double)(t1 - t0) / 1e9);
@@ -284,7 +284,7 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
 
     for (int i = 0; i < ncfgs; i++) {
         /* A. librbipc Zero-Trust Standard (Tier 1) */
-        rbipc_ring_t *r_zt = NULL;
+        rbipc_ring_t *r_zt = nullptr;
         rbipc_destroy("/rbench_mpmc_zt");
         assert(rbipc_create_ex("/rbench_mpmc_zt", RING_CAPACITY, 128,
                                RBIPC_SHM_NAMED, 0660, &r_zt) == RBIPC_OK);
@@ -295,7 +295,7 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
         rbipc_destroy("/rbench_mpmc_zt");
 
         /* B. librbipc Pure Trusted Mode (Tier 2) */
-        rbipc_ring_t *r_tr = NULL;
+        rbipc_ring_t *r_tr = nullptr;
         rbipc_destroy("/rbench_mpmc_tr");
         assert(rbipc_create_ex("/rbench_mpmc_tr", RING_CAPACITY, 128,
                                RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED, 0660,
@@ -308,7 +308,7 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
 
         /* C. librbipc Full-Capability Combined Mode (Tier 2+3: Trusted &
          * Packed) */
-        rbipc_ring_t *r_cb = NULL;
+        rbipc_ring_t *r_cb = nullptr;
         rbipc_destroy("/rbench_mpmc_cb");
         assert(rbipc_create_ex(
                    "/rbench_mpmc_cb", RING_CAPACITY, 128,

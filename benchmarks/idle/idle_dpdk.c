@@ -21,10 +21,10 @@ struct dpdk_ring {
 dpdk_ring_t *dpdk_ring_alloc(uint32_t cap) {
     assert((cap & (cap - 1)) == 0);
     size_t sz = sizeof(dpdk_ring_t) + cap * sizeof(uintptr_t);
-    dpdk_ring_t *r = (dpdk_ring_t *)mmap(NULL, sz, PROT_READ | PROT_WRITE,
+    dpdk_ring_t *r = (dpdk_ring_t *)mmap(nullptr, sz, PROT_READ | PROT_WRITE,
                                          MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (r == MAP_FAILED)
-        return NULL;
+        return nullptr;
     atomic_init(&r->prod_head, 0);
     atomic_init(&r->prod_tail, 0);
     atomic_init(&r->cons_head, 0);
@@ -184,7 +184,7 @@ static void *dpdk_tput_worker(void *p) {
             dpdk_dequeue_interrupt(a->r, &val);
     }
     atomic_store_explicit(a->done, true, memory_order_release);
-    return NULL;
+    return nullptr;
 }
 
 double run_dpdk_tput(dpdk_ring_t *r, int strat_mode) {
@@ -192,7 +192,7 @@ double run_dpdk_tput(dpdk_ring_t *r, int strat_mode) {
     dpdk_th_arg_t arg = {r, strat_mode, &start, &done};
 
     pthread_t th;
-    pthread_create(&th, NULL, dpdk_tput_worker, &arg);
+    pthread_create(&th, nullptr, dpdk_tput_worker, &arg);
 
     for (uint64_t i = 0; i < g_tput_warmup; i++) {
         while (dpdk_try_enqueue(r, (uintptr_t)i) == -ENOBUFS)
@@ -208,7 +208,7 @@ double run_dpdk_tput(dpdk_ring_t *r, int strat_mode) {
         while (dpdk_try_enqueue(r, (uintptr_t)i) == -ENOBUFS)
             idle_cpu_pause();
     }
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t t1 = idle_get_ns();
 
     double sec = (double)(t1 - t0) / 1e9;
@@ -238,7 +238,7 @@ static void *dpdk_lat_worker(void *p) {
         while (dpdk_try_enqueue(a->ba, val) == -ENOBUFS)
             idle_cpu_pause();
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_dpdk_lat(dpdk_ring_t *ab, dpdk_ring_t *ba, int strat,
@@ -247,7 +247,7 @@ void run_dpdk_lat(dpdk_ring_t *ab, dpdk_ring_t *ba, int strat,
     dpdk_lat_arg_t arg = {ab, ba, strat, &stop};
 
     pthread_t th;
-    pthread_create(&th, NULL, dpdk_lat_worker, &arg);
+    pthread_create(&th, nullptr, dpdk_lat_worker, &arg);
 
     uintptr_t resp;
     for (uint64_t i = 0; i < g_lat_iters; i++) {
@@ -266,7 +266,7 @@ void run_dpdk_lat(dpdk_ring_t *ab, dpdk_ring_t *ba, int strat,
     atomic_store_explicit(&stop, true, memory_order_release);
     while (dpdk_try_enqueue(ab, UINTPTR_MAX) == -ENOBUFS)
         idle_cpu_pause();
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 /* Wakeup */
@@ -292,7 +292,7 @@ static void *dpdk_wake_worker(void *p) {
             break;
         atomic_store_explicit(a->recv_ts, now, memory_order_release);
     }
-    return NULL;
+    return nullptr;
 }
 
 void run_dpdk_wake(dpdk_ring_t *r, int strat, uint64_t *wake_samples) {
@@ -301,13 +301,13 @@ void run_dpdk_wake(dpdk_ring_t *r, int strat, uint64_t *wake_samples) {
     dpdk_wake_arg_t arg = {r, strat, &stop, &recv_ts};
 
     pthread_t th;
-    pthread_create(&th, NULL, dpdk_wake_worker, &arg);
+    pthread_create(&th, nullptr, dpdk_wake_worker, &arg);
 
     struct timespec sleep_gap = {
         .tv_sec = (time_t)(g_wake_gap_ns / 1000000000ULL),
         .tv_nsec = (long)(g_wake_gap_ns % 1000000000ULL)};
     for (uint64_t i = 0; i < g_wake_iters; i++) {
-        nanosleep(&sleep_gap, NULL);
+        nanosleep(&sleep_gap, nullptr);
         atomic_store_explicit(&recv_ts, 0, memory_order_relaxed);
         uint64_t send_ts = idle_get_ns();
         uint32_t spins = 0;
@@ -323,7 +323,7 @@ void run_dpdk_wake(dpdk_ring_t *r, int strat, uint64_t *wake_samples) {
     atomic_store_explicit(&stop, true, memory_order_release);
     while (dpdk_try_enqueue(r, UINTPTR_MAX) == -ENOBUFS)
         idle_cpu_pause();
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
 }
 
 /* Idle CPU */
@@ -363,7 +363,7 @@ static void *dpdk_idle_worker(void *p) {
                           memory_order_release);
     *(a->vol_ctx) = ru1.ru_nvcsw - ru0.ru_nvcsw;
     *(a->invol_ctx) = ru1.ru_nivcsw - ru0.ru_nivcsw;
-    return NULL;
+    return nullptr;
 }
 
 double measure_dpdk_idle_cpu(dpdk_ring_t *r, int strat, long *vol_ctx,
@@ -374,17 +374,17 @@ double measure_dpdk_idle_cpu(dpdk_ring_t *r, int strat, long *vol_ctx,
                            vol_ctx, invol_ctx};
 
     pthread_t th;
-    pthread_create(&th, NULL, dpdk_idle_worker, &arg);
+    pthread_create(&th, nullptr, dpdk_idle_worker, &arg);
 
     uint64_t w0 = idle_get_ns();
     atomic_store_explicit(&start, true, memory_order_release);
     struct timespec sleep_sec = {
         .tv_sec = (time_t)(g_idle_obs_ns / 1000000000ULL),
         .tv_nsec = (long)(g_idle_obs_ns % 1000000000ULL)};
-    nanosleep(&sleep_sec, NULL);
+    nanosleep(&sleep_sec, nullptr);
     atomic_store_explicit(&stop, true, memory_order_release);
 
-    pthread_join(th, NULL);
+    pthread_join(th, nullptr);
     uint64_t w1 = idle_get_ns();
 
     double wall_ns = (double)(w1 - w0);

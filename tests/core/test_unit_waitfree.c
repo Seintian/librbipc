@@ -40,7 +40,7 @@ static void *wf_producer_thread(void *arg) {
         int rc = rbipc_write(ring, buf, len);
         assert(rc == RBIPC_OK);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void *wf_consumer_thread(void *arg) {
@@ -54,19 +54,19 @@ static void *wf_consumer_thread(void *arg) {
         assert(rc == RBIPC_OK);
         assert(bytes_read > 0);
     }
-    return NULL;
+    return nullptr;
 }
 
 static void test_waitfree_lifecycle(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE, flags,
-                             0, &ring);
+    int rc = rbipc_create_ex(nullptr, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE,
+                             flags, 0, &ring);
     assert(rc == RBIPC_OK);
-    assert(ring != NULL);
+    assert(ring != nullptr);
     assert(rbipc_ring_is_wait_free(ring) == true);
-    assert(ring->help_slots != NULL);
+    assert(ring->help_slots != nullptr);
     assert(ring->help_slot_index < RBIPC_HELP_MAX_PEERS);
 
     /* Verify single message publish & consume */
@@ -86,16 +86,16 @@ static void test_waitfree_lifecycle(void) {
 }
 
 static void test_waitfree_cooperative_slow_path(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE, flags,
-                             0, &ring);
+    int rc = rbipc_create_ex(nullptr, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE,
+                             flags, 0, &ring);
     assert(rc == RBIPC_OK);
 
     /* Directly test rbipc_waitfree_post_and_wait for write operation */
     const char slow_msg[] = "Cooperative Helping Payload";
-    void *slot_buf = NULL;
+    void *slot_buf = nullptr;
     uint64_t ticket = 0;
     rc = rbipc_reserve_write(ring, sizeof(slow_msg), &slot_buf, &ticket);
     assert(rc == RBIPC_OK);
@@ -116,7 +116,7 @@ static void test_waitfree_cooperative_slow_path(void) {
     rc = rbipc_write(ring, read_help_msg, sizeof(read_help_msg));
     assert(rc == RBIPC_OK);
     rc = rbipc_waitfree_post_and_wait(ring, ticket + 1, RBIPC_HELP_OP_READ,
-                                      NULL, 0, 500000000ULL);
+                                      nullptr, 0, 500000000ULL);
     assert(rc == RBIPC_OK);
     rc = rbipc_read(ring, read_buf, sizeof(read_buf), &read_len);
     assert(rc == RBIPC_OK);
@@ -127,11 +127,11 @@ static void test_waitfree_cooperative_slow_path(void) {
 }
 
 static void test_waitfree_concurrent_stress(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE, flags,
-                             0, &ring);
+    int rc = rbipc_create_ex(nullptr, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE,
+                             flags, 0, &ring);
     assert(rc == RBIPC_OK);
 
     pthread_t producers[WF_NUM_PRODUCERS];
@@ -147,21 +147,23 @@ static void test_waitfree_concurrent_stress(void) {
         cons_args[i].ring = ring;
         cons_args[i].thread_id = i;
         cons_args[i].count = msgs_per_cons;
-        pthread_create(&consumers[i], NULL, wf_consumer_thread, &cons_args[i]);
+        pthread_create(&consumers[i], nullptr, wf_consumer_thread,
+                       &cons_args[i]);
     }
 
     for (int i = 0; i < WF_NUM_PRODUCERS; ++i) {
         prod_args[i].ring = ring;
         prod_args[i].thread_id = i;
         prod_args[i].count = msgs_per_prod;
-        pthread_create(&producers[i], NULL, wf_producer_thread, &prod_args[i]);
+        pthread_create(&producers[i], nullptr, wf_producer_thread,
+                       &prod_args[i]);
     }
 
     for (int i = 0; i < WF_NUM_PRODUCERS; ++i) {
-        pthread_join(producers[i], NULL);
+        pthread_join(producers[i], nullptr);
     }
     for (int i = 0; i < WF_NUM_CONSUMERS; ++i) {
-        pthread_join(consumers[i], NULL);
+        pthread_join(consumers[i], nullptr);
     }
 
     rbipc_stats_t stats;
@@ -175,15 +177,15 @@ static void test_waitfree_concurrent_stress(void) {
 }
 
 static void test_waitfree_timeout_cancellation(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE, flags,
-                             0, &ring);
+    int rc = rbipc_create_ex(nullptr, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE,
+                             flags, 0, &ring);
     assert(rc == RBIPC_OK);
 
     /* Reserve write ticket */
-    void *slot_buf = NULL;
+    void *slot_buf = nullptr;
     uint64_t ticket = 0;
     rc = rbipc_reserve_write(ring, 16, &slot_buf, &ticket);
     assert(rc == RBIPC_OK);
@@ -200,11 +202,11 @@ static void test_waitfree_timeout_cancellation(void) {
 }
 
 static void test_waitfree_packed_helping(void) {
-    rbipc_ring_t *ring = NULL;
+    rbipc_ring_t *ring = nullptr;
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_PACKED | RBIPC_SHM_ANON;
-    int rc = rbipc_create_ex(NULL, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE, flags,
-                             0, &ring);
+    int rc = rbipc_create_ex(nullptr, WF_TEST_CAPACITY, WF_TEST_SLOT_SIZE,
+                             flags, 0, &ring);
     assert(rc == RBIPC_OK);
     assert(ring->is_wait_free == true);
     assert(ring->is_packed == true);
