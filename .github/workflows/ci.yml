@@ -121,8 +121,8 @@ jobs:
 
       - name: Verify C++20 Public Header Compatibility (${{ matrix.cxx }})
         run: |
-          make CC=${{ matrix.cc }} clean lib/librbipc.a
-          ${{ matrix.cxx }} -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat <<'EOF'
+          make CC=${{ matrix.cc }} LTO_FLAGS= clean lib/librbipc.a
+          ${{ matrix.cxx }} -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - -x none lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat <<'EOF'
           #include "rbipc.h"
           #include "rbipc_ipc.h"
           #include "rbipc_pubsub.h"
