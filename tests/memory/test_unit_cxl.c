@@ -62,9 +62,10 @@ static void test_cxl_create_validation(void) {
     assert(rbipc_create_cxl(nullptr, 16, 0, 0, &ring) == RBIPC_ERR_INVAL);
     assert(rbipc_create_cxl(nullptr, 16, 64, 0, nullptr) == RBIPC_ERR_INVAL);
 
-    /* Non-existent DAX path */
-    assert(rbipc_create_cxl("/dev/dax999.999", 16, 64, 0, &ring) ==
-           RBIPC_ERR_SYS);
+    /* Non-existent DAX path (missing parent dir fails with ENOENT even as root)
+     */
+    assert(rbipc_create_cxl("/nonexistent_cxl_dir/dax999.999", 16, 64, 0,
+                            &ring) == RBIPC_ERR_SYS);
 }
 
 static void test_cxl_flag_execution(void) {
