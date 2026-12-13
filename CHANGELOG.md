@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspace Antigravity customizations (`AGENTS.md`,
   `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json`) and hardened
   `.githooks/pre-commit` and `.githooks/pre-push`.
+- ISO C23 modernization across the codebase: `<stdbit.h>` (`stdc_bit_ceil`,
+  `stdc_has_single_bit`, `stdc_count_ones`, `stdc_trailing_zeros`),
+  `<stdckdint.h>` (`RBIPC_CKD_ADD`/`SUB`/`MUL` overflow-checked arithmetic),
+  native `alignas`, `{}` zero-initializers, and `RBIPC_MAYBE_UNUSED` /
+  `RBIPC_NORETURN` attributes (with C11 fallbacks).
+- Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
+  verification, keeping the repository and default `make test` strictly C-only.
+- 1-to-1 `scripts/librbipc.sym` version-script parity check in
+  `scripts/inspect_codebase.py`.
 
 ### [Unreleased] - Fixed
 
@@ -27,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loops; wrapped `WAIT_FREE | ISOLATED` payload copies in MPK allow/deny;
   fixed `rbipc_get_slot_stats()` for `TRUSTED | SOA` rings and
   `rbipc_audit_check_and_heal_ticket_hole()` for live packed producers;
+  fixed `rbipc_io_pred_slot_ready()` shutdown spin livelock by checking
+  `rbipc_ring_is_drained_on_shutdown()`;
   unified `rbipc_ring_alloc_handle()` error propagation, HugeTLB fallback,
   and DSA `/dev/dsa/wq*` enumeration.
 - **Sync & Futex**: Added missing Dekker `rbipc_sync_fast_wake_fence()` in
@@ -44,11 +55,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seqlock pre-write invalidation for `rbipc_sub_validate()`/`rbipc_sub_read_copy()`,
   NULL-argument hang in `rbipc_sub_read()`, SoA/CXL PubSub support, and
   `SCM_RIGHTS` `MSG_CTRUNC` FD leak.
-- **Build, CI, Tools & Docs**: Switched GCC LTO to `-flto=auto`; passed
-  `EXTRA_CFLAGS`/`CXXFLAGS` to C++ tests; fixed `valgrind`/`docs`/`format`
-  exit-code masking and non-destructive `make changelog`; fixed `arch_hugepages`
-  `madvise` corruption and MPMC benchmark `lcm` deadlocks; reconciled `README.md`,
-  `ARCHITECTURE.md`, `BENCHMARKS.md`, and `PROFILING_ANALYSIS.md`.
+- **Build, CI, Tools & Docs**: Switched GCC LTO to `-flto=auto`; kept the
+  repository strictly C-only (moved `extern "C"` C++ header verification to
+  `make docker-cpp-compat`); removed dead functions/macros/scripts (413 lines
+  in `src/`, `FUTEX_WAKE_OP`, legacy hardware/audit/slot wrappers, unused
+  benchmark scripts); replaced deprecated `usleep()`/`strcpy()`/`rand()` in
+  tests and `bc` in `Makefile`; fixed `rbipc_telemetry_stress` error-path leaks
+  and `PRIu64` formatting; added `benchmarks/` to CI `clang-format` gate;
+  fixed `valgrind`/`docs`/`format` exit-code masking and non-destructive
+  `make changelog`; fixed `arch_hugepages` `madvise` corruption and MPMC
+  benchmark `lcm` deadlocks; reconciled `README.md`, `ARCHITECTURE.md`,
+  `BENCHMARKS.md`, and `PROFILING_ANALYSIS.md`.
 
 ## [2.0.0] - 2026-12-12
 

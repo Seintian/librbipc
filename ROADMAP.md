@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 5 complete (`6f4ae80`, `deccad7`, `0fe7bc6`, `6f40efd`, `5fbb95e`, `0b8aa4b`, `b2397c7`, `e9167ca`, + `5.7` docs sync)
-- **Active Phase**: Complete (Phase 5 landed & verified)
+- **Last Landed Commit**: Phase 6 complete (`79a05c3`, `13bad0b`, `0c6432e`, `0216787`, `b24f6b9`, + `6.5` docs sync)
+- **Active Phase**: Complete (Phase 6 landed & verified)
 - **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -285,3 +285,48 @@
     - `src/platform/rbipc_hardware.h/.c`: remove dead Skylake/Kaby Lake CPUID model macros; use `rbipc_clock_monotonic_ns()` in `rbipc_detect_tsc_ticks_per_ns()`.
     - `src/sync/rbipc_uintr.c/.h`: align `rbipc_uintr_available()` and Doxygen with actual implementation (return `false` until full UITT registration is wired).
   - **Post-Turn Gate**: Full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `bench_librbipc_isolated` with and without `--soa`).
+
+---
+
+### Phase 6 — Repository-Wide Modernization & Obsolete Code Removal
+
+> Every iteration below is atomic, resumable (`[ ]` pending, `[/]` in progress, `[x]` landed + SHA), and gated by pre- and post-iteration tests, sanitizers, static analysis, and benchmarks.
+
+- [x] **6.1** `refactor(platform,memory,sync,io): adopt ISO C23 stdbit, stdckdint, alignas, and modern attributes` — Commit: `79a05c3`
+  - **Pre-Turn**: Pre-Phase-6 baseline captured (`2f7bcb7`: Batch-32 SoA+Packed 110.34 Mops/s, AoS+Packed 89.41 Mops/s, 2P-2C Ptr-8B 18.75 Mops/s; GCC/Clang/ASan/TSan 38/38 PASS).
+  - **Implementation**:
+    - `src/platform/rbipc_math.h`: adopt ISO C23 `<stdbit.h>` (`stdc_bit_ceil`, `stdc_has_single_bit`, `stdc_count_ones`, `stdc_trailing_zeros`) and `<stdckdint.h>` (`RBIPC_CKD_ADD`, `RBIPC_CKD_SUB`, `RBIPC_CKD_MUL` with `__builtin_*_overflow` C11/C++20 fallback).
+    - `src/platform/rbipc_attr.h` & `include/rbipc.h`: add C23/C++20 `RBIPC_MAYBE_UNUSED` / `RBIPC_NORETURN`.
+    - Replace legacy `_Alignas` with ISO C23/C++20 `alignas` in `src/core/rbipc_waitfree.h`, `src/io/rbipc_dma.h`, `src/ipc/rbipc_ipc.c`.
+    - Replace manual overflow checks with `RBIPC_CKD_ADD`/`RBIPC_CKD_MUL` in `src/memory/rbipc_shm.c`, `src/memory/rbipc_vmem.c`, `src/sync/rbipc_sync.c`, `src/sync/rbipc_futex.c`, `src/platform/rbipc_hardware.c`.
+    - Replace raw `__builtin_ctz` in `src/io/rbipc_simd.c` with `rbipc_ctz_32`.
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make asan`, `make tsan`, `make clang-tidy`, `clang-format --dry-run --Werror`, `bench_librbipc_isolated`.
+
+- [x] **6.2** `refactor(src,tests): remove dead and obsolete functions, macros, and redundant includes` — Commit: `13bad0b`
+  - **Implementation**:
+    - Remove dead functions with 0 callers: 7 `rbipc_hardware_*` wrappers (`rbipc_hardware.{h,c}`), 3 legacy non-`_ex` audit wrappers (`rbipc_audit.{h,c}`), 2 legacy non-`_ex` slot recovery wrappers (`rbipc_slot.{h,c}`), `rbipc_dma_movdir64b`, `rbipc_senduipi`, `rbipc_cpu_tpause`, `rbipc_ring_is_valid`, `rbipc_slot_is_{vacant,ready}_packed`.
+    - Remove obsolete `FUTEX_WAKE_OP` family (`rbipc_futex_wake_op` + `RBIPC_FUTEX_OP_*` + `FUTEX_OP_*` and its orphaned test).
+    - Remove dead macros (`RBIPC_DSA_WQ_PATH`, `RBIPC_CPUID_EDX_UINTR_BIT`, `RBIPC_HELP_FAST_TRIES`, `RBIPC_STREAM_THRESHOLD`, `FUTEX2_SIZE_U8/U16`, `FUTEX2_PRIVATE`, unused fallback macros in `rbipc_shm.c`/`rbipc_mpk.c`/`rbipc_uring.c`).
+    - Clean redundant `#include`s and orphaned Doxygen in `rbipc_uintr.c`, `rbipc_arch.h`, `rbipc_sync.h`.
+  - **Post-Turn Gate**: GCC/Clang/ASan/TSan/`clang-tidy`/`clang-format`/`inspect_codebase.py` (99/99 ABI parity) + `bench_librbipc_isolated`.
+
+- [x] **6.3** `refactor(src,tests,tools,benchmarks): use ISO C23 {} initializers, replace deprecated POSIX APIs, and remove C++ test` — Commits: `0c6432e`, `0216787`
+  - **Implementation**:
+    - Replace deprecated POSIX `usleep()` → `nanosleep()` and unsafe `strcpy()` → `memcpy()`/`snprintf()` in `tests/`.
+    - Replace unseeded `rand()` in `tests/audit/test_e2e_chaos.c` with deterministic xorshift64.
+    - Modernize `tests/core/test_unit_cpp_compat.cpp` to C++20 (`std::jthread`, `std::array`, `std::string_view`, `constexpr`).
+    - Fix dead branch/leaks/unchecked returns/`PRIu64` in `tools/rbipc_telemetry_stress.c` and geometry-neutral HugePages/`PRIu64` in `tools/rbipc_stat.c`.
+    - Modernize `benchmarks/bench_common.h`, `bench_suite.c`, `suite_latency.c`, `bench_librbipc_isolated.c`.
+  - **Post-Turn Gate**: GCC/Clang/ASan/TSan/`clang-tidy`/`clang-format` + tools & benchmark smoke tests.
+
+- [x] **6.4** `chore(scripts,build,ci): make repo C-only with docker-cpp-compat, remove dead scripts, and modernize DevOps` — Commit: `b24f6b9`
+  - **Implementation**:
+    - Deleted `scratch/`, `scripts/compare_benchmark_results.py`, `scripts/benchmark_runner_throttled.py`, and legacy `.gemini/` redirect.
+    - Stripped C++ test rules from `Makefile`, `.clangd`, `Dockerfile.qemu`, `scripts/gen_compile_commands.py`; added `make docker-cpp-compat` for `extern "C"` header verification inside Docker.
+    - Fixed `Doxyfile` `PREDEFINED`, replaced `bc -l` with `awk` in `Makefile`, synced `compile_flags.txt`, added `benchmarks/` to `.github/workflows/ci.yml` `clang-format` gate.
+    - Modernized `scripts/*.py` (`pathlib.Path`, `encoding="utf-8"`, Python 3.10+ type hints, dynamic CPU count/version/`tempfile`, `.sym` 1-to-1 cross-check in `inspect_codebase.py`).
+  - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `python3 scripts/inspect_codebase.py` (99/99 headers == `.sym` == `.so`), repo-wide `clang-format --dry-run --Werror` (0 violations).
+
+- [x] **6.5** `docs: synchronize CHANGELOG and ROADMAP with Phase 6 modernization` — Commit: `_final_`
+  - **Implementation**: Updated `CHANGELOG.md` and `ROADMAP.md` with Phase 6 commits and final verification matrix.
+  - **Post-Turn Gate**: Full verification matrix — GCC 37/37 PASS, Clang 37/37 PASS, ASan/UBSan 37/37 PASS, TSan 37/37 PASS, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks, 0 `.sym` mismatches), `bench_librbipc_isolated` verified (Batch-32 SoA+Packed 95.93–104.25 Mops/s, SoA unpacked 92.27 Mops/s, AoS+Packed 79.36–92.71 Mops/s, 2P-2C Batch-32 17.34 Mops/s).
