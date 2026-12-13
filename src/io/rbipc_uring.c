@@ -189,7 +189,8 @@ int rbipc_uring_create_ex(const rbipc_ring_t *ring, unsigned int entries,
     if (fd < 0 && (flags & IORING_SETUP_SQPOLL) &&
         (errno == EPERM || errno == EINVAL)) {
         /* Fallback without SQPOLL if unprivileged */
-        p.flags &= ~IORING_SETUP_SQPOLL;
+        memset(&p, 0, sizeof(p));
+        p.flags = flags & ~IORING_SETUP_SQPOLL;
         fd = syscall(SYS_io_uring_setup, entries, &p);
     }
 

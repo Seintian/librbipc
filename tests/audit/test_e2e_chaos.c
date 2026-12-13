@@ -215,6 +215,11 @@ int main(void) {
     int revoked = rbipc_revoke_expired_leases(ring);
     (void)revoked;
 
+    rbipc_stats_t final_stats;
+    assert(rbipc_get_stats(ring, &final_stats) == RBIPC_OK);
+    assert(final_stats.write_ticket > 0);
+    assert(final_stats.read_ticket > 0);
+
     /* Verify ring handle is detached and unlinked */
     rbipc_detach(ring);
     rbipc_destroy(CHAOS_RING);

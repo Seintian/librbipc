@@ -82,6 +82,12 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
     *out_ticket = ticket;
 
     if (ring->is_trusted) {
+        if (ring->is_packed && RBIPC_UNLIKELY(rbipc_slot_unpack_state(seq) ==
+                                              RBIPC_SLOT_POISONED)) {
+            *out_buf = NULL;
+            *out_len = 0;
+            return RBIPC_ERR_POISONED;
+        }
         uint32_t idx =
             (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
         uint32_t len = ring->is_packed
@@ -99,6 +105,11 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
             *out_len = 0;
             return RBIPC_ERR_POISONED;
         }
+        uint64_t lease_timeout = atomic_load_explicit(
+            &ring->hdr->lease_timeout_ns, memory_order_relaxed);
+        uint64_t acq_ts =
+            RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
+        rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
         rbipc_io_finish_read(ring, ticket, rbipc_slot_unpack_len(seq), out_buf,
                              out_len);
         return RBIPC_OK;
@@ -216,11 +227,12 @@ static int rbipc_io_handle_write_backoff(
     if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
         return RBIPC_ERR_SHUTDOWN;
     }
+    uint32_t idx = (uint32_t)(t_ticket & ring->cached_capacity_mask);
     if (!ring->is_trusted) {
-        rbipc_audit_recover_dead_consumer(hdr, slot, t_ticket);
+        rbipc_audit_recover_dead_consumer_ex(
+            hdr, slot, t_ticket, ring->is_soa ? &ring->soa_seqs[idx] : NULL);
     }
-    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(
-        ring, (uint32_t)(t_ticket & ring->cached_capacity_mask));
+    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     uint64_t initial_seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (RBIPC_LIKELY(
             rbipc_slot_is_vacant_any(initial_seq, t_ticket, ring->is_packed))) {
@@ -293,16 +305,17 @@ static int rbipc_io_handle_read_backoff(
         return RBIPC_ERR_EMPTY;
     }
 
+    uint32_t idx = (uint32_t)(t & ring->cached_capacity_mask);
     if (!ring->is_trusted) {
-        rbipc_audit_recover_dead_producer(hdr, slot, t);
+        rbipc_audit_recover_dead_producer_ex(
+            hdr, slot, t, ring->is_soa ? &ring->soa_seqs[idx] : NULL);
     }
 
     if (RBIPC_UNLIKELY(rbipc_ring_is_drained_on_shutdown(hdr, t))) {
         return RBIPC_ERR_SHUTDOWN;
     }
 
-    _Atomic uint64_t *seq_ptr =
-        rbipc_ring_seq_ptr(ring, (uint32_t)(t & ring->cached_capacity_mask));
+    _Atomic uint64_t *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     rbipc_io_slot_pred_ctx_t ctx = {
         .hdr = hdr,
         .seq_ptr = seq_ptr,
@@ -350,7 +363,9 @@ static int rbipc_io_handle_read_backoff(
 
     /* Unified ticket-hole audit & healing */
     if (!ring->is_trusted) {
-        rbipc_audit_check_and_heal_ticket_hole(hdr, slot, t, sync_state);
+        rbipc_audit_check_and_heal_ticket_hole_ex(
+            hdr, slot, ring->is_soa ? &ring->soa_seqs[idx] : NULL, t,
+            sync_state);
     }
 
     *out_next_t = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
@@ -544,6 +559,9 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
             rbipc_clwb(&ring->soa_lens[idx]);
         }
         rbipc_clwb(seq_ptr);
+        if (ring->is_soa && !ring->is_trusted) {
+            rbipc_clwb(&ring->soa_seqs[idx]);
+        }
         rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_isolated)) {
@@ -585,15 +603,20 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
             ring->is_packed
                 ? rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED)
                 : (ticket + 1);
-        if (!ring->is_packed) {
-            atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), 0,
-                                  memory_order_relaxed);
-            atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
-                                  memory_order_relaxed);
+        /* Verify sequence still matches expected before mutating soa_lens or
+         * slot->state, so aborting an already-committed ticket never clobbers
+         * its length. */
+        if (atomic_load_explicit(seq_ptr, memory_order_acquire) == expected) {
+            if (!ring->is_packed) {
+                atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
+                                      memory_order_relaxed);
+            }
+            aborted = atomic_compare_exchange_strong_explicit(
+                seq_ptr, &expected, poisoned, memory_order_release,
+                memory_order_relaxed);
         }
-        aborted = atomic_compare_exchange_strong_explicit(
-            seq_ptr, &expected, poisoned, memory_order_release,
-            memory_order_relaxed);
     } else if (RBIPC_UNLIKELY(ring->is_packed)) {
         aborted = rbipc_slot_poison_packed(slot, ticket);
         if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
@@ -610,8 +633,11 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
         }
     }
 
-    if (ring->is_cxl) {
+    if (ring->is_cxl && aborted) {
         rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
+        if (ring->is_soa && !ring->is_trusted) {
+            rbipc_clwb(&ring->soa_seqs[idx]);
+        }
         rbipc_clwb_fence();
     }
     if (ring->is_isolated) {
@@ -798,7 +824,30 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
             atomic_store_explicit(seq_ptr, ticket + cap, memory_order_release);
         }
     } else if (ring->is_packed) {
-        released = rbipc_slot_release_packed(slot, ticket, cap);
+        pid_t expected_pid = (atomic_load_explicit(&hdr->lease_timeout_ns,
+                                                   memory_order_relaxed) > 0)
+                                 ? ring->cached_pid
+                                 : 0;
+        if (expected_pid > 0) {
+            uint32_t exp = (uint32_t)expected_pid;
+            if (!atomic_compare_exchange_strong_explicit(
+                    &slot->consumer_pid, &exp, 0, memory_order_acq_rel,
+                    memory_order_relaxed)) {
+                released = false;
+            } else {
+                atomic_store_explicit(&slot->acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
+                released = rbipc_slot_release_packed(slot, ticket, cap);
+            }
+        } else {
+            atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
+            atomic_store_explicit(&slot->acquire_timestamp_ns, 0,
+                                  memory_order_relaxed);
+            released = rbipc_slot_release_packed(slot, ticket, cap);
+        }
+        if (RBIPC_UNLIKELY(!released)) {
+            return RBIPC_ERR_TIMEOUT;
+        }
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             uint64_t rel = rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY);
             atomic_store_explicit(&ring->soa_seqs[idx], rel,
@@ -810,6 +859,9 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                                  ? ring->cached_pid
                                  : 0;
         released = rbipc_slot_release_ex(slot, ticket, cap, expected_pid);
+        if (RBIPC_UNLIKELY(!released)) {
+            return RBIPC_ERR_TIMEOUT;
+        }
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             atomic_store_explicit(&ring->soa_seqs[idx], ticket + cap,
                                   memory_order_release);
@@ -817,10 +869,10 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     }
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
-            rbipc_clwb(&ring->soa_lens[idx]);
-        }
         rbipc_clwb(seq_ptr);
+        if (ring->is_soa && !ring->is_trusted) {
+            rbipc_clwb(&ring->soa_seqs[idx]);
+        }
         rbipc_clwb_fence();
     }
     if (RBIPC_UNLIKELY(ring->is_wait_free)) {
@@ -892,7 +944,10 @@ int rbipc_read_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                         &actual_len, &ticket);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         if (rc == RBIPC_ERR_POISONED) {
-            (void)rbipc_read_release(ring, ticket);
+            int rel_rc = rbipc_read_release(ring, ticket);
+            if (RBIPC_UNLIKELY(rel_rc != RBIPC_OK)) {
+                return rel_rc;
+            }
         }
         return rc;
     }

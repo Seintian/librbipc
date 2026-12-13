@@ -81,8 +81,17 @@ RBIPC_INLINE void rbipc_io_prefetch_write_next(const rbipc_ring_t *ring,
                                                uint64_t next_ticket) {
     uint32_t idx =
         (uint32_t)(next_ticket & (uint64_t)ring->cached_capacity_mask);
-    RBIPC_PREFETCH(&ring->slots[idx], RBIPC_PREFETCH_WRITE,
-                   RBIPC_PREFETCH_LOCALITY_HIGH);
+    if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
+        RBIPC_PREFETCH(&ring->soa_seqs[idx], RBIPC_PREFETCH_WRITE,
+                       RBIPC_PREFETCH_LOCALITY_HIGH);
+        if (!ring->is_packed) {
+            RBIPC_PREFETCH(&ring->soa_lens[idx], RBIPC_PREFETCH_WRITE,
+                           RBIPC_PREFETCH_LOCALITY_HIGH);
+        }
+    } else {
+        RBIPC_PREFETCH(&ring->slots[idx], RBIPC_PREFETCH_WRITE,
+                       RBIPC_PREFETCH_LOCALITY_HIGH);
+    }
     void *data_map = RBIPC_ASSUME_ALIGNED(ring->data_map, RBIPC_CACHE_LINE);
     RBIPC_PREFETCH((char *)data_map + ((size_t)idx * ring->cached_slot_size),
                    RBIPC_PREFETCH_WRITE, RBIPC_PREFETCH_LOCALITY_LOW);
@@ -103,8 +112,17 @@ RBIPC_INLINE void rbipc_io_prefetch_read_next(const rbipc_ring_t *ring,
                                               uint64_t next_ticket) {
     uint32_t idx =
         (uint32_t)(next_ticket & (uint64_t)ring->cached_capacity_mask);
-    RBIPC_PREFETCH(&ring->slots[idx], RBIPC_PREFETCH_READ,
-                   RBIPC_PREFETCH_LOCALITY_HIGH);
+    if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
+        RBIPC_PREFETCH(&ring->soa_seqs[idx], RBIPC_PREFETCH_READ,
+                       RBIPC_PREFETCH_LOCALITY_HIGH);
+        if (!ring->is_packed) {
+            RBIPC_PREFETCH(&ring->soa_lens[idx], RBIPC_PREFETCH_READ,
+                           RBIPC_PREFETCH_LOCALITY_HIGH);
+        }
+    } else {
+        RBIPC_PREFETCH(&ring->slots[idx], RBIPC_PREFETCH_READ,
+                       RBIPC_PREFETCH_LOCALITY_HIGH);
+    }
     const void *data_map =
         RBIPC_ASSUME_ALIGNED(ring->data_map, RBIPC_CACHE_LINE);
     RBIPC_PREFETCH(

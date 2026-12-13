@@ -18,6 +18,8 @@
 
 #include "rbipc.h"
 #include "rbipc_internal.h"
+#include "rbipc_audit.h"
+#include "rbipc_mpk.h"
 #include "rbipc_waitfree.h"
 #include "rbipc_slot.h"
 #include "rbipc_sync.h"
@@ -63,11 +65,9 @@ void rbipc_waitfree_init_table(rbipc_help_slot_t *table, uint32_t count) {
  * @param[out] out_tmask Receives the ticket masked to the stored turn width.
  */
 static void rbipc_waitfree_slot_seq_and_ticket(const rbipc_ring_t *ring,
-                                               const rbipc_slot_t *slot,
                                                uint64_t ticket,
                                                uint64_t *out_seq,
                                                uint64_t *out_tmask) {
-    (void)slot;
     uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
     uint64_t raw_seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_acquire);
@@ -94,6 +94,23 @@ int rbipc_waitfree_register_peer(rbipc_ring_t *ring) {
             atomic_store_explicit(&ring->help_slots[i].state, RBIPC_HELP_IDLE,
                                   memory_order_release);
             return RBIPC_OK;
+        }
+    }
+
+    /* Second pass: reclaim help slots owned by crashed peers. */
+    for (uint32_t i = 0; i < RBIPC_HELP_MAX_PEERS; ++i) {
+        uint32_t owner = atomic_load_explicit(&ring->help_slots[i].owner_pid,
+                                              memory_order_acquire);
+        if (owner > 0 && owner != my_pid &&
+            !rbipc_audit_is_peer_alive((pid_t)owner)) {
+            if (atomic_compare_exchange_strong_explicit(
+                    &ring->help_slots[i].owner_pid, &owner, my_pid,
+                    memory_order_acq_rel, memory_order_relaxed)) {
+                ring->help_slot_index = i;
+                atomic_store_explicit(&ring->help_slots[i].state,
+                                      RBIPC_HELP_IDLE, memory_order_release);
+                return RBIPC_OK;
+            }
         }
     }
 
@@ -153,13 +170,26 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
         char *slot_payload = (char *)ring->data_map +
                              ((size_t)slot_idx * ring->cached_slot_size);
         if (len > 0 && len <= sizeof(help->inline_staging)) {
+            if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                rbipc_mpk_allow_write(ring);
+            }
             memcpy(slot_payload, help->inline_staging, len);
+            if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                rbipc_mpk_deny_write(ring);
+            }
         }
-        (void)rbipc_commit_write(ring, ticket, len);
-        atomic_store_explicit(&help->helper_pid, (uint32_t)ring->cached_pid,
-                              memory_order_relaxed);
-        atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
-                              memory_order_release);
+        int c_rc = rbipc_commit_write(ring, ticket, len);
+        if (RBIPC_LIKELY(c_rc == RBIPC_OK)) {
+            atomic_store_explicit(&help->helper_pid, (uint32_t)ring->cached_pid,
+                                  memory_order_relaxed);
+            atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
+                                  memory_order_release);
+        } else {
+            /* Commit failed (e.g. invalid length); release help slot so the
+             * poster does not observe false completion. */
+            atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
+                                  memory_order_release);
+        }
     } else if (diff > 0) {
         /* Already advanced by another peer or owner */
         atomic_store_explicit(&help->state, RBIPC_HELP_COMPLETED,
@@ -227,10 +257,9 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
         uint64_t ticket =
             atomic_load_explicit(&help->ticket, memory_order_relaxed);
         uint32_t slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
-        rbipc_slot_t *slot = &ring->slots[slot_idx];
 
         uint64_t seq = 0, tmasked = 0;
-        rbipc_waitfree_slot_seq_and_ticket(ring, slot, ticket, &seq, &tmasked);
+        rbipc_waitfree_slot_seq_and_ticket(ring, ticket, &seq, &tmasked);
 
         if (op == RBIPC_HELP_OP_WRITE) {
             rbipc_waitfree_help_write(ring, help, ticket, seq, tmasked,
@@ -262,9 +291,14 @@ static int rbipc_waitfree_await_helper(rbipc_help_slot_t *help) {
     }
     if (st != RBIPC_HELP_IN_PROGRESS) {
         uint32_t expected = st;
-        (void)atomic_compare_exchange_strong_explicit(
-            &help->state, &expected, RBIPC_HELP_IDLE, memory_order_acq_rel,
-            memory_order_relaxed);
+        if (!atomic_compare_exchange_strong_explicit(
+                &help->state, &expected, RBIPC_HELP_IDLE, memory_order_acq_rel,
+                memory_order_acquire) &&
+            expected == RBIPC_HELP_COMPLETED) {
+            atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
+                                  memory_order_release);
+            return RBIPC_OK;
+        }
     }
     return RBIPC_ERR_TIMEOUT;
 }
@@ -284,7 +318,6 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
     }
 
     uint32_t ring_slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
-    rbipc_slot_t *ring_slot = &ring->slots[ring_slot_idx];
     char *slot_payload = (char *)ring->data_map +
                          ((size_t)ring_slot_idx * ring->cached_slot_size);
 
@@ -294,8 +327,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
     if (op == RBIPC_HELP_OP_WRITE && buf &&
         len > sizeof(((rbipc_help_slot_t *)0)->inline_staging)) {
         uint64_t seq = 0, tmasked = 0;
-        rbipc_waitfree_slot_seq_and_ticket(ring, ring_slot, ticket, &seq,
-                                           &tmasked);
+        rbipc_waitfree_slot_seq_and_ticket(ring, ticket, &seq, &tmasked);
         if (seq != tmasked) {
             return RBIPC_ERR_BUSY;
         }
@@ -332,7 +364,13 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
             memcpy(help->inline_staging, buf, len);
         } else {
             /* Verified vacant above; safe to stage directly in slot buffer. */
+            if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                rbipc_mpk_allow_write(ring);
+            }
             memcpy(slot_payload, buf, len);
+            if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                rbipc_mpk_deny_write(ring);
+            }
         }
     }
 
@@ -381,18 +419,22 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
             &help->state, &expected_posted, RBIPC_HELP_IN_PROGRESS,
             memory_order_acq_rel, memory_order_acquire)) {
         uint64_t seq = 0, tmasked = 0;
-        rbipc_waitfree_slot_seq_and_ticket(ring, ring_slot, ticket, &seq,
-                                           &tmasked);
+        rbipc_waitfree_slot_seq_and_ticket(ring, ticket, &seq, &tmasked);
         int rc = RBIPC_ERR_TIMEOUT;
         if (op == RBIPC_HELP_OP_WRITE) {
             int64_t diff =
                 rbipc_waitfree_turn_diff(seq, tmasked, ring->is_packed);
             if (diff == 0) {
                 if (buf && len > 0) {
+                    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                        rbipc_mpk_allow_write(ring);
+                    }
                     memcpy(slot_payload, buf, len);
+                    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+                        rbipc_mpk_deny_write(ring);
+                    }
                 }
-                (void)rbipc_commit_write(ring, ticket, (uint32_t)len);
-                rc = RBIPC_OK;
+                rc = rbipc_commit_write(ring, ticket, (uint32_t)len);
             } else if (diff > 0) {
                 rc = RBIPC_OK;
             }

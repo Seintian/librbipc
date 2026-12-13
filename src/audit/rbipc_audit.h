@@ -58,17 +58,17 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF bool rbipc_audit_is_peer_alive(
  *
  * @return true if slot was recovered and poisoned; false otherwise.
  */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
+    _Atomic uint64_t *soa_seq);
+
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
 
-/**
- * @brief Audit a contiguous range of slots for dead producer crashes.
- *
- * @param[in,out] hdr   Shared memory control header.
- * @param[in,out] slots Slot descriptor array.
- * @param[in]     t     Starting ticket.
- * @param[in]     count Number of slots to audit.
- */
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slots, _Atomic uint64_t *soa_seqs,
+    uint64_t t, uint32_t count);
+
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots, uint64_t t, uint32_t count);
 
@@ -82,17 +82,17 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range(
  *
  * @return true if slot was recovered; false otherwise.
  */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
+    _Atomic uint64_t *soa_seq);
+
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
 
-/**
- * @brief Audit a contiguous range of slots for dead consumer crashes.
- *
- * @param[in,out] hdr   Shared memory control header.
- * @param[in,out] slots Slot descriptor array.
- * @param[in]     t     Starting ticket.
- * @param[in]     count Number of slots to audit.
- */
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slots, _Atomic uint64_t *soa_seqs,
+    uint64_t t, uint32_t count);
+
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots, uint64_t t, uint32_t count);
 
@@ -109,19 +109,17 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range(
  * @return true if ticket hole was diagnosed and healed via poisoning; false
  * otherwise.
  */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, _Atomic uint64_t *soa_seq,
+    uint64_t ticket, rbipc_sync_state_t *sync_state);
+
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
     rbipc_sync_state_t *sync_state);
 
-/**
- * @brief Proactively audit entire ring slot table and revoke all expired
- * consumer leases.
- *
- * @param[in,out] hdr   Shared memory control header.
- * @param[in,out] slots Slot descriptor array.
- *
- * @return Number of expired leases successfully revoked and recycled.
- */
+RBIPC_INTERNAL RBIPC_LEAF int rbipc_audit_revoke_expired_leases_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slots, _Atomic uint64_t *soa_seqs);
+
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_audit_revoke_expired_leases(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots);
 

@@ -502,12 +502,13 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
     const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
     uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
-    long long start_t =
-        (long long)((t + offset) &
-                    (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX));
+    uint64_t base_t =
+        (t + offset) & (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX);
     __m512i vtgt =
-        _mm512_set_epi64(start_t + 7, start_t + 6, start_t + 5, start_t + 4,
-                         start_t + 3, start_t + 2, start_t + 1, start_t);
+        _mm512_set_epi64((long long)(base_t + 7ULL), (long long)(base_t + 6ULL),
+                         (long long)(base_t + 5ULL), (long long)(base_t + 4ULL),
+                         (long long)(base_t + 3ULL), (long long)(base_t + 2ULL),
+                         (long long)(base_t + 1ULL), (long long)base_t);
     const __m512i vstep = _mm512_set1_epi64(8);
     while (avail + 8 <= count) {
         uint32_t idx = (uint32_t)((t + avail) & mask);
@@ -541,11 +542,11 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
     const _Atomic uint64_t *seqs, uint32_t mask, uint64_t t, uint32_t count,
     uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
-    long long start_t =
-        (long long)((t + offset) &
-                    (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX));
-    __m256i vtgt =
-        _mm256_set_epi64x(start_t + 3, start_t + 2, start_t + 1, start_t);
+    uint64_t base_t =
+        (t + offset) & (is_packed ? RBIPC_PACKED_SEQ_TURN_MASK : UINT64_MAX);
+    __m256i vtgt = _mm256_set_epi64x(
+        (long long)(base_t + 3ULL), (long long)(base_t + 2ULL),
+        (long long)(base_t + 1ULL), (long long)base_t);
     const __m256i vstep = _mm256_set1_epi64x(4);
     while (avail + 4 <= count) {
         uint32_t idx = (uint32_t)((t + avail) & mask);
@@ -624,6 +625,7 @@ typedef uint32_t (*rbipc_simd_soa_fn)(const _Atomic uint64_t *seqs,
                                       uint64_t offset, bool is_packed);
 
 static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
+#if !defined(__SANITIZE_THREAD__)
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
     if (__builtin_cpu_supports("avx512f")) {
@@ -635,6 +637,7 @@ static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
 #endif
 #elif defined(__aarch64__)
     return rbipc_simd_scan_soa_neon;
+#endif
 #endif
     return rbipc_simd_scan_soa_scalar;
 }

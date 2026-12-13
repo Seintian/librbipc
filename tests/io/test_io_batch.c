@@ -347,6 +347,78 @@ static void test_batch_soa_contiguous_simd(void) {
     assert(rbipc_detach(ring) == RBIPC_OK);
 }
 
+static void test_batch_soa_all_tiers_and_stats(void) {
+    const uint32_t flag_sets[] = {
+        RBIPC_SHM_ANON | RBIPC_FLAG_SOA,
+        RBIPC_SHM_ANON | RBIPC_FLAG_SOA | RBIPC_FLAG_PACKED,
+        RBIPC_SHM_ANON | RBIPC_FLAG_SOA | RBIPC_FLAG_TRUSTED,
+        RBIPC_SHM_ANON | RBIPC_FLAG_SOA | RBIPC_FLAG_TRUSTED |
+            RBIPC_FLAG_PACKED,
+    };
+
+    for (size_t f = 0; f < sizeof(flag_sets) / sizeof(flag_sets[0]); ++f) {
+        rbipc_ring_t *ring = NULL;
+        assert(rbipc_create_ex(NULL, BATCH_CAPACITY, BATCH_SLOT_SIZE,
+                               flag_sets[f], 0, &ring) == RBIPC_OK);
+        assert(rbipc_ring_is_soa(ring));
+
+        /* Batch commit and verify rbipc_get_slot_stats sees committed slots */
+        rbipc_iovec_t iovecs[8];
+        rbipc_rovec_t rovecs[8];
+        uint64_t tickets[8];
+        uint32_t lens[8];
+        uint32_t reserved = 0;
+        assert(rbipc_reserve_write_batch(ring, 8, iovecs, &reserved) ==
+               RBIPC_OK);
+        assert(reserved == 8);
+        for (uint32_t i = 0; i < 8; ++i) {
+            memset(iovecs[i].buf, (int)(0xA0 + i), 24);
+            tickets[i] = iovecs[i].ticket;
+            lens[i] = 24;
+        }
+        assert(rbipc_commit_write_batch(ring, 8, tickets, lens) == RBIPC_OK);
+
+        /* Aborting an already-committed ticket must fail with BUSY and NOT
+         * clobber soa_lens[0] */
+        assert(rbipc_abort_write(ring, tickets[0]) == RBIPC_ERR_BUSY);
+
+        rbipc_slot_stats_t sstats;
+        assert(rbipc_get_slot_stats(ring, &sstats) == RBIPC_OK);
+        assert(sstats.committed_count == 8);
+
+        uint32_t acquired = 0;
+        assert(rbipc_read_acquire_batch(ring, 8, rovecs, &acquired) ==
+               RBIPC_OK);
+        assert(acquired == 8);
+        for (uint32_t i = 0; i < 8; ++i) {
+            assert(rovecs[i].len == 24);
+            assert(((const uint8_t *)rovecs[i].buf)[0] == (uint8_t)(0xA0 + i));
+            tickets[i] = rovecs[i].ticket;
+        }
+        assert(rbipc_read_release_batch(ring, 8, tickets) == RBIPC_OK);
+
+        /* Verify single-slot abort_write + read returns RBIPC_ERR_POISONED on
+         * packed trusted & zero-trust modes */
+        void *wbuf = NULL;
+        uint64_t wt = 0;
+        assert(rbipc_reserve_write(ring, 16, &wbuf, &wt) == RBIPC_OK);
+        assert(rbipc_abort_write(ring, wt) == RBIPC_OK);
+        const void *rbuf = NULL;
+        uint32_t rlen = 0;
+        uint64_t rt = 0;
+        int rrc = rbipc_read_acquire(ring, &rbuf, &rlen, &rt);
+        if ((flag_sets[f] & RBIPC_FLAG_PACKED) ||
+            !(flag_sets[f] & RBIPC_FLAG_TRUSTED)) {
+            assert(rrc == RBIPC_ERR_POISONED);
+        } else {
+            assert(rrc == RBIPC_OK && rlen == 0);
+        }
+        assert(rbipc_read_release(ring, rt) == RBIPC_OK);
+
+        assert(rbipc_detach(ring) == RBIPC_OK);
+    }
+}
+
 int main(void) {
     printf("[test_io_batch] Running B-Queue batching tests...\n");
     test_batch_validation();
@@ -354,6 +426,7 @@ int main(void) {
     test_batch_nonblock_and_timeout();
     test_batch_vector_scanning();
     test_batch_soa_contiguous_simd();
+    test_batch_soa_all_tiers_and_stats();
     printf("[test_io_batch] All tests passed successfully.\n");
     return 0;
 }

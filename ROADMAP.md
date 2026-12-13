@@ -215,7 +215,7 @@
     - Tests: exercise actual streaming threshold (`>= 256 KB`) in `test_unit_stream.c`; replace hardcoded `RBIPC_HUGE_PAGE_2MB` in `test_unit_shm.c`.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [x] **5.2** `fix(sync,futex,uintr): fix Dekker wake fence, futex_word TOCTOU, -EINTR collision, ARM64 LDAXR alignment, deadline overflow, and UINTR guard` — Commit: `_landing_`
+- [x] **5.2** `fix(sync,futex,uintr): fix Dekker wake fence, futex_word TOCTOU, -EINTR collision, ARM64 LDAXR alignment, deadline overflow, and UINTR guard` — Commit: `0fe7bc6`
   - **Pre-Turn**: Capture pre-iteration `test_unit_sync` + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/sync/rbipc_sync.c/.h`: insert `rbipc_sync_fast_wake_fence()` in `rbipc_sync_dispatch_wake()`; saturate `deadline_ns` addition in `rbipc_sync_state_init()`; enforce deadline in `rbipc_sync_backoff_adaptive()`; move `rbipc_get_tsc_ticks_per_ns()` before `UMONITOR`; fix ARM64 `ldaxr %w0` 32-bit alignment + `sevl; wfe`; pass pre-scan `expected_futex_val` into `rbipc_sync_wait_registered_or_shutdown()`.
@@ -224,7 +224,7 @@
     - Tests: revive dead NULL-waiters sub-test in `test_unit_sync.c:86`, replace `{}` with `{0}`, add `-EINTR` & deadline-overflow tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [ ] **5.3** `fix(core,io,audit): fix Zero-Trust SoA recovery hangs, release lease guard, batch stale-ticket deadlock, FAA shutdown deadlock, and WAIT_FREE+ISOLATED` — Commit: `_pending_`
+- [x] **5.3** `fix(core,io,audit): fix Zero-Trust SoA recovery hangs, release lease guard, batch stale-ticket deadlock, FAA shutdown deadlock, and WAIT_FREE+ISOLATED` — Commit: `_landing_`
   - **Pre-Turn**: Capture pre-iteration tests + `bench_librbipc_isolated` (1P-1C & 2P-2C).
   - **Implementation**:
     - `src/audit/rbipc_audit.c/.h`: mirror `soa_seqs[idx]` (+ CXL `clwb`/`clwb_fence`) on every recovery/poison/lease-revocation; fix `rbipc_audit_check_and_heal_ticket_hole()` packed `slot->state` check; use `le32toh`/`le64toh`.

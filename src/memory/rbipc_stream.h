@@ -78,12 +78,11 @@ RBIPC_NODISCARD RBIPC_LEAF int rbipc_stream_copy(void *RBIPC_RESTRICT dst,
 RBIPC_INLINE void rbipc_stream_copy_auto(void *RBIPC_RESTRICT dst,
                                          const void *RBIPC_RESTRICT src,
                                          size_t size) {
-    if (size >= rbipc_stream_threshold()) {
-        int rc = rbipc_stream_copy(dst, src, size);
-        (void)rc;
-    } else {
-        memcpy(dst, src, size);
+    if (size >= rbipc_stream_threshold() &&
+        rbipc_stream_copy(dst, src, size) == RBIPC_OK) {
+        return;
     }
+    memcpy(dst, src, size);
 }
 
 /**

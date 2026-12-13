@@ -663,6 +663,10 @@ int rbipc_signal_shutdown(rbipc_ring_t *ring) {
     }
 
     atomic_store_explicit(&ring->hdr->shutdown_flag, 1, memory_order_release);
+    if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        rbipc_clwb(&ring->hdr->shutdown_flag);
+        rbipc_clwb_fence();
+    }
     rbipc_sync_wake_all(&ring->hdr->futex_seq, &ring->hdr->futex_waiters);
     rbipc_sync_wake_all(&ring->hdr->write_futex_seq, &ring->hdr->write_waiters);
     rbipc_futex_wake(&ring->hdr->shutdown_flag, INT32_MAX);
@@ -723,10 +727,10 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    out_stats->total_shm_size = hdr->total_shm_size;
-    out_stats->data_size = hdr->data_size;
-    out_stats->capacity = hdr->capacity;
-    out_stats->slot_size = hdr->slot_size;
+    out_stats->total_shm_size = le64toh(hdr->total_shm_size);
+    out_stats->data_size = le64toh(hdr->data_size);
+    out_stats->capacity = le32toh(hdr->capacity);
+    out_stats->slot_size = le32toh(hdr->slot_size);
     uint64_t wt =
         atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
     uint64_t rt = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
@@ -777,14 +781,27 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
  * @param[in] is_packed True if the ring uses 64-bit packed descriptors.
  * @return The slot lifecycle state (@ref RBIPC_SLOT_EMPTY, ...).
  */
-static uint32_t rbipc_slot_state_word(const rbipc_slot_t *slot,
-                                      bool is_packed) {
-    if (is_packed) {
-        uint64_t word =
-            atomic_load_explicit(&slot->sequence, memory_order_relaxed);
+static uint32_t rbipc_slot_state_word(const rbipc_ring_t *ring, uint32_t idx,
+                                      uint32_t cap) {
+    if (ring->is_packed) {
+        uint64_t word = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                             memory_order_relaxed);
         return rbipc_slot_unpack_state(word);
     }
-    return atomic_load_explicit(&slot->state, memory_order_relaxed);
+    if (ring->is_trusted) {
+        /* Trusted unpacked mode never writes slot->state on the hot path;
+         * derive state from sequence parity relative to slot index modulo cap:
+         * vacant/empty slots have (seq & mask) == idx, committed slots have
+         * ((seq - 1) & mask) == idx. */
+        uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                            memory_order_relaxed);
+        uint32_t mask = cap - 1U;
+        if (((seq - 1ULL) & (uint64_t)mask) == (uint64_t)idx) {
+            return RBIPC_SLOT_COMMITTED;
+        }
+        return RBIPC_SLOT_EMPTY;
+    }
+    return atomic_load_explicit(&ring->slots[idx].state, memory_order_relaxed);
 }
 
 /**
@@ -825,7 +842,7 @@ int rbipc_get_slot_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_ERR_INVAL;
     }
 
-    uint32_t cap = ring->hdr->capacity;
+    uint32_t cap = le32toh(ring->hdr->capacity);
     memset(out_slot_stats, 0, sizeof(*out_slot_stats));
     out_slot_stats->capacity = cap;
 
@@ -843,7 +860,7 @@ int rbipc_get_slot_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
 
     for (uint32_t i = 0; i < cap; ++i) {
         rbipc_slot_t *slot = &ring->slots[i];
-        uint32_t state = rbipc_slot_state_word(slot, ring->is_packed);
+        uint32_t state = rbipc_slot_state_word(ring, i, cap);
         state_counts[state & 7U]++;
         rbipc_slot_stats_track_lease(out_slot_stats, slot, now_ns);
     }
@@ -903,5 +920,6 @@ int rbipc_revoke_expired_leases(rbipc_ring_t *ring) {
     if (RBIPC_UNLIKELY(!ring || !ring->hdr || !ring->slots)) {
         return RBIPC_ERR_INVAL;
     }
-    return rbipc_audit_revoke_expired_leases(ring->hdr, ring->slots);
+    return rbipc_audit_revoke_expired_leases_ex(
+        ring->hdr, ring->slots, ring->is_soa ? ring->soa_seqs : NULL);
 }
