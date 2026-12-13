@@ -27,7 +27,8 @@ static void *pubsub_subscriber_worker(void *arg) {
     return NULL;
 }
 
-void run_pubsub_fanout_bench(uint32_t num_subs, int iterations, pubsub_fanout_bench_t *out) {
+void run_pubsub_fanout_bench(uint32_t num_subs, int iterations,
+                             pubsub_fanout_bench_t *out) {
     rbipc_destroy(DEEP_PUBSUB);
     rbipc_ring_t *ring = NULL;
     assert(rbipc_create(DEEP_PUBSUB, 4096, 64, &ring) == RBIPC_OK);
@@ -59,9 +60,10 @@ void run_pubsub_fanout_bench(uint32_t num_subs, int iterations, pubsub_fanout_be
     uint64_t t1 = get_time_ns();
 
     double sec = (double)(t1 - t0) / (double)RBIPC_NSEC_PER_SEC;
-    out->num_subscribers         = num_subs;
-    out->msgs_per_sec            = (double)iterations / sec;
-    out->mb_per_sec              = ((double)iterations * sizeof(uint64_t)) / (1024.0 * 1024.0 * sec);
+    out->num_subscribers = num_subs;
+    out->msgs_per_sec = (double)iterations / sec;
+    out->mb_per_sec =
+        ((double)iterations * sizeof(uint64_t)) / (1024.0 * 1024.0 * sec);
     out->effective_delivery_rate = ((double)iterations * num_subs) / sec;
 
     rbipc_detach(ring);

@@ -18,7 +18,6 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc \
-        g++ \
         clang \
         llvm \
         make \
@@ -26,9 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 \
         qemu-user \
         gcc-aarch64-linux-gnu \
-        g++-aarch64-linux-gnu \
         libc6-dev-arm64-cross \
-        libstdc++-13-dev-arm64-cross \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work

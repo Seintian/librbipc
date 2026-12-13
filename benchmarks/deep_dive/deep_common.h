@@ -1,6 +1,7 @@
 /**
  * @file deep_common.h
- * @brief Common definitions, data structures, and declarations for the deep dive micro-benchmarks
+ * @brief Common definitions, data structures, and declarations for the deep
+ * dive micro-benchmarks
  */
 
 #ifndef DEEP_COMMON_H
@@ -40,8 +41,10 @@ static inline uint64_t get_time_ns(void) {
 static inline int compare_u32(const void *a, const void *b) {
     uint32_t val_a = *(const uint32_t *)a;
     uint32_t val_b = *(const uint32_t *)b;
-    if (val_a < val_b) return -1;
-    if (val_a > val_b) return 1;
+    if (val_a < val_b)
+        return -1;
+    if (val_a > val_b)
+        return 1;
     return 0;
 }
 
@@ -92,16 +95,20 @@ typedef struct {
 
 /* Function prototypes */
 void run_backoff_comparison(uint32_t policy, backoff_bench_result_t *out_res);
-void run_stream_store_bench(uint32_t payload_size, int iterations, stream_store_bench_t *out);
-void run_pubsub_fanout_bench(uint32_t num_subs, int iterations, pubsub_fanout_bench_t *out);
+void run_stream_store_bench(uint32_t payload_size, int iterations,
+                            stream_store_bench_t *out);
+void run_pubsub_fanout_bench(uint32_t num_subs, int iterations,
+                             pubsub_fanout_bench_t *out);
 void run_reactor_bench(int iterations, reactor_bench_result_t *out);
 void run_simd_scan_bench(int iterations, simd_scan_bench_t *out);
 void run_lease_overhead_bench(int iterations, lease_bench_result_t *out);
 
 void export_deep_dive_json(const backoff_bench_result_t *zero_spin,
                            const backoff_bench_result_t *adaptive,
-                           const stream_store_bench_t *stream_res, size_t num_sp,
-                           const pubsub_fanout_bench_t *pubsub_res, size_t num_subs,
+                           const stream_store_bench_t *stream_res,
+                           size_t num_sp,
+                           const pubsub_fanout_bench_t *pubsub_res,
+                           size_t num_subs,
                            const reactor_bench_result_t *reactor_res,
                            const simd_scan_bench_t *simd_res,
                            const lease_bench_result_t *lease_res);

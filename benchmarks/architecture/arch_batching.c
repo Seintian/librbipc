@@ -8,22 +8,25 @@
 void run_module3_batching(uint64_t iterations_per_batch,
                           m3_batch_result_t results[6]) {
     arch_print_subhdr("Module 3: B-Queue Vector Batching Scaling");
-    printf("Messages per Batch Size: %lu | Evaluated Sizes: 1, 4, 16, 32, 64, 128\n\n",
+    printf("Messages per Batch Size: %lu | Evaluated Sizes: 1, 4, 16, 32, 64, "
+           "128\n\n",
            (unsigned long)iterations_per_batch);
 
-    const uint32_t batch_sizes[6] = { 1, 4, 16, 32, 64, 128 };
+    const uint32_t batch_sizes[6] = {1, 4, 16, 32, 64, 128};
 
     for (int b = 0; b < 6; ++b) {
         uint32_t bsize = batch_sizes[b];
         results[b].batch_size = bsize;
 
         for (int m = 0; m < 2; ++m) {
-            uint32_t flags = (m == 0) ? 0 : (RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
+            uint32_t flags =
+                (m == 0) ? 0 : (RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
 
             rbipc_destroy(ARCH_SHM_BATCH);
             rbipc_ring_t *ring = NULL;
             assert(rbipc_create_ex(ARCH_SHM_BATCH, 2048, 256,
-                                  RBIPC_SHM_NAMED | flags, 0660, &ring) == RBIPC_OK);
+                                   RBIPC_SHM_NAMED | flags, 0660,
+                                   &ring) == RBIPC_OK);
 
             fflush(stdout);
             pid_t pid = fork();
@@ -41,19 +44,24 @@ void run_module3_batching(uint64_t iterations_per_batch,
                 uint64_t sent = 0;
                 while (sent < iterations_per_batch) {
                     uint32_t req = (uint32_t)(iterations_per_batch - sent);
-                    if (req > bsize) req = bsize;
+                    if (req > bsize)
+                        req = bsize;
 
                     uint32_t reserved = 0;
-                    int rc = rbipc_reserve_write_batch(p_ring, req, iovecs, &reserved);
-                    if (rc != RBIPC_OK) break;
+                    int rc = rbipc_reserve_write_batch(p_ring, req, iovecs,
+                                                       &reserved);
+                    if (rc != RBIPC_OK)
+                        break;
 
                     for (uint32_t i = 0; i < reserved; ++i) {
                         tickets[i] = iovecs[i].ticket;
                         lens[i] = 64;
                     }
 
-                    rc = rbipc_commit_write_batch(p_ring, reserved, tickets, lens);
-                    if (rc != RBIPC_OK) break;
+                    rc = rbipc_commit_write_batch(p_ring, reserved, tickets,
+                                                  lens);
+                    if (rc != RBIPC_OK)
+                        break;
 
                     sent += reserved;
                 }
@@ -74,12 +82,16 @@ void run_module3_batching(uint64_t iterations_per_batch,
             uint64_t received = 0;
             while (received < iterations_per_batch) {
                 uint32_t req = (uint32_t)(iterations_per_batch - received);
-                if (req > bsize) req = bsize;
+                if (req > bsize)
+                    req = bsize;
 
                 uint32_t acquired = 0;
-                int rc = rbipc_read_acquire_batch(c_ring, req, rovecs, &acquired);
-                if (rc == RBIPC_ERR_SHUTDOWN) break;
-                if (rc != RBIPC_OK) break;
+                int rc =
+                    rbipc_read_acquire_batch(c_ring, req, rovecs, &acquired);
+                if (rc == RBIPC_ERR_SHUTDOWN)
+                    break;
+                if (rc != RBIPC_OK)
+                    break;
 
                 for (uint32_t i = 0; i < acquired; ++i) {
                     tickets[i] = rovecs[i].ticket;
@@ -113,12 +125,18 @@ void run_module3_batching(uint64_t iterations_per_batch,
             }
         }
 
-        results[b].t1_speedup_vs_b1  = results[b].t1_msgs_sec / results[0].t1_msgs_sec;
-        results[b].t23_speedup_vs_b1 = results[b].t23_msgs_sec / results[0].t23_msgs_sec;
+        results[b].t1_speedup_vs_b1 =
+            results[b].t1_msgs_sec / results[0].t1_msgs_sec;
+        results[b].t23_speedup_vs_b1 =
+            results[b].t23_msgs_sec / results[0].t23_msgs_sec;
 
-        printf("  Batch Size %3u : Tier 1: %10.2f msgs/s (%6.2f MB/s, %5.1f ns) [%4.2fx] | Tier 2+3: %10.2f msgs/s (%6.2f MB/s, %5.1f ns) [%4.2fx]\n",
-               bsize, results[b].t1_msgs_sec, results[b].t1_mb_sec, results[b].t1_latency_ns, results[b].t1_speedup_vs_b1,
-               results[b].t23_msgs_sec, results[b].t23_mb_sec, results[b].t23_latency_ns, results[b].t23_speedup_vs_b1);
+        printf("  Batch Size %3u : Tier 1: %10.2f msgs/s (%6.2f MB/s, %5.1f "
+               "ns) [%4.2fx] | Tier 2+3: %10.2f msgs/s (%6.2f MB/s, %5.1f ns) "
+               "[%4.2fx]\n",
+               bsize, results[b].t1_msgs_sec, results[b].t1_mb_sec,
+               results[b].t1_latency_ns, results[b].t1_speedup_vs_b1,
+               results[b].t23_msgs_sec, results[b].t23_mb_sec,
+               results[b].t23_latency_ns, results[b].t23_speedup_vs_b1);
     }
     printf("\n");
 }

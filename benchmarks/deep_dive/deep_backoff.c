@@ -31,15 +31,18 @@ void run_backoff_comparison(uint32_t policy, backoff_bench_result_t *out_res) {
             const void *rbuf = NULL;
             uint32_t rlen = 0;
             uint64_t rticket = 0;
-            if (rbipc_read_acquire(c_a, &rbuf, &rlen, &rticket) != RBIPC_OK) break;
+            if (rbipc_read_acquire(c_a, &rbuf, &rlen, &rticket) != RBIPC_OK)
+                break;
             uint64_t ts = *(const uint64_t *)rbuf;
             rbipc_read_release(c_a, rticket);
 
             void *wbuf = NULL;
             uint64_t wticket = 0;
-            assert(rbipc_reserve_write(c_b, sizeof(uint64_t), &wbuf, &wticket) == RBIPC_OK);
+            assert(rbipc_reserve_write(c_b, sizeof(uint64_t), &wbuf,
+                                       &wticket) == RBIPC_OK);
             *(uint64_t *)wbuf = ts;
-            assert(rbipc_commit_write(c_b, wticket, sizeof(uint64_t)) == RBIPC_OK);
+            assert(rbipc_commit_write(c_b, wticket, sizeof(uint64_t)) ==
+                   RBIPC_OK);
         }
         rbipc_detach(c_a);
         rbipc_detach(c_b);
@@ -54,9 +57,11 @@ void run_backoff_comparison(uint32_t policy, backoff_bench_result_t *out_res) {
         uint64_t t0 = get_time_ns();
         void *wbuf = NULL;
         uint64_t wticket = 0;
-        assert(rbipc_reserve_write(ring_a, sizeof(uint64_t), &wbuf, &wticket) == RBIPC_OK);
+        assert(rbipc_reserve_write(ring_a, sizeof(uint64_t), &wbuf, &wticket) ==
+               RBIPC_OK);
         *(uint64_t *)wbuf = t0;
-        assert(rbipc_commit_write(ring_a, wticket, sizeof(uint64_t)) == RBIPC_OK);
+        assert(rbipc_commit_write(ring_a, wticket, sizeof(uint64_t)) ==
+               RBIPC_OK);
 
         const void *rbuf = NULL;
         uint32_t rlen = 0;
@@ -80,10 +85,10 @@ void run_backoff_comparison(uint32_t policy, backoff_bench_result_t *out_res) {
 
     double elapsed_sec = (double)(t_end - t_start) / (double)RBIPC_NSEC_PER_SEC;
     out_res->msgs_per_sec = (double)(iterations * 2) / elapsed_sec;
-    out_res->p50_ns       = samples[(size_t)(iterations * 0.50)];
-    out_res->p90_ns       = samples[(size_t)(iterations * 0.90)];
-    out_res->p99_ns       = samples[(size_t)(iterations * 0.99)];
-    out_res->max_ns       = samples[iterations - 1];
+    out_res->p50_ns = samples[(size_t)(iterations * 0.50)];
+    out_res->p90_ns = samples[(size_t)(iterations * 0.90)];
+    out_res->p99_ns = samples[(size_t)(iterations * 0.99)];
+    out_res->max_ns = samples[iterations - 1];
 
     free(samples);
 }

@@ -38,19 +38,6 @@ def main():
             "file": os.path.abspath(t)
         })
 
-    # C++ test executables (built with CXX -std=c++20)
-    default_cxx = "clang++" if "clang" in cc else "g++"
-    cxx = os.environ.get("CXX", default_cxx)
-    for t in sorted(glob.glob("tests/*/*.cpp")):
-        rel = t[6:-4]  # strip 'tests/' and '.cpp'
-        b = f"bin/{rel}"
-        cmd = f"{cxx} -std=c++20 -Wall -Wextra -O3 {arch_flag} -Iinclude -Isrc {t} -Llib -lrbipc -pthread -lm -o {b}"
-        entries.append({
-            "directory": cwd,
-            "command": cmd,
-            "file": os.path.abspath(t)
-        })
-
     # Benchmark executables
     # Multi-source benchmarks (main file + subdirectory sources, see Makefile)
     multi_src = {
@@ -97,7 +84,7 @@ def main():
             "file": os.path.abspath(t_src)
         })
 
-    with open("compile_commands.json", "w") as f:
+    with open("compile_commands.json", "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=2)
 
 if __name__ == "__main__":

@@ -5,14 +5,14 @@
 
 #include "suite_common.h"
 
-void export_suite_json(const char *tag,
-                       const idle_metrics_t *idle,
+void export_suite_json(const char *tag, const idle_metrics_t *idle,
                        const latency_dist_t *lat,
                        const latency_sla_result_t *sla,
                        const stream_metrics_t *stream,
                        const batch_result_t *batch_results, size_t num_batches,
-                       const payload_result_t *payload_results, size_t num_payloads,
-                       const mpmc_result_t *mpmc_results, size_t num_mpmc) {
+                       const payload_result_t *payload_results,
+                       size_t num_payloads, const mpmc_result_t *mpmc_results,
+                       size_t num_mpmc) {
     char json_filename[256];
     char leaf_name[128];
     snprintf(leaf_name, sizeof(leaf_name), "%s.json", tag);
@@ -32,7 +32,8 @@ void export_suite_json(const char *tag,
     fprintf(fp, "  \"hardware\": {\n");
     fprintf(fp, "    \"profile\": \"%s\",\n", hw.profile_name);
     fprintf(fp, "    \"cpu\": \"%s\",\n", hw.cpu_model);
-    fprintf(fp, "    \"cores\": %d,\n    \"threads\": %d,\n", hw.physical_cores, hw.logical_threads);
+    fprintf(fp, "    \"cores\": %d,\n    \"threads\": %d,\n", hw.physical_cores,
+            hw.logical_threads);
     fprintf(fp, "    \"hostname\": \"%s\",\n", hw.hostname);
     fprintf(fp, "    \"kernel\": \"%s\"\n  },\n", hw.kernel);
     fprintf(fp, "  \"idle\": {\n");
@@ -72,7 +73,9 @@ void export_suite_json(const char *tag,
     fprintf(fp, "  },\n");
     fprintf(fp, "  \"batching\": [\n");
     for (size_t i = 0; i < num_batches; ++i) {
-        fprintf(fp, "    {\"size\": %u, \"msgs_per_sec\": %.2f, \"mb_per_sec\": %.2f, \"avg_latency_ns\": %.2f}%s\n",
+        fprintf(fp,
+                "    {\"size\": %u, \"msgs_per_sec\": %.2f, \"mb_per_sec\": "
+                "%.2f, \"avg_latency_ns\": %.2f}%s\n",
                 batch_results[i].batch_size, batch_results[i].msgs_per_sec,
                 batch_results[i].mb_per_sec, batch_results[i].avg_latency_ns,
                 (i + 1 < num_batches) ? "," : "");
@@ -80,15 +83,19 @@ void export_suite_json(const char *tag,
     fprintf(fp, "  ],\n");
     fprintf(fp, "  \"payloads\": [\n");
     for (size_t i = 0; i < num_payloads; ++i) {
-        fprintf(fp, "    {\"size\": %u, \"msgs_per_sec\": %.2f, \"mb_per_sec\": %.2f}%s\n",
-                payload_results[i].payload_size, payload_results[i].msgs_per_sec,
-                payload_results[i].mb_per_sec,
+        fprintf(fp,
+                "    {\"size\": %u, \"msgs_per_sec\": %.2f, \"mb_per_sec\": "
+                "%.2f}%s\n",
+                payload_results[i].payload_size,
+                payload_results[i].msgs_per_sec, payload_results[i].mb_per_sec,
                 (i + 1 < num_payloads) ? "," : "");
     }
     fprintf(fp, "  ],\n");
     fprintf(fp, "  \"mpmc\": [\n");
     for (size_t i = 0; i < num_mpmc; ++i) {
-        fprintf(fp, "    {\"p\": %u, \"c\": %u, \"msgs_per_sec\": %.2f, \"avg_latency_ns\": %.2f}%s\n",
+        fprintf(fp,
+                "    {\"p\": %u, \"c\": %u, \"msgs_per_sec\": %.2f, "
+                "\"avg_latency_ns\": %.2f}%s\n",
                 mpmc_results[i].num_prod, mpmc_results[i].num_cons,
                 mpmc_results[i].msgs_per_sec, mpmc_results[i].avg_latency_ns,
                 (i + 1 < num_mpmc) ? "," : "");

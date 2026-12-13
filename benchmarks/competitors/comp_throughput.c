@@ -5,18 +5,25 @@
 
 #include "comp_common.h"
 
-result_t bench_rbipc_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode, uint32_t flags, const char *label) {
+result_t bench_rbipc_tput(size_t msgsz, uint64_t iters,
+                          transfer_semantic_t mode, uint32_t flags,
+                          const char *label) {
     result_t r = {};
     snprintf(r.name, sizeof(r.name), "%s", label ? label : "librbipc");
-    r.msgsz = msgsz; r.iters = iters;
+    r.msgsz = msgsz;
+    r.iters = iters;
 
     const char *shm = "/rbench_rbipc_tput";
     rbipc_ring_t *rp = NULL, *rc = NULL;
     uint32_t slot = (mode == TRANSFER_VALUE_COPY) ? (uint32_t)(msgsz + 64) : 64;
-    uint32_t req_sz = (mode == TRANSFER_VALUE_COPY) ? (uint32_t)msgsz : (uint32_t)sizeof(uintptr_t);
+    uint32_t req_sz = (mode == TRANSFER_VALUE_COPY)
+                          ? (uint32_t)msgsz
+                          : (uint32_t)sizeof(uintptr_t);
     rbipc_destroy(shm);
-    if (rbipc_create_ex(shm, RING_CAPACITY, slot, RBIPC_SHM_NAMED | flags, 0660, &rp) != RBIPC_OK ||
-        rbipc_attach(shm, &rc) != RBIPC_OK) return r;
+    if (rbipc_create_ex(shm, RING_CAPACITY, slot, RBIPC_SHM_NAMED | flags, 0660,
+                        &rp) != RBIPC_OK ||
+        rbipc_attach(shm, &rc) != RBIPC_OK)
+        return r;
     uint32_t wait_pol = RBIPC_WAIT_ADAPTIVE;
     rbipc_set_wait_policy(rp, wait_pol);
     rbipc_set_wait_policy(rc, wait_pol);
@@ -31,8 +38,11 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode
     if (pid == 0) {
         close(sync_pipe[0]);
         for (uint64_t n = 0; n < iters; n++) {
-            const void *buf; uint64_t tk; uint32_t ln;
-            if (RBIPC_UNLIKELY(rbipc_read_acquire(rc, &buf, &ln, &tk) != RBIPC_OK)) {
+            const void *buf;
+            uint64_t tk;
+            uint32_t ln;
+            if (RBIPC_UNLIKELY(rbipc_read_acquire(rc, &buf, &ln, &tk) !=
+                               RBIPC_OK)) {
                 break;
             }
             if (mode == TRANSFER_REFERENCE_PASSING) {
@@ -51,8 +61,10 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode
         close(sync_pipe[1]);
         t0 = comp_get_ns();
         for (uint64_t i = 0; i < iters; i++) {
-            void *buf; uint64_t tk;
-            if (RBIPC_UNLIKELY(rbipc_reserve_write(rp, req_sz, &buf, &tk) != RBIPC_OK)) {
+            void *buf;
+            uint64_t tk;
+            if (RBIPC_UNLIKELY(rbipc_reserve_write(rp, req_sz, &buf, &tk) !=
+                               RBIPC_OK)) {
                 break;
             }
             if (mode == TRANSFER_VALUE_COPY) {
@@ -75,19 +87,21 @@ result_t bench_rbipc_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode
     free(pay);
 
     r.elapsed_ns = t1 - t0;
-    r.tput_ops   = (double)iters / ((double)r.elapsed_ns / 1e9);
-    r.tput_mbs   = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
+    r.tput_ops = (double)iters / ((double)r.elapsed_ns / 1e9);
+    r.tput_mbs = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
     return r;
 }
 
-result_t bench_rte_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode) {
+result_t bench_rte_tput(size_t msgsz, uint64_t iters,
+                        transfer_semantic_t mode) {
     result_t r = {};
     snprintf(r.name, sizeof(r.name), "rte_ring (DPDK alg)");
-    r.msgsz = msgsz; r.iters = iters;
+    r.msgsz = msgsz;
+    r.iters = iters;
 
     size_t pool_sz = RING_CAPACITY * (msgsz > 64 ? msgsz : 64);
-    char *pool = mmap(NULL, pool_sz, PROT_READ|PROT_WRITE,
-                      MAP_SHARED|MAP_ANONYMOUS, -1, 0);
+    char *pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     memset(pool, 0xBC, pool_sz);
     char *pay = aligned_alloc(64, msgsz > 64 ? msgsz : 64);
     memset(pay, 0xBC, msgsz);
@@ -130,19 +144,21 @@ result_t bench_rte_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode) 
     munmap(pool, pool_sz);
     free(pay);
     r.elapsed_ns = t1 - t0;
-    r.tput_ops   = (double)iters / ((double)r.elapsed_ns / 1e9);
-    r.tput_mbs   = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
+    r.tput_ops = (double)iters / ((double)r.elapsed_ns / 1e9);
+    r.tput_mbs = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
     return r;
 }
 
-result_t bench_disruptor_tput(size_t msgsz, uint64_t iters, transfer_semantic_t mode) {
+result_t bench_disruptor_tput(size_t msgsz, uint64_t iters,
+                              transfer_semantic_t mode) {
     result_t r = {};
     snprintf(r.name, sizeof(r.name), "LMAX Disruptor");
-    r.msgsz = msgsz; r.iters = iters;
+    r.msgsz = msgsz;
+    r.iters = iters;
 
     size_t pool_sz = RING_CAPACITY * (msgsz > 64 ? msgsz : 64);
-    char *pool = mmap(NULL, pool_sz, PROT_READ|PROT_WRITE,
-                      MAP_SHARED|MAP_ANONYMOUS, -1, 0);
+    char *pool = mmap(NULL, pool_sz, PROT_READ | PROT_WRITE,
+                      MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     memset(pool, 0xAA, pool_sz);
     char *pay = aligned_alloc(64, msgsz > 64 ? msgsz : 64);
     memset(pay, 0xAA, msgsz);
@@ -187,19 +203,22 @@ result_t bench_disruptor_tput(size_t msgsz, uint64_t iters, transfer_semantic_t 
     munmap(pool, pool_sz);
     free(pay);
     r.elapsed_ns = t1 - t0;
-    r.tput_ops   = (double)iters / ((double)r.elapsed_ns / 1e9);
-    r.tput_mbs   = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
+    r.tput_ops = (double)iters / ((double)r.elapsed_ns / 1e9);
+    r.tput_mbs = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
     return r;
 }
 
 result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
     result_t r = {};
     snprintf(r.name, sizeof(r.name), "POSIX mqueue");
-    if (msgsz > 8192) msgsz = 8192;
-    r.msgsz = msgsz; r.iters = iters;
+    if (msgsz > 8192)
+        msgsz = 8192;
+    r.msgsz = msgsz;
+    r.iters = iters;
 
     mqd_t mq = mq_make(MQ_NAME_AB, msgsz, 10);
-    if (mq == (mqd_t)-1) return r;
+    if (mq == (mqd_t)-1)
+        return r;
 
     int sync_pipe[2];
     assert(pipe(sync_pipe) == 0);
@@ -227,7 +246,8 @@ result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
         t0 = comp_get_ns();
         for (uint64_t i = 0; i < iters; i++) {
             while (mq_send(mq, pay, msgsz, MQ_PRIO) < 0) {
-                if (errno != EAGAIN && errno != EINTR) break;
+                if (errno != EAGAIN && errno != EINTR)
+                    break;
             }
         }
         char sig[4];
@@ -238,19 +258,23 @@ result_t bench_mq_tput(size_t msgsz, uint64_t iters) {
         waitpid(pid, NULL, 0);
     }
 
-    mq_close(mq); mq_unlink(MQ_NAME_AB);
-    free(pay); free(rbuf);
+    mq_close(mq);
+    mq_unlink(MQ_NAME_AB);
+    free(pay);
+    free(rbuf);
     r.elapsed_ns = t1 - t0;
-    r.tput_ops   = (double)iters / ((double)r.elapsed_ns / 1e9);
-    r.tput_mbs   = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
+    r.tput_ops = (double)iters / ((double)r.elapsed_ns / 1e9);
+    r.tput_mbs = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
     return r;
 }
 
 result_t bench_uds_tput(size_t msgsz, uint64_t iters) {
     result_t r = {};
     snprintf(r.name, sizeof(r.name), "AF_UNIX DGRAM");
-    if (msgsz > 65536) msgsz = 65536;
-    r.msgsz = msgsz; r.iters = iters;
+    if (msgsz > 65536)
+        msgsz = 65536;
+    r.msgsz = msgsz;
+    r.iters = iters;
 
     int sv[2];
     assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == 0);
@@ -296,9 +320,10 @@ result_t bench_uds_tput(size_t msgsz, uint64_t iters) {
         waitpid(pid, NULL, 0);
     }
 
-    free(pay); free(rbuf);
+    free(pay);
+    free(rbuf);
     r.elapsed_ns = t1 - t0;
-    r.tput_ops   = (double)iters / ((double)r.elapsed_ns / 1e9);
-    r.tput_mbs   = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
+    r.tput_ops = (double)iters / ((double)r.elapsed_ns / 1e9);
+    r.tput_mbs = r.tput_ops * (double)msgsz / (1024.0 * 1024.0);
     return r;
 }

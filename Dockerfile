@@ -19,8 +19,9 @@ FROM ubuntu:24.04
 # Non-interactive apt to avoid debconf prompts.
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Build/test toolchain. g++ is required even for C builds because the test
-# suite includes test_unit_cpp_compat.cpp (linked by the Makefile's C++ rule).
+# Build/test toolchain. g++ is installed solely for the optional
+# `make docker-cpp-compat` extern "C" header verification target; the
+# repository itself is strictly ISO C23.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc \
         g++ \
@@ -33,7 +34,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         valgrind \
         python3 \
         doxygen \
-        bc \
         util-linux \
     && rm -rf /var/lib/apt/lists/*
 

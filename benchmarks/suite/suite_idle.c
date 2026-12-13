@@ -1,12 +1,14 @@
 /**
  * @file suite_idle.c
- * @brief Idle / backpressure waiting CPU utilization and context switches benchmark
+ * @brief Idle / backpressure waiting CPU utilization and context switches
+ * benchmark
  */
 
 #include "suite_common.h"
 
 void run_bench_idle(idle_metrics_t *out_metrics) {
-    printf("\n[1/6] Running Idle / Backpressure Waiting CPU Test (2.0s observation)...\n");
+    printf("\n[1/6] Running Idle / Backpressure Waiting CPU Test (2.0s "
+           "observation)...\n");
     rbipc_destroy(BENCH_SHM_A);
 
     rbipc_ring_t *ring = NULL;
@@ -44,8 +46,10 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
         getrusage(RUSAGE_SELF, &ru);
 
         idle_metrics_t m;
-        m.user_sec = (double)ru.ru_utime.tv_sec + (double)ru.ru_utime.tv_usec / 1e6;
-        m.sys_sec  = (double)ru.ru_stime.tv_sec + (double)ru.ru_stime.tv_usec / 1e6;
+        m.user_sec =
+            (double)ru.ru_utime.tv_sec + (double)ru.ru_utime.tv_usec / 1e6;
+        m.sys_sec =
+            (double)ru.ru_stime.tv_sec + (double)ru.ru_stime.tv_usec / 1e6;
         m.total_sec = m.user_sec + m.sys_sec;
         m.voluntary_ctxt_switches = ru.ru_nvcsw;
         m.involuntary_ctxt_switches = ru.ru_nivcsw;
@@ -59,7 +63,7 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
 
     /* Parent: Sleep for 2.0 seconds while child waits */
     close(pipefd[1]);
-    struct timespec req = { .tv_sec = 2, .tv_nsec = 0 };
+    struct timespec req = {.tv_sec = 2, .tv_nsec = 0};
     nanosleep(&req, NULL);
 
     rbipc_signal_shutdown(ring);
@@ -78,7 +82,8 @@ void run_bench_idle(idle_metrics_t *out_metrics) {
 
     printf("  User CPU Time   : %.4f s\n", m.user_sec);
     printf("  System CPU Time : %.4f s\n", m.sys_sec);
-    printf("  Total CPU Used  : %.4f s (%.2f%% core usage)\n", m.total_sec, m.cpu_pct);
+    printf("  Total CPU Used  : %.4f s (%.2f%% core usage)\n", m.total_sec,
+           m.cpu_pct);
     printf("  Voluntary CS    : %ld\n", m.voluntary_ctxt_switches);
     printf("  Involuntary CS  : %ld\n", m.involuntary_ctxt_switches);
 }

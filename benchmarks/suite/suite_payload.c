@@ -5,7 +5,8 @@
 
 #include "suite_common.h"
 
-void run_bench_payload(uint32_t payload_size, int count, payload_result_t *out_res) {
+void run_bench_payload(uint32_t payload_size, int count,
+                       payload_result_t *out_res) {
     rbipc_destroy(BENCH_SHM_A);
 
     rbipc_ring_t *ring = NULL;
@@ -24,9 +25,11 @@ void run_bench_payload(uint32_t payload_size, int count, payload_result_t *out_r
         for (int i = 0; i < count; ++i) {
             void *buf = NULL;
             uint64_t ticket = 0;
-            assert(rbipc_reserve_write(p_ring, payload_size, &buf, &ticket) == RBIPC_OK);
+            assert(rbipc_reserve_write(p_ring, payload_size, &buf, &ticket) ==
+                   RBIPC_OK);
             *(uint32_t *)buf = (uint32_t)i;
-            assert(rbipc_commit_write(p_ring, ticket, payload_size) == RBIPC_OK);
+            assert(rbipc_commit_write(p_ring, ticket, payload_size) ==
+                   RBIPC_OK);
         }
 
         rbipc_signal_shutdown(p_ring);
@@ -42,7 +45,8 @@ void run_bench_payload(uint32_t payload_size, int count, payload_result_t *out_r
         uint32_t len = 0;
         uint64_t ticket = 0;
         int rc = rbipc_read_acquire(ring, &buf, &len, &ticket);
-        if (rc == RBIPC_ERR_SHUTDOWN) break;
+        if (rc == RBIPC_ERR_SHUTDOWN)
+            break;
         assert(rc == RBIPC_OK);
         rec++;
         rbipc_read_release(ring, ticket);
@@ -57,8 +61,9 @@ void run_bench_payload(uint32_t payload_size, int count, payload_result_t *out_r
 
     out_res->payload_size = payload_size;
     out_res->msgs_per_sec = (double)rec / elapsed;
-    out_res->mb_per_sec = (out_res->msgs_per_sec * (double)payload_size) / (1024.0 * 1024.0);
+    out_res->mb_per_sec =
+        (out_res->msgs_per_sec * (double)payload_size) / (1024.0 * 1024.0);
 
-    printf("  Payload %8u B: %10.2f msgs/sec | %8.2f MB/sec\n",
-           payload_size, out_res->msgs_per_sec, out_res->mb_per_sec);
+    printf("  Payload %8u B: %10.2f msgs/sec | %8.2f MB/sec\n", payload_size,
+           out_res->msgs_per_sec, out_res->mb_per_sec);
 }

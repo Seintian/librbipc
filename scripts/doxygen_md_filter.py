@@ -7,8 +7,9 @@ Translates LaTeX math syntax ($...$ and $$...$$) to Doxygen formulas
 MathJax rendering without Doxygen command parsing warnings.
 """
 
-import sys
+from pathlib import Path
 import re
+import sys
 
 
 def filter_markdown(content: str) -> str:
@@ -18,7 +19,6 @@ def filter_markdown(content: str) -> str:
         chunk = parts[i]
         # Replace LaTeX section symbol macro with UTF-8 character
         chunk = chunk.replace(r"$\S$", "§")
-        chunk = re.sub(r"\$\\S\$([0-9])", r"§\1", chunk)
         # Display math: $$ ... $$ -> @f[ ... @f]
         chunk = re.sub(r"\$\$(.*?)\$\$", r"@f[\1@f]", chunk, flags=re.DOTALL)
         # Inline math: $ ... $ -> @f$ ... @f$
@@ -27,15 +27,11 @@ def filter_markdown(content: str) -> str:
     return "```".join(parts)
 
 
-def main():
+def main() -> None:
     if len(sys.argv) < 2:
         return
-    file_path = sys.argv[1]
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as fp:
-        content = fp.read()
-
-    filtered = filter_markdown(content)
-    sys.stdout.write(filtered)
+    content = Path(sys.argv[1]).read_text(encoding="utf-8", errors="ignore")
+    sys.stdout.write(filter_markdown(content))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,15 @@
 /**
  * @file opt_capabilities.c
- * @brief Module 7: Multi-FD SCM_RIGHTS Transmission, Futex2 Memoization, and HugeTLB Status.
+ * @brief Module 7: Multi-FD SCM_RIGHTS Transmission, Futex2 Memoization, and
+ * HugeTLB Status.
  */
 
 #include "arch_common.h"
 
 void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
                             m7_primitives_result_t *out) {
-    arch_print_subhdr("Module 7: Multi-FD SCM_RIGHTS, Futex2 Memoization, and HugeTLB");
+    arch_print_subhdr(
+        "Module 7: Multi-FD SCM_RIGHTS, Futex2 Memoization, and HugeTLB");
     printf("Multi-FD Iterations: %lu | Futex Probes: %lu\n\n",
            (unsigned long)fd_iterations, (unsigned long)futex_iterations);
 
@@ -37,7 +39,7 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
     /* 1.2 Single call with 2 FDs */
     uint64_t t2 = arch_get_time_ns();
     for (uint64_t i = 0; i < fd_iterations; ++i) {
-        int rfds[2] = { -1, -1 };
+        int rfds[2] = {-1, -1};
         size_t count = 0;
         assert(rbipc_ipc_send_fds(sv[0], src_fds, 2) == RBIPC_OK);
         assert(rbipc_ipc_recv_fds(sv[1], rfds, 2, &count) == RBIPC_OK);
@@ -53,7 +55,7 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
     /* 1.3 Single call with 4 FDs */
     uint64_t t4 = arch_get_time_ns();
     for (uint64_t i = 0; i < fd_iterations; ++i) {
-        int rfds[4] = { -1, -1, -1, -1 };
+        int rfds[4] = {-1, -1, -1, -1};
         size_t count = 0;
         assert(rbipc_ipc_send_fds(sv[0], src_fds, 4) == RBIPC_OK);
         assert(rbipc_ipc_recv_fds(sv[1], rfds, 4, &count) == RBIPC_OK);
@@ -84,7 +86,8 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
     out->mfd_4_seq_latency_us = (sec_seq * 1e6) / (double)fd_iterations;
     out->mfd_4_speedup = out->mfd_4_ops_sec / out->mfd_4_seq_ops_sec;
 
-    for (int i = 0; i < 4; ++i) close(src_fds[i]);
+    for (int i = 0; i < 4; ++i)
+        close(src_fds[i]);
     close(sv[0]);
     close(sv[1]);
 
@@ -92,7 +95,8 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
            out->mfd_1_ops_sec, out->mfd_1_latency_us);
     printf("  Multi-FD Transfer (2 FDs batched): %8.2f xfers/s | %6.2f us\n",
            out->mfd_2_ops_sec, out->mfd_2_latency_us);
-    printf("  Multi-FD Transfer (4 FDs batched): %8.2f xfers/s | %6.2f us | Speedup: %.2fx vs 4x sequential\n",
+    printf("  Multi-FD Transfer (4 FDs batched): %8.2f xfers/s | %6.2f us | "
+           "Speedup: %.2fx vs 4x sequential\n",
            out->mfd_4_ops_sec, out->mfd_4_latency_us, out->mfd_4_speedup);
     printf("  Multi-FD Transfer (4x sequential): %8.2f xfers/s | %6.2f us\n\n",
            out->mfd_4_seq_ops_sec, out->mfd_4_seq_latency_us);
@@ -108,7 +112,7 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
 
     double fsec_memo = (double)(tf1 - tf0) / 1e9;
     out->futex_memo_ops_sec = (double)futex_iterations / fsec_memo;
-    out->futex_memo_lat_ns  = (fsec_memo * 1e9) / (double)futex_iterations;
+    out->futex_memo_lat_ns = (fsec_memo * 1e9) / (double)futex_iterations;
 
     uint64_t tf2 = arch_get_time_ns();
     uint64_t dummy = 0;
@@ -127,19 +131,23 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
 
     double fsec_sys = (double)(tf3 - tf2) / 1e9;
     out->futex_syscall_ops_sec = (double)futex_iterations / fsec_sys;
-    out->futex_syscall_lat_ns  = (fsec_sys * 1e9) / (double)futex_iterations;
-    out->futex_speedup         = out->futex_syscall_lat_ns / out->futex_memo_lat_ns;
+    out->futex_syscall_lat_ns = (fsec_sys * 1e9) / (double)futex_iterations;
+    out->futex_speedup = out->futex_syscall_lat_ns / out->futex_memo_lat_ns;
 
-    printf("  Futex2 Memoized Capability Probe: %10.2f checks/s | %6.2f ns/check | Speedup: %.1fx\n",
+    printf("  Futex2 Memoized Capability Probe: %10.2f checks/s | %6.2f "
+           "ns/check | Speedup: %.1fx\n",
            out->futex_memo_ops_sec, out->futex_memo_lat_ns, out->futex_speedup);
-    printf("  Raw Kernel sys_futex_waitv Probe : %10.2f checks/s | %6.2f ns/check\n\n",
+    printf("  Raw Kernel sys_futex_waitv Probe : %10.2f checks/s | %6.2f "
+           "ns/check\n\n",
            out->futex_syscall_ops_sec, out->futex_syscall_lat_ns);
 
     /* 3. HugeTLB 2MB */
     out->hugetlb_available = rbipc_shm_hugetlb_available();
-    printf("  HugeTLB 2MB Anonymous Shm Status: %s%s%s (Kernel support: %s)\n\n",
-           out->hugetlb_available ? COL_GREEN : COL_YELLOW,
-           out->hugetlb_available ? "Available (MFD_HUGETLB | MFD_HUGE_2MB)" : "Unavailable (0 nr_hugepages / architecture unsupported)",
-           COL_RESET,
-           out->hugetlb_available ? "YES" : "NO");
+    printf(
+        "  HugeTLB 2MB Anonymous Shm Status: %s%s%s (Kernel support: %s)\n\n",
+        out->hugetlb_available ? COL_GREEN : COL_YELLOW,
+        out->hugetlb_available
+            ? "Available (MFD_HUGETLB | MFD_HUGE_2MB)"
+            : "Unavailable (0 nr_hugepages / architecture unsupported)",
+        COL_RESET, out->hugetlb_available ? "YES" : "NO");
 }

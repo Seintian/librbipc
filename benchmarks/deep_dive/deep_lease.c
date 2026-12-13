@@ -49,7 +49,7 @@ void run_lease_overhead_bench(int iterations, lease_bench_result_t *out) {
     double sec_no = (double)(t1 - t0) / (double)RBIPC_NSEC_PER_SEC;
     double sec_with = (double)(t3 - t2) / (double)RBIPC_NSEC_PER_SEC;
 
-    out->no_lease_msgs_per_sec   = (double)iterations / sec_no;
+    out->no_lease_msgs_per_sec = (double)iterations / sec_no;
     out->with_lease_msgs_per_sec = (double)iterations / sec_with;
-    out->overhead_pct            = ((sec_with - sec_no) / sec_no) * 100.0;
+    out->overhead_pct = ((sec_with - sec_no) / sec_no) * 100.0;
 }

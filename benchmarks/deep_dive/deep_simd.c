@@ -31,7 +31,8 @@ void run_simd_scan_bench(int iterations, simd_scan_bench_t *out) {
         uint64_t t = (uint64_t)(it % 512);
         uint32_t avail = 0;
         for (uint32_t i = 0; i < batch_size; ++i) {
-            uint64_t seq = atomic_load_explicit(&slots[(t + i) & mask].sequence, memory_order_acquire);
+            uint64_t seq = atomic_load_explicit(&slots[(t + i) & mask].sequence,
+                                                memory_order_acquire);
             if (seq == t + i + 1) {
                 avail++;
             } else {
@@ -47,7 +48,8 @@ void run_simd_scan_bench(int iterations, simd_scan_bench_t *out) {
     uint64_t simd_total = 0;
     for (int it = 0; it < iterations; ++it) {
         uint64_t t = (uint64_t)(it % 512);
-        uint32_t avail = rbipc_simd_scan_ready_slots(slots, mask, t, batch_size);
+        uint32_t avail =
+            rbipc_simd_scan_ready_slots(slots, mask, t, batch_size);
         simd_total += avail;
     }
     uint64_t t3 = get_time_ns();
@@ -55,11 +57,11 @@ void run_simd_scan_bench(int iterations, simd_scan_bench_t *out) {
     assert(scalar_total == simd_total);
 
     double scalar_ns = (double)(t1 - t0) / (double)iterations;
-    double simd_ns   = (double)(t3 - t2) / (double)iterations;
+    double simd_ns = (double)(t3 - t2) / (double)iterations;
 
     out->scalar_ns_per_batch = scalar_ns;
-    out->simd_ns_per_batch   = simd_ns;
-    out->speedup_pct         = ((scalar_ns - simd_ns) / scalar_ns) * 100.0;
+    out->simd_ns_per_batch = simd_ns;
+    out->speedup_pct = ((scalar_ns - simd_ns) / scalar_ns) * 100.0;
 
     rbipc_detach(ring);
     rbipc_destroy(DEEP_SHM_A);

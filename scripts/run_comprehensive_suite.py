@@ -214,7 +214,9 @@ def generate_flamegraph(cmd, svg_path, label):
             except OSError: pass
 
 def generate_perf_c2c(cmd, report_path, label):
-    data_file = f"/tmp/perf_c2c_{int(time.time())}.data"
+    import tempfile
+    fd, data_file = tempfile.mkstemp(prefix="perf_c2c_", suffix=".data")
+    os.close(fd)
     os.makedirs(os.path.dirname(report_path), exist_ok=True)
     print(f"\n[PROFILING] Capturing perf c2c memory events: {label}")
     try:
@@ -267,7 +269,8 @@ def ensure_binaries(extra_cflags=""):
     make_cmd = ["make"]
     if extra_cflags:
         make_cmd.append(f"EXTRA_CFLAGS={extra_cflags}")
-    make_cmd.extend(["-j8"] + bins)
+    jobs = os.cpu_count() or 4
+    make_cmd.extend([f"-j{jobs}"] + bins)
     subprocess.run(make_cmd, check=True)
 
 def run_host_suite(profile_name="home_pc", skip_flamegraph=False):
@@ -616,7 +619,7 @@ def generate_markdown_report(configs, results, out_path):
         f.write("# Comprehensive Virtual Hardware Topology Benchmark Report\n\n")
         f.write("> **Environment**: Linux x86_64 Host (`Intel Core i5-10400F`) running dynamic kernel topology recognition.\n")
         f.write(f"> **Report Generated**: `{time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}`\n")
-        f.write("> **System Version**: `librbipc 1.0.0` (Dynamic Cacheline, Invariant TSC, Hardware Spin Calibration, 16K/64K Paging)\n\n")
+        f.write("> **System Version**: `librbipc 2.0.0` (ABI v2, SoA Layout, Dynamic Cacheline, Invariant TSC, Hardware Spin Calibration, 16K/64K Paging)\n\n")
 
         f.write("## 1. Executive Summary & Dynamic Recognition Architecture\n\n")
         f.write("This benchmark suite evaluates `librbipc` across all major hypothetical commercial and enterprise hardware configurations "

@@ -6,7 +6,9 @@
 #include "suite_common.h"
 
 void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
-    printf("\n[3/6] Running High-Throughput Streaming IPC (%d messages, 64-byte payload)...\n", iterations);
+    printf("\n[3/6] Running High-Throughput Streaming IPC (%d messages, "
+           "64-byte payload)...\n",
+           iterations);
     rbipc_destroy(BENCH_SHM_A);
 
     rbipc_ring_t *ring = NULL;
@@ -33,7 +35,8 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
         for (int i = 0; i < iterations; ++i) {
             void *buf = NULL;
             uint64_t ticket = 0;
-            int rc = rbipc_reserve_write(p_ring, sizeof(payload), &buf, &ticket);
+            int rc =
+                rbipc_reserve_write(p_ring, sizeof(payload), &buf, &ticket);
             assert(rc == RBIPC_OK);
             *(uint32_t *)buf = (uint32_t)i;
             rc = rbipc_commit_write(p_ring, ticket, sizeof(payload));
@@ -44,7 +47,7 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
 
         struct rusage ru;
         getrusage(RUSAGE_SELF, &ru);
-        long cs[2] = { ru.ru_nvcsw, ru.ru_nivcsw };
+        long cs[2] = {ru.ru_nvcsw, ru.ru_nivcsw};
         ssize_t w = write(pipefd[1], cs, sizeof(cs));
         (void)w;
         close(pipefd[1]);
@@ -63,7 +66,8 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
         uint32_t len = 0;
         uint64_t ticket = 0;
         int rc = rbipc_read_acquire(ring, &buf, &len, &ticket);
-        if (rc == RBIPC_ERR_SHUTDOWN) break;
+        if (rc == RBIPC_ERR_SHUTDOWN)
+            break;
         assert(rc == RBIPC_OK);
         count++;
         rbipc_read_release(ring, ticket);
@@ -84,7 +88,8 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
     out_metrics->iterations = count;
     out_metrics->elapsed_sec = elapsed;
     out_metrics->msgs_per_sec = (double)count / elapsed;
-    out_metrics->mb_per_sec = (out_metrics->msgs_per_sec * 64.0) / (1024.0 * 1024.0);
+    out_metrics->mb_per_sec =
+        (out_metrics->msgs_per_sec * 64.0) / (1024.0 * 1024.0);
     out_metrics->avg_latency_ns = (elapsed * 1e9) / (double)count;
     out_metrics->producer_nvcsw = prod_cs[0];
     out_metrics->producer_nivcsw = prod_cs[1];
@@ -95,8 +100,11 @@ void run_bench_streaming(int iterations, stream_metrics_t *out_metrics) {
     rbipc_destroy(BENCH_SHM_A);
 
     printf("  Messages Handled: %d in %.4f s\n", count, elapsed);
-    printf("  Throughput      : %.2f msgs/sec (%.2f MB/sec)\n", out_metrics->msgs_per_sec, out_metrics->mb_per_sec);
+    printf("  Throughput      : %.2f msgs/sec (%.2f MB/sec)\n",
+           out_metrics->msgs_per_sec, out_metrics->mb_per_sec);
     printf("  Average Latency : %.2f ns/msg\n", out_metrics->avg_latency_ns);
-    printf("  Producer CS     : %ld vol, %ld invol\n", out_metrics->producer_nvcsw, out_metrics->producer_nivcsw);
-    printf("  Consumer CS     : %ld vol, %ld invol\n", out_metrics->consumer_nvcsw, out_metrics->consumer_nivcsw);
+    printf("  Producer CS     : %ld vol, %ld invol\n",
+           out_metrics->producer_nvcsw, out_metrics->producer_nivcsw);
+    printf("  Consumer CS     : %ld vol, %ld invol\n",
+           out_metrics->consumer_nvcsw, out_metrics->consumer_nivcsw);
 }

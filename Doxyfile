@@ -50,13 +50,16 @@ PREDEFINED             = "RBIPC_API=" \
                          "RBIPC_NODISCARD=" \
                          "RBIPC_RETURNS_NONNULL=" \
                          "RBIPC_INLINE=inline" \
+                         "RBIPC_NOINLINE=" \
+                         "RBIPC_FLATTEN=" \
+                         "RBIPC_MAYBE_UNUSED=" \
+                         "RBIPC_NORETURN=" \
                          "RBIPC_PURE=" \
                          "RBIPC_CONST=" \
                          "RBIPC_LEAF=" \
                          "RBIPC_HOT=" \
                          "RBIPC_COLD=" \
                          "RBIPC_RESTRICT=restrict" \
-                         "RBIPC_ALIGNED(x)=" \
                          "RBIPC_ALIGNAS(x)=" \
                          "RBIPC_ATOMIC(x)=x" \
                          "RBIPC_ASSUME_ALIGNED(ptr,x)=ptr" \
@@ -64,7 +67,7 @@ PREDEFINED             = "RBIPC_API=" \
                          "RBIPC_UNLIKELY(x)=x" \
                          "RBIPC_UNREACHABLE()=" \
                          "RBIPC_ASSUME(x)=" \
-                         "RBIPC_PACKED=" \
+                         "RBIPC_PREFETCH(addr,rw,loc)=" \
                          "__attribute__(x)=" \
                          "_Atomic(x)=x" \
                          "_Alignas(x)=" \

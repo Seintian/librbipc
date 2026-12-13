@@ -1,14 +1,17 @@
 /**
  * @file opt_simd.c
- * @brief Module 6: SIMD Sequence Scanning Engines (Scalar, SSE4.1, AVX1 Fallback, AVX2).
+ * @brief Module 6: SIMD Sequence Scanning Engines (Scalar, SSE4.1, AVX1
+ * Fallback, AVX2).
  */
 
 #include "arch_common.h"
 
 void run_module6_simd(uint64_t scan_iterations, m6_simd_result_t results[4]) {
     arch_print_subhdr("Module 6: SIMD Sequence Scanning Engines");
-    printf("Iterations: %lu (Total Slots Evaluated: %lu) | 256-Slot Ring Array\n\n",
-           (unsigned long)scan_iterations, (unsigned long)(scan_iterations * 4));
+    printf("Iterations: %lu (Total Slots Evaluated: %lu) | 256-Slot Ring "
+           "Array\n\n",
+           (unsigned long)scan_iterations,
+           (unsigned long)(scan_iterations * 4));
 
     const uint32_t cap = 256;
     const uint32_t mask = cap - 1;
@@ -29,7 +32,8 @@ void run_module6_simd(uint64_t scan_iterations, m6_simd_result_t results[4]) {
         for (uint32_t i = 0; i < cap; ++i) {
             uint64_t seq = (uint64_t)i;
             uint64_t raw = packed ? (seq << RBIPC_PACKED_SEQ_SHIFT) : seq;
-            atomic_store_explicit(&slots[i].sequence, raw, memory_order_relaxed);
+            atomic_store_explicit(&slots[i].sequence, raw,
+                                  memory_order_relaxed);
         }
 
         /* 1. Scalar */
@@ -108,10 +112,11 @@ void run_module6_simd(uint64_t scan_iterations, m6_simd_result_t results[4]) {
     }
 
     for (int e = 0; e < 4; ++e) {
-        printf("  %-25s : Standard 64-bit: %7.2f Mslots/s [%4.2fx] | Tier 3 Packed: %7.2f Mslots/s [%4.2fx]\n",
-               results[e].engine_name,
-               results[e].std_mslots_sec, results[e].std_speedup,
-               results[e].packed_mslots_sec, results[e].packed_speedup);
+        printf("  %-25s : Standard 64-bit: %7.2f Mslots/s [%4.2fx] | Tier 3 "
+               "Packed: %7.2f Mslots/s [%4.2fx]\n",
+               results[e].engine_name, results[e].std_mslots_sec,
+               results[e].std_speedup, results[e].packed_mslots_sec,
+               results[e].packed_speedup);
     }
     printf("\n");
 }

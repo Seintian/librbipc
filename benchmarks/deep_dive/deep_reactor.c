@@ -1,6 +1,7 @@
 /**
  * @file deep_reactor.c
- * @brief Eventfd reactor asynchronous epoll notification latency micro-benchmark
+ * @brief Eventfd reactor asynchronous epoll notification latency
+ * micro-benchmark
  */
 
 #include "deep_common.h"
@@ -16,7 +17,7 @@ void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
     int epfd = epoll_create1(0);
     assert(epfd >= 0);
 
-    struct epoll_event ev = { .events = EPOLLIN, .data.fd = efd };
+    struct epoll_event ev = {.events = EPOLLIN, .data.fd = efd};
     assert(epoll_ctl(epfd, EPOLL_CTL_ADD, efd, &ev) == 0);
 
     uint64_t t0 = get_time_ns();
@@ -47,5 +48,6 @@ void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
 
     double sec = (double)(t1 - t0) / (double)RBIPC_NSEC_PER_SEC;
     out->events_per_sec = (double)iterations / sec;
-    out->avg_latency_ns = (sec * (double)RBIPC_NSEC_PER_SEC) / (double)iterations;
+    out->avg_latency_ns =
+        (sec * (double)RBIPC_NSEC_PER_SEC) / (double)iterations;
 }

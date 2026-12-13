@@ -4,20 +4,12 @@ endif
 CC ?= gcc
 
 ifeq ($(findstring clang,$(CC)),clang)
-  ifeq ($(origin CXX),default)
-    CXX = clang++
-  endif
-  CXX ?= clang++
   ifeq ($(origin AR),default)
     AR = $(shell which llvm-ar 2>/dev/null || echo ar)
   endif
   AR ?= $(shell which llvm-ar 2>/dev/null || echo ar)
   LTO_FLAGS ?= -flto
 else
-  ifeq ($(origin CXX),default)
-    CXX = g++
-  endif
-  CXX ?= g++
   ifeq ($(origin AR),default)
     AR = $(shell which gcc-ar 2>/dev/null || echo ar)
   endif
@@ -30,7 +22,6 @@ MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
 COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
-CXXFLAGS ?= -std=c++20 -Wall -Wextra -O3 $(ARCH_FLAGS) -Iinclude -Isrc $(EXTRA_CFLAGS)
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
 LDFLAGS ?= $(LTO_FLAGS) -pthread -lm
@@ -64,8 +55,7 @@ STATIC_LIB = $(LIBDIR)/librbipc.a
 SHARED_LIB = $(LIBDIR)/librbipc.so
 
 TEST_SRCS = $(wildcard $(TESTDIR)/*/*.c)
-TEST_CPP_SRCS = $(wildcard $(TESTDIR)/*/*.cpp)
-TEST_BINS = $(patsubst $(TESTDIR)/%.c, $(BINDIR)/%, $(TEST_SRCS)) $(patsubst $(TESTDIR)/%.cpp, $(BINDIR)/%, $(TEST_CPP_SRCS))
+TEST_BINS = $(patsubst $(TESTDIR)/%.c, $(BINDIR)/%, $(TEST_SRCS))
 
 BENCH_SRCS = $(wildcard $(BENCHDIR)/*.c)
 BENCH_BINS = $(patsubst $(BENCHDIR)/%.c, $(BINDIR)/%, $(BENCH_SRCS))
@@ -74,7 +64,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -99,10 +89,6 @@ $(SHARED_LIB): $(OBJS) $(VERSION_SCRIPT) | $(LIBDIR)
 $(BINDIR)/%: $(TESTDIR)/%.c $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(STATIC_LIB) $(LDFLAGS) -o $@
-
-$(BINDIR)/%: $(TESTDIR)/%.cpp $(STATIC_LIB) | $(BINDIR)
-	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
@@ -185,7 +171,7 @@ monitor: $(STATIC_LIB) $(TOOL_BINS)
 	@SHM_FILE="/dev/shm/$$(echo '$(RING)' | sed 's|^/||')"; \
 	if [ -e "$$SHM_FILE" ]; then \
 		echo "Attaching telemetry monitor to active ring $(RING)..."; \
-		if [ "$$(echo '$(WATCH) > 0' | bc -l 2>/dev/null || echo 0)" = "1" ]; then \
+		if awk 'BEGIN { exit !($(WATCH) + 0 > 0) }'; then \
 			$(BINDIR)/rbipc_stat $(RING) --watch $(WATCH) --slots; \
 		else \
 			$(BINDIR)/rbipc_stat $(RING) --slots; \
@@ -218,7 +204,6 @@ coverage:
 	$(MAKE) clean
 	$(MAKE) test \
 		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
-		CXXFLAGS="-std=c++20 -Wall -Wextra -O0 $(ARCH_FLAGS) -g --coverage -Iinclude -Isrc $(EXTRA_CFLAGS)" \
 		LDFLAGS="--coverage -pthread -lm"
 	@echo "=================================================="
 	@echo "           Generating Code Coverage Report        "
@@ -249,8 +234,8 @@ clang-tidy:
 	clang-tidy --config-file=.clang-tidy $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
 	@echo "Clang-Tidy analysis passed with 0 errors."
 
-compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(TEST_CPP_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
-	@CSTD="$(CSTD)" CC="$(CC)" CXX="$(CXX)" MARCH="$(MARCH)" python3 scripts/gen_compile_commands.py
+compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
+	@CSTD="$(CSTD)" CC="$(CC)" MARCH="$(MARCH)" python3 scripts/gen_compile_commands.py
 
 compile_commands: compile_commands.json
 
@@ -268,14 +253,12 @@ tsan:
 	$(MAKE) clean
 	$(MAKE) test RUN_TEST="setarch $$(uname -m) -R" \
 		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
-		CXXFLAGS="-std=c++20 -Wall -Wextra -O1 $(ARCH_FLAGS) -g -fsanitize=thread -Iinclude -Isrc $(EXTRA_CFLAGS)" \
 		LDFLAGS="-fsanitize=thread -pthread -lm"
 
 asan:
 	$(MAKE) clean
 	$(MAKE) test \
 		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
-		CXXFLAGS="-std=c++20 -Wall -Wextra -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -Iinclude -Isrc $(EXTRA_CFLAGS)" \
 		LDFLAGS="-fsanitize=address,undefined -pthread -lm"
 
 # Docker targets: run build/test inside the CI-matching image (ubuntu:24.04,
@@ -302,6 +285,9 @@ docker-tsan: docker-image
 docker-clang-tidy: docker-image
 	@./scripts/docker_build.sh make clang-tidy
 
+docker-cpp-compat: docker-image
+	@./scripts/docker_build.sh bash -c 'make clean lib/librbipc.a && printf "%s\n" "#include \"rbipc.h\"" "#include \"rbipc_ipc.h\"" "#include \"rbipc_pubsub.h\"" "#include <cassert>" "static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE);" "static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0);" "int main() { rbipc_ring_t *r = nullptr; assert(rbipc_create(nullptr, 16, 64, &r) == RBIPC_OK && r != nullptr); const char msg[] = \"cpp-ok\"; assert(rbipc_write(r, msg, sizeof(msg)) == RBIPC_OK); char out[64] = {}; uint32_t len = 0; assert(rbipc_read(r, out, sizeof(out), &len) == RBIPC_OK && len == sizeof(msg)); rbipc_sub_t *s = nullptr; assert(rbipc_sub_create(r, &s) == RBIPC_OK && s != nullptr); rbipc_sub_destroy(s); assert(rbipc_detach(r) == RBIPC_OK); return 0; }" | g++ -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat && /tmp/rbipc_cpp_compat && rm -f /tmp/rbipc_cpp_compat && echo "[docker-cpp-compat] C++20 extern \"C\" header check passed."'
+
 docker-shell: docker-image
 	@./scripts/docker_build.sh bash
 
@@ -318,11 +304,11 @@ qemu-x86-avx512: qemu-image
 
 qemu-arm64: qemu-image
 	@RBIPC_DOCKER_IMAGE=$(QEMU_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
-		'make clean test CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-gcc-ar MARCH= RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
+		'make clean test CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-gcc-ar MARCH= RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
 
 qemu-arm64-128b: qemu-image
 	@RBIPC_DOCKER_IMAGE=$(QEMU_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
-		'make clean test CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-gcc-ar MARCH= EXTRA_CFLAGS="-DRBIPC_CACHE_LINE=128U" RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
+		'make clean test CC=aarch64-linux-gnu-gcc AR=aarch64-linux-gnu-gcc-ar MARCH= EXTRA_CFLAGS="-DRBIPC_CACHE_LINE=128U" RUN_TEST="qemu-aarch64 -L /usr/aarch64-linux-gnu"'
 
 librbipc.pc: librbipc.pc.in Makefile
 	@echo "Generating pkg-config file from $<..."
@@ -357,7 +343,7 @@ uninstall:
 format:
 	@if command -v clang-format > /dev/null 2>&1; then \
 		echo "Formatting source tree with clang-format..."; \
-		clang-format -i $(SRCS) $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*/*.h) $(TEST_SRCS) $(TEST_CPP_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS); \
+		clang-format -i $(SRCS) $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*/*.h) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS); \
 		echo "Formatting completed successfully."; \
 	else \
 		echo "clang-format not found; install clang-format to run automatic formatting." >&2; \

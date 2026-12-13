@@ -87,7 +87,7 @@ jobs:
           sudo apt-get install -y gcc clang-format clang-tidy python3
 
       - name: Verify Code Formatting
-        run: clang-format --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tests/*/*.cpp tools/*.c
+        run: clang-format --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tools/*.c benchmarks/*.c benchmarks/*.h benchmarks/*/*.c benchmarks/*/*.h
 
       - name: Run Clang-Tidy Static Analysis
         run: make clang-tidy

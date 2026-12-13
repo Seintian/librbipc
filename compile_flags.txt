@@ -12,4 +12,8 @@
 -Wall
 -Wextra
 -Wpedantic
+-Werror
+-fPIC
+-fvisibility=hidden
+-pthread
 -std=c23
