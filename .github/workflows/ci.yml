@@ -118,8 +118,15 @@ jobs:
           python3 scripts/inspect_codebase.py
 
       - name: Sweep ISO C Standards on Fedora (Clang)
+        # Note: glibc 2.44 <string.h> wraps strstr/strchr/memchr in C11
+        # _Generic under -D_GNU_SOURCE without __extension__, which Clang 23
+        # rejects under -std=c99 -Wpedantic. C99 Clang coverage runs on Ubuntu
+        # and Alpine/musl; Fedora exercises Clang C11/C17/C23/C2y (<stdcountof.h>
+        # + N3353).
         run: |
-          make CC=clang test-cstd-matrix
+          for std in -std=c11 -std=c17 -std=c23 -std=c2y; do
+            make CC=clang CSTD="${std}" clean test
+          done
           python3 scripts/inspect_codebase.py
 
   cpp-header-compat:

@@ -344,7 +344,7 @@ docker-fedora-image:
 
 docker-fedora: docker-fedora-image
 	@RBIPC_DOCKER_IMAGE=$(FEDORA_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
-		'make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix'
+		'make CC=gcc test-cstd-matrix && for s in -std=c11 -std=c17 -std=c23 -std=c2y; do make CC=clang CSTD="$$s" clean test || exit 1; done'
 
 docker-asan: docker-image
 	@./scripts/docker_build.sh make asan

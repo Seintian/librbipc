@@ -16,4 +16,4 @@ RUN dnf install -y \
 
 WORKDIR /work
 
-CMD ["bash", "-c", "make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix"]
+CMD ["bash", "-c", "make CC=gcc test-cstd-matrix && for s in -std=c11 -std=c17 -std=c23 -std=c2y; do make CC=clang CSTD=\"$s\" clean test || exit 1; done"]
