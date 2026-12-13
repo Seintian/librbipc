@@ -140,6 +140,14 @@ static void test_header_and_sync_predicates(void) {
     bad_hdr.header_crc = hdr.header_crc ^ 0xA5A5A5A5U;
     assert(rbipc_header_is_valid(&bad_hdr) == false);
 
+    /* Mismatched compile-time RBIPC_CACHE_LINE geometry (e.g. 64 B vs 128 B
+     * peer on a small ring whose data_offset still rounds to 4096 B) */
+    bad_hdr = hdr;
+    uint32_t foreign_cl = (RBIPC_CACHE_LINE == 64U) ? 128U : 64U;
+    bad_hdr.header_crc =
+        htole32(rbipc_header_calc_crc_for_geometry(&bad_hdr, foreign_cl));
+    assert(rbipc_header_is_valid(&bad_hdr) == false);
+
     /* Tampered geometry (detected by CRC32C and invariant checks) */
     bad_hdr = hdr;
     bad_hdr.capacity = 1000;

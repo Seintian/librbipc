@@ -358,17 +358,39 @@ RBIPC_INLINE RBIPC_CONST bool rbipc_slot_state_is_poisoned(uint32_t state) {
 
 /**
  * @brief Computes the hardware-accelerated CRC32C of immutable layout geometry
- * fields.
+ * fields bound to a specific compile-time cache-line ABI size.
+ *
+ * @details Folding the canonical little-endian @p cache_line_bytes into the
+ * header checksum guarantees that @ref rbipc_attach rejects any producer /
+ * consumer compiled with a mismatched `-DRBIPC_CACHE_LINE` — even for small
+ * rings whose control regions round up to the same page-aligned `data_offset`.
+ *
+ * @param[in] hdr              Shared memory control header.
+ * @param[in] cache_line_bytes Compile-time `RBIPC_CACHE_LINE` geometry in
+ *                             bytes.
+ * @return 32-bit CRC32C checksum.
+ */
+RBIPC_INLINE uint32_t rbipc_header_calc_crc_for_geometry(
+    const rbipc_shm_header_t *hdr, uint32_t cache_line_bytes) {
+    const uint8_t *start =
+        ((const uint8_t *)hdr) + offsetof(rbipc_shm_header_t, version);
+    size_t len = offsetof(rbipc_shm_header_t, header_crc) -
+                 offsetof(rbipc_shm_header_t, version);
+    uint32_t cl_le = htole32(cache_line_bytes);
+    uint32_t crc = rbipc_crc32c_update(0xFFFFFFFFU, start, len);
+    crc = rbipc_crc32c_update(crc, &cl_le, sizeof(cl_le));
+    return ~crc;
+}
+
+/**
+ * @brief Computes the hardware-accelerated CRC32C of immutable layout geometry
+ * fields for the active compile-time @ref RBIPC_CACHE_LINE ABI.
  *
  * @param[in] hdr Shared memory control header.
  * @return 32-bit CRC32C checksum.
  */
 RBIPC_INLINE uint32_t rbipc_header_calc_crc(const rbipc_shm_header_t *hdr) {
-    const uint8_t *start =
-        ((const uint8_t *)hdr) + offsetof(rbipc_shm_header_t, version);
-    size_t len = offsetof(rbipc_shm_header_t, header_crc) -
-                 offsetof(rbipc_shm_header_t, version);
-    return rbipc_crc32c(start, len);
+    return rbipc_header_calc_crc_for_geometry(hdr, (uint32_t)RBIPC_CACHE_LINE);
 }
 
 /**

@@ -859,7 +859,8 @@ typedef struct {
     uint32_t slot_size;  /**< Maximum allowable payload byte capacity allocated
                             per slot. */
     uint32_t header_crc; /**< Hardware-accelerated CRC32C over immutable
-                            configuration layout fields. */
+                            configuration layout fields and compile-time
+                            @ref RBIPC_CACHE_LINE ABI geometry. */
 
     /* Cache-line isolated hot atomic synchronization variables.
      * write_ticket and read_ticket are separated by 2 * RBIPC_CACHE_LINE (128 B

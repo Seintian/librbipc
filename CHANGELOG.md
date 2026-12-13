@@ -47,8 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/platform/rbipc_cstd.h` polyfill layer, C2y `<stdcountof.h>`
   (`RBIPC_COUNTOF`), C23 `unreachable()` (`RBIPC_UNREACHABLE`), POSIX symbolic
   mode constants (C2y N3353), deterministic ABI-stable `RBIPC_CACHE_LINE`
-  (removing unstable `__GCC_DESTRUCTIVE_SIZE`), and bounds-checked
-  `rbipc_cmsg_nxthdr()` for musl/Clang `-Wsign-compare`.
+  (removing unstable `__GCC_DESTRUCTIVE_SIZE` and folding `RBIPC_CACHE_LINE`
+  into `header_crc` so `rbipc_attach()` rejects mismatched-geometry peers even
+  on single-page rings), and bounds-checked `rbipc_cmsg_nxthdr()` for
+  musl/Clang `-Wsign-compare`.
     `gcc-ar-<ver>` / `llvm-ar-<ver>` LTO archive resolution in `Makefile`.
 - Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
   verification, keeping the repository and default `make test` strictly C-only.
