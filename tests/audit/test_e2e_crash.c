@@ -70,8 +70,8 @@ static void test_batch_crash_recovery(void) {
     rc = rbipc_reserve_write_batch(ring, 2, w_iovecs, &w_res);
     assert(rc == RBIPC_OK);
     assert(w_res == 2);
-    strcpy((char *)w_iovecs[0].buf, "BATCH_MSG_0");
-    strcpy((char *)w_iovecs[1].buf, "BATCH_MSG_1");
+    memcpy(w_iovecs[0].buf, "BATCH_MSG_0", sizeof("BATCH_MSG_0"));
+    memcpy(w_iovecs[1].buf, "BATCH_MSG_1", sizeof("BATCH_MSG_1"));
     uint64_t w_tickets[2] = {w_iovecs[0].ticket, w_iovecs[1].ticket};
     uint32_t w_lens[2] = {12, 12};
     rc = rbipc_commit_write_batch(ring, 2, w_tickets, w_lens);
@@ -143,7 +143,7 @@ static void test_consumer_crash_recovery(void) {
     rc = rbipc_reserve_write(ring, 16, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);
     assert(w_ticket == 4);
-    strcpy((char *)w_buf, "RECOVERED_MSG");
+    memcpy(w_buf, "RECOVERED_MSG", sizeof("RECOVERED_MSG"));
     rc = rbipc_commit_write(ring, w_ticket, 16);
     assert(rc == RBIPC_OK);
 
@@ -200,7 +200,7 @@ static void test_ticket_hole_crash_recovery(void) {
     rc = rbipc_reserve_write(ring, 32, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);
     assert(w_ticket == 1);
-    strcpy((char *)w_buf, "AFTER_HOLE_OK");
+    memcpy(w_buf, "AFTER_HOLE_OK", sizeof("AFTER_HOLE_OK"));
     rc = rbipc_commit_write(ring, w_ticket, 32);
     assert(rc == RBIPC_OK);
 
@@ -264,7 +264,7 @@ int main(void) {
     rc = rbipc_reserve_write(ring, 32, &w_buf, &w_ticket);
     assert(rc == RBIPC_OK);
     assert(w_ticket == 1);
-    strcpy((char *)w_buf, "RECOVERY_OK");
+    memcpy(w_buf, "RECOVERY_OK", sizeof("RECOVERY_OK"));
     rc = rbipc_commit_write(ring, w_ticket, 32);
     assert(rc == RBIPC_OK);
 

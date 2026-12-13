@@ -350,7 +350,8 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
     assert(pthread_create(&th1, NULL, pubsub_waiter_thread, &arg1) == 0);
 
     /* Give thread time to enter futex wait */
-    usleep(20000); /* 20ms */
+    struct timespec wait_ts = {.tv_sec = 0, .tv_nsec = 20000000L}; /* 20ms */
+    nanosleep(&wait_ts, NULL);
 
     const char *wake_msg = "Wakeup multicast payload";
     assert(rbipc_publish(ring, wake_msg, (uint32_t)strlen(wake_msg) + 1) ==
@@ -370,7 +371,7 @@ static void test_pubsub_concurrent_wait_wakeup_and_shutdown(void) {
     pthread_t th2;
     assert(pthread_create(&th2, NULL, pubsub_waiter_thread, &arg2) == 0);
 
-    usleep(20000); /* 20ms */
+    nanosleep(&wait_ts, NULL);
 
     assert(rbipc_signal_shutdown(ring) == RBIPC_OK);
 
@@ -570,7 +571,7 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
 
     /* Subsequent publish on ticket 5 works cleanly via rbipc_sub_read_copy */
     assert(rbipc_publish(ring, "after_abort", 12) == RBIPC_OK);
-    char copy_buf[32] = {0};
+    char copy_buf[32] = {};
     assert(rbipc_sub_read_copy(sub, copy_buf, sizeof(copy_buf), &len, &seq) ==
            RBIPC_OK);
     assert(seq == 5 && len == 12 && strcmp(copy_buf, "after_abort") == 0);

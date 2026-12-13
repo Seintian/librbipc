@@ -22,9 +22,21 @@ int main(int argc, char **argv) {
             strcmp(argv[i], "--strict-latency") == 0) {
             strict_regression = true;
         } else if (strncmp(argv[i], "--p99-threshold=", 16) == 0) {
-            custom_p99_9_us = (uint32_t)strtoul(argv[i] + 16, NULL, 10);
+            char *endp = NULL;
+            errno = 0;
+            unsigned long v = strtoul(argv[i] + 16, &endp, 10);
+            if (errno == 0 && endp != argv[i] + 16 && *endp == '\0' &&
+                v <= UINT32_MAX) {
+                custom_p99_9_us = (uint32_t)v;
+            }
         } else if (strncmp(argv[i], "--max-threshold=", 16) == 0) {
-            custom_max_us = (uint32_t)strtoul(argv[i] + 16, NULL, 10);
+            char *endp = NULL;
+            errno = 0;
+            unsigned long v = strtoul(argv[i] + 16, &endp, 10);
+            if (errno == 0 && endp != argv[i] + 16 && *endp == '\0' &&
+                v <= UINT32_MAX) {
+                custom_max_us = (uint32_t)v;
+            }
         } else if (argv[i][0] != '-') {
             tag = argv[i];
         }
@@ -46,7 +58,7 @@ int main(int argc, char **argv) {
     latency_dist_t lat;
     run_bench_ping_pong(ping_pong_iters, &lat);
 
-    latency_sla_result_t sla_res = {0};
+    latency_sla_result_t sla_res = {};
     bool sla_ok = verify_latency_regression(
         &lat, strict_regression, custom_p99_9_us, custom_max_us, &sla_res);
     if (!sla_ok && strict_regression) {

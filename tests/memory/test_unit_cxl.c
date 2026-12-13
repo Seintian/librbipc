@@ -80,7 +80,7 @@ static void test_cxl_flag_execution(void) {
     rc = rbipc_write(ring, msg, sizeof(msg));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[64] = {0};
+    char recv_buf[64] = {};
     uint32_t len = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &len);
     assert(rc == RBIPC_OK);
@@ -105,7 +105,7 @@ static void test_cxl_file_backed_creation(void) {
     rc = rbipc_write(ring, test_data, sizeof(test_data));
     assert(rc == RBIPC_OK);
 
-    char recv_buf[128] = {0};
+    char recv_buf[128] = {};
     uint32_t len = 0;
     rc = rbipc_read(ring, recv_buf, sizeof(recv_buf), &len);
     assert(rc == RBIPC_OK);

@@ -861,7 +861,7 @@ int rbipc_get_slot_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
      * into a single ALU load/add/store and eliminating branch misprediction
      * penalties.
      */
-    uint32_t state_counts[8] = {0};
+    uint32_t state_counts[8] = {};
 
     for (uint32_t i = 0; i < cap; ++i) {
         rbipc_slot_t *slot = &ring->slots[i];

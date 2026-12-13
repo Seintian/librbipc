@@ -4,10 +4,11 @@
  */
 
 #include "rbipc.h"
-#include <stdio.h>
 #include <assert.h>
-#include <unistd.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 
 static void *consumer_thread(void *arg) {
     rbipc_ring_t *ring = (rbipc_ring_t *)arg;
@@ -49,7 +50,8 @@ int main(void) {
     pthread_t c_th;
     pthread_create(&c_th, NULL, consumer_thread, ring1);
 
-    usleep(50000); /* 50ms to ensure consumer is sleeping on futex */
+    struct timespec wait_ts = {.tv_sec = 0, .tv_nsec = 50000000L}; /* 50ms */
+    nanosleep(&wait_ts, NULL); /* ensure consumer is sleeping on futex */
     rbipc_signal_shutdown(ring1);
     pthread_join(c_th, NULL);
     rbipc_detach(ring1);
@@ -62,8 +64,8 @@ int main(void) {
     pthread_t p_th;
     pthread_create(&p_th, NULL, producer_thread, ring2);
 
-    usleep(50000); /* 50ms to ensure producer filled ring and is sleeping on
-                      futex */
+    nanosleep(&wait_ts, NULL); /* ensure producer filled ring and is sleeping on
+                                  futex */
     rbipc_signal_shutdown(ring2);
     pthread_join(p_th, NULL);
     rbipc_detach(ring2);

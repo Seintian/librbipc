@@ -1,6 +1,7 @@
 /**
  * @file bench_common.h
- * @brief Common benchmark utilities, hardware profiling, and directory routing for librbipc.
+ * @brief Common benchmark utilities, hardware profiling, and directory routing
+ * for librbipc.
  */
 
 #ifndef RBIPC_BENCH_COMMON_H
@@ -32,7 +33,8 @@ typedef struct {
 } bench_hardware_info_t;
 
 /**
- * @brief Check whether system is currently running on battery (power-save mode).
+ * @brief Check whether system is currently running on battery (power-save
+ * mode).
  */
 static inline bool bench_is_on_battery(void) {
     FILE *f = fopen("/sys/class/power_supply/AC/online", "r");
@@ -60,7 +62,8 @@ static inline bool bench_is_on_battery(void) {
 }
 
 /**
- * @brief Detect current hardware profile ("laptop_powersave", "laptop", or "home_pc").
+ * @brief Detect current hardware profile ("laptop_powersave", "laptop", or
+ * "home_pc").
  */
 static inline const char *bench_detect_profile(void) {
     const char *env = getenv("RBIPC_BENCH_PROFILE");
@@ -88,7 +91,8 @@ static inline const char *bench_detect_profile(void) {
         if (f) {
             char line[256];
             while (fgets(line, sizeof(line), f)) {
-                if (strstr(line, "model name") && (strstr(line, "6300U") || strstr(line, "Mobile") || strstr(line, "Laptop"))) {
+                if (strstr(line, "model name") &&
+                    (strstr(line, "Mobile") || strstr(line, "Laptop"))) {
                     is_laptop_hw = true;
                     break;
                 }
@@ -121,16 +125,18 @@ static inline void bench_get_hardware_info(bench_hardware_info_t *info) {
 
     struct utsname un;
     if (uname(&un) == 0) {
-        snprintf(info->kernel, sizeof(info->kernel), "%s %s %s", un.sysname, un.release, un.machine);
+        snprintf(info->kernel, sizeof(info->kernel), "%s %s %s", un.sysname,
+                 un.release, un.machine);
     } else {
         strncpy(info->kernel, "Linux (unknown)", sizeof(info->kernel) - 1);
     }
 
     long online_cpus = sysconf(_SC_NPROCESSORS_ONLN);
     info->logical_threads = (online_cpus > 0) ? (int)online_cpus : 1;
-    info->physical_cores = (info->logical_threads > 1) ? (info->logical_threads / 2) : 1;
+    info->physical_cores =
+        (info->logical_threads > 1) ? (info->logical_threads / 2) : 1;
 
-    strncpy(info->cpu_model, "Generic x86_64 Processor", sizeof(info->cpu_model) - 1);
+    snprintf(info->cpu_model, sizeof(info->cpu_model), "Unknown Processor");
     FILE *f = fopen("/proc/cpuinfo", "r");
     if (f) {
         char line[256];
@@ -139,10 +145,13 @@ static inline void bench_get_hardware_info(bench_hardware_info_t *info) {
                 char *colon = strchr(line, ':');
                 if (colon) {
                     colon++;
-                    while (*colon == ' ' || *colon == '\t') colon++;
+                    while (*colon == ' ' || *colon == '\t')
+                        colon++;
                     char *nl = strchr(colon, '\n');
-                    if (nl) *nl = '\0';
-                    strncpy(info->cpu_model, colon, sizeof(info->cpu_model) - 1);
+                    if (nl)
+                        *nl = '\0';
+                    strncpy(info->cpu_model, colon,
+                            sizeof(info->cpu_model) - 1);
                     break;
                 }
             }
@@ -152,9 +161,11 @@ static inline void bench_get_hardware_info(bench_hardware_info_t *info) {
 }
 
 /**
- * @brief Build destination file path in benchmarks/results/<profile>/<filename>.
+ * @brief Build destination file path in
+ * benchmarks/results/<profile>/<filename>.
  */
-static inline void bench_get_result_path(char *out_path, size_t max_len, const char *filename) {
+static inline void bench_get_result_path(char *out_path, size_t max_len,
+                                         const char *filename) {
     const char *profile = bench_detect_profile();
     mkdir("benchmarks", 0755);
     mkdir("benchmarks/results", 0755);
@@ -169,7 +180,8 @@ static inline void bench_get_result_path(char *out_path, size_t max_len, const c
 /**
  * @brief Scale iterations according to the active hardware profile.
  */
-static inline uint64_t bench_scale_iterations(uint64_t default_iters, uint64_t laptop_iters) {
+static inline uint64_t bench_scale_iterations(uint64_t default_iters,
+                                              uint64_t laptop_iters) {
     const char *profile = bench_detect_profile();
     if (strncmp(profile, "laptop", 6) == 0) {
         return laptop_iters;
@@ -178,7 +190,8 @@ static inline uint64_t bench_scale_iterations(uint64_t default_iters, uint64_t l
 }
 
 /**
- * @brief Yielding spin backoff to prevent CFS thread starvation during thread oversubscription.
+ * @brief Yielding spin backoff to prevent CFS thread starvation during thread
+ * oversubscription.
  */
 static inline void bench_spin_pause(uint32_t *spin_count) {
     if (++(*spin_count) < 256) {

@@ -50,12 +50,11 @@ static uint64_t bench_gcd_u64(uint64_t a, uint64_t b) {
     return a;
 }
 #define RING_CAPACITY 2048
-#define NSEC_PER_SEC 1000000000ULL
 
 static inline uint64_t get_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * NSEC_PER_SEC + (uint64_t)ts.tv_nsec;
+    return (uint64_t)ts.tv_sec * RBIPC_NSEC_PER_SEC + (uint64_t)ts.tv_nsec;
 }
 
 /**

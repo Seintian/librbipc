@@ -108,7 +108,7 @@ bool rbipc_uring_available(void) {
         return cd == 1;
     }
 
-    struct rbipc_io_uring_params p = {0};
+    struct rbipc_io_uring_params p = {};
     long fd = syscall(SYS_io_uring_setup, RBIPC_URING_DEFAULT_ENTRIES, &p);
     bool supported = (fd >= 0);
     if (supported) {
@@ -178,7 +178,7 @@ int rbipc_uring_create_ex(const rbipc_ring_t *ring, unsigned int entries,
         return RBIPC_ERR_INVAL;
     }
 
-    struct rbipc_io_uring_params p = {0};
+    struct rbipc_io_uring_params p = {};
     p.flags = flags;
 
     long fd = syscall(SYS_io_uring_setup, entries, &p);

@@ -271,7 +271,7 @@ static void print_human(const char *name, const rbipc_stats_t *s,
                                       : "NO");
     printf("    HugeTLB Backing     : %s\n",
            rbipc_ring_is_hugetlb(ring) ? COL_GREEN
-               "ACTIVE (2MB HugePages)" COL_RESET
+               "ACTIVE (System HugePages)" COL_RESET
                                        : "NO");
     printf("    Wait-Free wCQ Engine: %s\n",
            rbipc_ring_is_wait_free(ring) ? COL_GREEN
@@ -446,10 +446,14 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    struct sigaction sa = {0};
+    struct sigaction sa = {};
     sa.sa_handler = handle_sigint;
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+    if (sigaction(SIGINT, &sa, NULL) != 0 ||
+        sigaction(SIGTERM, &sa, NULL) != 0) {
+        perror("sigaction");
+        rbipc_detach(ring);
+        return 1;
+    }
 
     do {
         if (opt_audit) {

@@ -19,14 +19,15 @@
 
 #include "rbipc.h"
 
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdatomic.h>
-#include <pthread.h>
 #include <unistd.h>
 #include <time.h>
 #include <signal.h>
@@ -146,7 +147,10 @@ static void *auditor_worker(void *arg) {
         if (g_stop)
             break;
         int revoked = rbipc_revoke_expired_leases(ring);
-        (void)revoked;
+        if (revoked < 0 && revoked != RBIPC_ERR_SHUTDOWN) {
+            fprintf(stderr, "Audit warning: lease revocation failed (%s)\n",
+                    rbipc_strerror(revoked));
+        }
     }
     return NULL;
 }
@@ -170,9 +174,9 @@ int main(int argc, char **argv) {
     }
 
     printf("[rbipc_telemetry_stress] Initializing ring '%s' (Capacity: %u, "
-           "Lease: %lu ms)...\n",
+           "Lease: %" PRIu64 " ms)...\n",
            shm_name, DEFAULT_CAPACITY,
-           (unsigned long)(LEASE_TIMEOUT_NS / 1000000ULL));
+           (uint64_t)(LEASE_TIMEOUT_NS / 1000000ULL));
 
     rbipc_destroy(shm_name);
 
@@ -190,88 +194,120 @@ int main(int argc, char **argv) {
     if (rc != RBIPC_OK) {
         fprintf(stderr, "Error setting lease timeout: %s\n",
                 rbipc_strerror(rc));
+        rbipc_detach(creator_ring);
         rbipc_destroy(shm_name);
         return 1;
     }
 
     struct sigaction sa = {};
     sa.sa_handler = handle_sig;
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+    if (sigaction(SIGINT, &sa, NULL) != 0 ||
+        sigaction(SIGTERM, &sa, NULL) != 0) {
+        perror("sigaction");
+        rbipc_detach(creator_ring);
+        rbipc_destroy(shm_name);
+        return 1;
+    }
 
     pthread_t prod_threads[NUM_PRODUCERS];
     pthread_t cons_threads[NUM_CONSUMERS];
     pthread_t audit_thread;
     worker_args_t p_args[NUM_PRODUCERS];
     worker_args_t c_args[NUM_CONSUMERS];
-    rbipc_ring_t *p_rings[NUM_PRODUCERS];
-    rbipc_ring_t *c_rings[NUM_CONSUMERS];
+    rbipc_ring_t *p_rings[NUM_PRODUCERS] = {};
+    rbipc_ring_t *c_rings[NUM_CONSUMERS] = {};
+    int spawned_prods = 0;
+    int spawned_cons = 0;
+    bool audit_spawned = false;
+    int exit_code = 0;
 
     /* Attach producers */
     for (int i = 0; i < NUM_PRODUCERS; ++i) {
         rc = rbipc_attach_ex(shm_name, RBIPC_ROLE_PRODUCER, &p_rings[i]);
         if (rc != RBIPC_OK) {
-            fprintf(stderr, "Error attaching producer %d\n", i);
-            return 1;
+            fprintf(stderr, "Error attaching producer %d: %s\n", i,
+                    rbipc_strerror(rc));
+            exit_code = 1;
+            goto cleanup;
         }
         p_args[i].ring = p_rings[i];
         p_args[i].thread_id = i;
-        pthread_create(&prod_threads[i], NULL, producer_worker, &p_args[i]);
+        if (pthread_create(&prod_threads[i], NULL, producer_worker,
+                           &p_args[i]) != 0) {
+            fprintf(stderr, "Error spawning producer thread %d\n", i);
+            rbipc_detach(p_rings[i]);
+            p_rings[i] = NULL;
+            exit_code = 1;
+            goto cleanup;
+        }
+        spawned_prods++;
     }
 
     /* Attach consumers */
     for (int i = 0; i < NUM_CONSUMERS; ++i) {
         rc = rbipc_attach_ex(shm_name, RBIPC_ROLE_CONSUMER, &c_rings[i]);
         if (rc != RBIPC_OK) {
-            fprintf(stderr, "Error attaching consumer %d\n", i);
-            return 1;
+            fprintf(stderr, "Error attaching consumer %d: %s\n", i,
+                    rbipc_strerror(rc));
+            exit_code = 1;
+            goto cleanup;
         }
         c_args[i].ring = c_rings[i];
         c_args[i].thread_id = i;
-        pthread_create(&cons_threads[i], NULL, consumer_worker, &c_args[i]);
+        if (pthread_create(&cons_threads[i], NULL, consumer_worker,
+                           &c_args[i]) != 0) {
+            fprintf(stderr, "Error spawning consumer thread %d\n", i);
+            rbipc_detach(c_rings[i]);
+            c_rings[i] = NULL;
+            exit_code = 1;
+            goto cleanup;
+        }
+        spawned_cons++;
     }
 
-    pthread_create(&audit_thread, NULL, auditor_worker, creator_ring);
+    if (pthread_create(&audit_thread, NULL, auditor_worker, creator_ring) !=
+        0) {
+        fprintf(stderr, "Error spawning auditor thread\n");
+        exit_code = 1;
+        goto cleanup;
+    }
+    audit_spawned = true;
 
     printf("[rbipc_telemetry_stress] Running %d Producers and %d Consumers for "
            "%.1f seconds...\n",
            NUM_PRODUCERS, NUM_CONSUMERS, duration_sec);
 
-    if (duration_sec > 0.0) {
-        struct timespec ts = {
-            .tv_sec = (time_t)duration_sec,
-            .tv_nsec =
-                (long)((duration_sec - (double)(time_t)duration_sec) * 1e9)};
-        nanosleep(&ts, NULL);
-    } else {
-        while (!g_stop) {
-            sleep(1);
-        }
-    }
+    struct timespec ts = {
+        .tv_sec = (time_t)duration_sec,
+        .tv_nsec = (long)((duration_sec - (double)(time_t)duration_sec) * 1e9)};
+    nanosleep(&ts, NULL);
 
+cleanup:
     g_stop = 1;
     rbipc_signal_shutdown(creator_ring);
 
-    /* Join threads */
-    for (int i = 0; i < NUM_PRODUCERS; ++i) {
+    /* Join spawned threads */
+    for (int i = 0; i < spawned_prods; ++i) {
         pthread_join(prod_threads[i], NULL);
         rbipc_detach(p_rings[i]);
     }
-    for (int i = 0; i < NUM_CONSUMERS; ++i) {
+    for (int i = 0; i < spawned_cons; ++i) {
         pthread_join(cons_threads[i], NULL);
         rbipc_detach(c_rings[i]);
     }
-    pthread_join(audit_thread, NULL);
+    if (audit_spawned) {
+        pthread_join(audit_thread, NULL);
+    }
 
     uint64_t total_p =
         atomic_load_explicit(&g_msgs_produced, memory_order_relaxed);
     uint64_t total_c =
         atomic_load_explicit(&g_msgs_consumed, memory_order_relaxed);
-    printf("[rbipc_telemetry_stress] Execution complete: %lu messages "
-           "produced, %lu messages consumed.\n",
-           (unsigned long)total_p, (unsigned long)total_c);
+    printf("[rbipc_telemetry_stress] Execution complete: %" PRIu64 " messages "
+           "produced, %" PRIu64 " messages consumed.\n",
+           total_p, total_c);
 
     rbipc_detach(creator_ring);
     rbipc_destroy(shm_name);
-    return 0;
+    return exit_code;
 }

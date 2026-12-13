@@ -4,10 +4,11 @@
  */
 
 #include "rbipc.h"
-#include <stdio.h>
-#include <string.h>
 #include <assert.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct {
@@ -40,7 +41,7 @@ int main(void) {
     uint64_t ticket0 = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &ticket0);
     assert(rc == RBIPC_OK);
-    strcpy((char *)w_buf, "MSG_0");
+    memcpy(w_buf, "MSG_0", sizeof("MSG_0"));
     rc = rbipc_commit_write(ring, ticket0, 32);
     assert(rc == RBIPC_OK);
 
@@ -59,7 +60,7 @@ int main(void) {
     uint64_t ticket2 = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &ticket2);
     assert(rc == RBIPC_OK);
-    strcpy((char *)w_buf, "MSG_2");
+    memcpy(w_buf, "MSG_2", sizeof("MSG_2"));
     rc = rbipc_commit_write(ring, ticket2, 32);
     assert(rc == RBIPC_OK);
 
@@ -94,7 +95,8 @@ int main(void) {
     assert(pthread_create(&th, NULL, abort_waiter_worker, &waiter) == 0);
 
     /* Allow reader to enter futex wait on slot */
-    usleep(20000); /* 20ms */
+    struct timespec wait_ts = {.tv_sec = 0, .tv_nsec = 20000000L}; /* 20ms */
+    nanosleep(&wait_ts, NULL);
 
     uint64_t ticket3 = 0;
     rc = rbipc_reserve_write(ring, 32, &w_buf, &ticket3);

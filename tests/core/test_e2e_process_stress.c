@@ -250,7 +250,9 @@ static void test_process_stress_round(uint32_t wait_policy,
     }
 
     /* Allow children to initialize and attach, then give start signal */
-    usleep(10000); /* 10ms */
+    struct timespec start_delay = {.tv_sec = 0,
+                                   .tv_nsec = 10000000L}; /* 10ms */
+    nanosleep(&start_delay, NULL);
     atomic_store_explicit(&coord->start_flag, 1, memory_order_release);
 
     /* Wait for producers to complete */

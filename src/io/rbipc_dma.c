@@ -172,7 +172,7 @@ static rbipc_dsa_wq_t *rbipc_dsa_wq_get(void) {
  */
 static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
                               size_t len) {
-    rbipc_dma_completion_t comp = {0};
+    rbipc_dma_completion_t comp = {};
     atomic_init(&comp.status, 0U);
 
     rbipc_dma_desc_t desc;

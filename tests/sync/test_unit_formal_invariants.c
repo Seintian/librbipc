@@ -59,7 +59,7 @@ static void *inv_consumer_thread(void *arg) {
     rbipc_ring_t *ring = ctx->ring;
 
     for (uint32_t i = 0; i < ctx->count; ++i) {
-        uint64_t payload[2] = {0};
+        uint64_t payload[2] = {};
         uint32_t len = 0;
         int rc = rbipc_read(ring, payload, sizeof(payload), &len);
         assert(rc == RBIPC_OK);

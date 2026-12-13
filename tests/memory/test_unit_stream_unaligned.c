@@ -62,8 +62,8 @@ static void test_streaming_exhaustive_sizes(void) {
 }
 
 static void test_streaming_defensive_nulls(void) {
-    uint8_t dummy_dst[64] = {0};
-    uint8_t dummy_src[64] = {0};
+    uint8_t dummy_dst[64] = {};
+    uint8_t dummy_src[64] = {};
     assert(rbipc_stream_copy(NULL, dummy_src, 64) == RBIPC_ERR_INVAL);
     assert(rbipc_stream_copy(dummy_dst, NULL, 64) == RBIPC_ERR_INVAL);
     assert(rbipc_stream_copy(NULL, NULL, 64) == RBIPC_ERR_INVAL);

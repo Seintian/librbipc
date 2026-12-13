@@ -163,14 +163,22 @@ int main(void) {
             }
         }
 
-        /* Pick a victim process */
-        int r = rand() % (CHAOS_PRODUCERS + CHAOS_CONSUMERS);
+        /* Deterministic xorshift64 PRNG for reproducible chaos injection */
+        static uint64_t prng_state = 0x9E3779B97F4A7C15ULL;
+        prng_state ^= prng_state << 13U;
+        prng_state ^= prng_state >> 7U;
+        prng_state ^= prng_state << 17U;
+        int r =
+            (int)(prng_state % (uint64_t)(CHAOS_PRODUCERS + CHAOS_CONSUMERS));
         pid_t victim = (r < CHAOS_PRODUCERS) ? producers[r]
                                              : consumers[r - CHAOS_PRODUCERS];
         if (victim <= 0)
             continue;
 
-        int action = rand() % 3;
+        prng_state ^= prng_state << 13U;
+        prng_state ^= prng_state >> 7U;
+        prng_state ^= prng_state << 17U;
+        int action = (int)(prng_state % 3ULL);
         if (action == 0) {
             /* SIGKILL: simulate sudden ungraceful crash */
             kill(victim, SIGKILL);
