@@ -31,13 +31,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     GCC (`c99`/`c11`/`c17`/`c23`) and Clang (`c99`/`c11`/`c23`/`c2y`) with
     `-Wall -Wextra -Wpedantic -Werror`.
 - Multi-compiler & multi-libc CI/Docker verification matrix:
-  - GitHub Actions (`.github/workflows/ci.yml`): `compiler-cstd-matrix` across
-    GCC 12/13/14 and Clang 17/18/19 (sweeping C99/C11/C17/C23/C2y + ABI parity
-    + install/pkg-config), `musl-alpine` (Alpine Linux musl libc × GCC/Clang ×
-    C99–C2y), `cpp-header-compat` (`g++`/`clang++` `-std=c++20`), `sanitizers`
-    (ASan/UBSan + TSan on both GCC and Clang), and `code-quality`.
+  - GitHub Actions (`.github/workflows/ci.yml`): pinned to `ubuntu-24.04` (with
+    `clang-format-19`/`clang-tidy-19`), `compiler-cstd-matrix` across GCC
+    12/13/14 and Clang 17/18/19 (sweeping C99/C11/C17/C23/C2y + ABI parity +
+    install/pkg-config), `musl-alpine` (Alpine Linux musl libc × GCC C99–C2y &
+    Clang C99–C23), `fedora-c2y` (Fedora bleeding-edge GCC 16 C99–C2y & Clang 23
+    C11–C2y exercising `<stdcountof.h>` and N3353), `cpp-header-compat`
+    (`-std=gnu99` namespace cleanliness + `g++`/`clang++` C++11–C++23),
+    `sanitizers` (ASan/UBSan + TSan on both GCC and Clang), and `code-quality`.
   - Docker environments: multi-compiler `Dockerfile` (`make docker-matrix`),
-    new `Dockerfile.musl` (`make docker-musl`), and version-matched
+    `Dockerfile.musl` (`make docker-musl`), `Dockerfile.fedora`
+    (`make docker-fedora`), compiler-probed `LTO_FLAGS`, and version-matched
+- Namespace-clean public header (`include/rbipc.h`), feature-based C23 core
+  detection (fixing provisional `-std=c2x` on GCC 12 and Clang 17), internal
+  `src/platform/rbipc_cstd.h` polyfill layer, C2y `<stdcountof.h>`
+  (`RBIPC_COUNTOF`), C23 `unreachable()` (`RBIPC_UNREACHABLE`), POSIX symbolic
+  mode constants (C2y N3353), deterministic ABI-stable `RBIPC_CACHE_LINE`
+  (removing unstable `__GCC_DESTRUCTIVE_SIZE`), and bounds-checked
+  `rbipc_cmsg_nxthdr()` for musl/Clang `-Wsign-compare`.
     `gcc-ar-<ver>` / `llvm-ar-<ver>` LTO archive resolution in `Makefile`.
 - Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
   verification, keeping the repository and default `make test` strictly C-only.

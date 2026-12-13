@@ -459,7 +459,7 @@ The capability is probed once and cached using an atomic acquire/release state v
 
 ### 7.10 Hardware Adaptability & Cross-Architecture Verification (QEMU)
 
-`librbipc` decouples compile-time ABI geometry (`RBIPC_CACHE_LINE`, defaulting to `__GCC_DESTRUCTIVE_SIZE` or architecture-specific 32/64/128/256-byte lines) from runtime hardware discovery (`rbipc_get_hardware_profile()`, dynamic `rbipc_huge_page_size()`, dynamic `PAUSE` latency calibration, and once-initialized SIMD/stream ISA dispatch). Hardware-specific paths unavailable on a single development host are verified via the reproducible Docker/QEMU matrix (`Dockerfile.qemu`):
+`librbipc` decouples compile-time ABI geometry (`RBIPC_CACHE_LINE`, derived from deterministic per-architecture 32/64/128/256-byte baselines or an explicit `-DRBIPC_CACHE_LINE=<N>` override — intentionally avoiding compiler-tuning-dependent `__GCC_DESTRUCTIVE_SIZE` / `std::hardware_destructive_interference_size` to prevent `-Winterference-size` warnings and cross-compiler/cross-process shared-memory ABI layout drift) from runtime hardware discovery (`rbipc_get_hardware_profile()`, dynamic `rbipc_huge_page_size()`, dynamic `PAUSE` latency calibration, and once-initialized SIMD/stream ISA dispatch). Hardware-specific paths unavailable on a single development host are verified via the reproducible Docker/QEMU matrix (`Dockerfile.qemu`):
 
 ```mermaid
 flowchart LR
@@ -475,8 +475,9 @@ flowchart LR
 | Native x86-64 (GCC/Clang) | `make test` | Full unit + E2E + chaos + concurrency suite (strictly C-only) |
 | Local C99–C2y Matrix | `make test-cstd-matrix` | Sweeps `-std=c99`, `-std=c11`, `-std=c17`, `-std=c23`/`c2x`, `-std=c2y` |
 | Docker Multi-Compiler Matrix | `make docker-matrix` | Ubuntu 24.04 (`Dockerfile`): GCC 12/13/14 & Clang 17/18/19 × C99–C2y |
-| Docker Alpine / musl Matrix | `make docker-musl` | Alpine Linux (`Dockerfile.musl`): musl libc + GCC/Clang × C99–C2y |
-| C++20 Header Interop (Docker) | `make docker-cpp-compat` | `extern "C"` + `static_assert` ABI verification via `g++ -std=c++20` in Docker |
+| Docker Alpine / musl Matrix | `make docker-musl` | Alpine Linux (`Dockerfile.musl`): musl libc + GCC (C99–C2y) / Clang (C99–C23) |
+| Docker Fedora Bleeding-Edge C2y | `make docker-fedora` | Fedora (`Dockerfile.fedora`): GCC 16 (C99–C2y) + Clang 23 (C11–C2y), `<stdcountof.h>` & N3353 |
+| C++11–C++23 & `gnu99` Interop | `make docker-cpp-compat` | Public header namespace cleanliness (`-std=gnu99` + `<stdatomic.h>`) & C++11–C++23 `extern "C"` verification |
 | Sanitizers & Static Analysis | `make asan tsan clang-tidy` | Memory safety, UB, data races, static checks (GCC & Clang in CI) |
 | QEMU x86-64 (`-cpu max`) | `make qemu-x86-avx512` | Portable `MARCH=` build + extended x86 CPUID features |
 | QEMU AArch64 (64 B line) | `make qemu-arm64` | ARM64 NEON, weak release-acquire ordering, `dc cvac`+`dsb sy`, `.arch_extension wfxt` |
@@ -486,23 +487,25 @@ flowchart LR
 
 `librbipc` compiles cleanly with `-Wall -Wextra -Wpedantic -Werror` across **every modern ISO C standard from C99 through the C2y (working C26) draft**, while **always preferring the latest standard supported by the active compiler**. The `Makefile` probes `-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99` automatically (e.g., Clang 19+ selects `-std=c2y`, GCC 14 selects `-std=c23`, GCC 13 selects `-std=c2x`, legacy toolchains select `-std=c17`/`c11`/`c99`).
 
-Each language and library facility is layered in [include/rbipc.h](include/rbipc.h), [src/platform/rbipc_attr.h](src/platform/rbipc_attr.h), and [src/platform/rbipc_math.h](src/platform/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
+Each language and library facility is layered across the namespace-clean public header [include/rbipc.h](include/rbipc.h) (which defines only `RBIPC_*` macros and never includes `<stdatomic.h>` or `<assert.h>`) and internal headers [src/platform/rbipc_cstd.h](src/platform/rbipc_cstd.h), [src/platform/rbipc_attr.h](src/platform/rbipc_attr.h), and [src/platform/rbipc_math.h](src/platform/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
 
-| Facility | C2y (C26 Draft) / C23 | C11 / C17 | C99 (GCC $\ge 4.7$ / Clang $\ge 3.1$) |
+| Facility | C2y (C26 Draft) / C23 | C11 / C17 / Provisional C2x | C99 (GCC / Clang) |
 | :--- | :--- | :--- | :--- |
-| **Atomics** (`RBIPC_ATOMIC(T)`) | ISO `<stdatomic.h>` (`_Atomic(T)`) | ISO `<stdatomic.h>` (`_Atomic(T)`) | `__atomic_*` memory-model builtins (`T` with identical size/alignment) |
-| **Null Pointer** | Native `nullptr` (`nullptr_t`) | `((void *)0)` macro | `((void *)0)` macro |
+| **Atomics** (`RBIPC_ATOMIC(T)`) | Core `_Atomic(T)` + internal `<stdatomic.h>` | Core `_Atomic(T)` + internal `<stdatomic.h>` | `__atomic_*` memory-model builtins (`T` with identical size/alignment) |
+| **Null Pointer** | Native `nullptr` (`nullptr_t`) | Native if `!__is_identifier(nullptr)` else `((void *)0)` | `((void *)0)` macro |
 | **Zero-Init** (`RBIPC_ZERO_INIT`) | Native `{}` (N2900) | `{0}` | `{0}` |
-| **Alignment** (`alignas`/`alignof`) | Native keywords | `<stdalign.h>` | `__attribute__((aligned(x)))` / `__alignof__(T)` |
-| **Static Assert** (`static_assert`) | Native keyword | `<assert.h>` (`_Static_assert`) | `__extension__ _Static_assert` (typedef fallback otherwise) |
+| **Alignment** (`RBIPC_ALIGNAS`/`ALIGNOF`) | Native `alignas`/`alignof` | `_Alignas`/`_Alignof` + internal `<stdalign.h>` | `__attribute__((aligned(x)))` / `__alignof__(T)` |
+| **Static Assert** (`RBIPC_STATIC_ASSERT`) | Native `static_assert` | `_Static_assert` + internal `<assert.h>` | `__extension__ _Static_assert` |
 | **Thread-Local** (`RBIPC_THREAD_LOCAL`) | Native `thread_local` | `_Thread_local` | `__thread` |
 | **Booleans** | Native `bool`/`true`/`false` | `<stdbool.h>` | `<stdbool.h>` |
 | **Enum Underlying Type** (`RBIPC_ENUM_TYPE(T)`) | `: T` (N3029) | Unspecified `int` | Unspecified `int` |
-| **Unused Params** (`RBIPC_UNUSED_PARAM`) | Unnamed parameter `T` (N2510) | `[[maybe_unused]]` / `__attribute__((unused))` | `__attribute__((unused))` |
-| **Attributes** (`RBIPC_NODISCARD`/`MAYBE_UNUSED`/`NORETURN`) | `[[nodiscard]]` / `[[maybe_unused]]` / `[[noreturn]]` | `__attribute__((warn_unused_result))` / `unused` / `_Noreturn` | `__attribute__((warn_unused_result))` / `unused` / `noreturn` |
+| **Unused Params** (`RBIPC_UNUSED_PARAM`) | Unnamed parameter `T` (N2510) | `RBIPC_MAYBE_UNUSED T name` | `RBIPC_MAYBE_UNUSED T name` |
+| **Attributes** (`RBIPC_NODISCARD`/`MAYBE_UNUSED`/`NORETURN`) | Feature-tested `[[...]]` (`RBIPC_HAS_C_ATTRIBUTE`) | Feature-tested `[[...]]` -> GNU `__attribute__` / `_Noreturn` | GNU `__attribute__((warn_unused_result/unused/noreturn))` |
+| **Array Count** (`RBIPC_COUNTOF`) | C2y `<stdcountof.h>` `countof(arr)` (N3369) | `sizeof(arr) / sizeof((arr)[0])` | `sizeof(arr) / sizeof((arr)[0])` |
+| **Unreachable** (`RBIPC_UNREACHABLE`) | C23 `<stddef.h>` `unreachable()` (N2826) | `__builtin_unreachable()` | `__builtin_unreachable()` |
 | **Bit Ops & Checked Math** (`rbipc_math.h`) | `<stdbit.h>` & `<stdckdint.h>` (when `__has_include`) | `__builtin_{clz,ctz,popcount}` & `__builtin_*_overflow` | `__builtin_{clz,ctz,popcount}` & `__builtin_*_overflow` (portable C99 SW fallback) |
 
-Public headers (`include/*.h`) also preserve full ISO C++17/20/23 compatibility (`extern "C"`, `std::atomic<T>`, `alignas`, `[[nodiscard]]`), verified inside Docker via `make docker-cpp-compat`. Run `make test-cstd-matrix` locally to verify every standard supported by `$(CC)`.
+Public headers (`include/*.h`) remain strictly namespace-clean (verified with `-std=gnu99` consumers including `<stdatomic.h>` first) and preserve full ISO C++11–C++23 compatibility (`extern "C"`, C++23 `<stdatomic.h>` `_Atomic(T)` → C++11 `std::atomic<T>`, `alignas`, `[[nodiscard]]`), verified inside Docker via `make docker-cpp-compat`. Run `make test-cstd-matrix` locally to verify every standard supported by `$(CC)`.
 
 ### 7.12 Academic and Industrial References
 

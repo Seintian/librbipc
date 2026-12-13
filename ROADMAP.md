@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 9 complete (`9fc46a0`, `06e2178`, `3c3c959`, + `9.3` docs)
-- **Active Phase**: Complete (Phase 9 landed & verified)
+- **Last Landed Commit**: Phase 10 complete (`ed442e0`, `3a57e85`, `594bd2b`, `d9bc283`, `dcef7db`, `d03e15b`, `6947fb9`, `2f6b854`, `712dd35`, `7bd9947`, + `10.6` docs)
+- **Active Phase**: Phase 10 — Layered Compatibility Gap Closure & ABI Stability (Complete)
 - **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -27,7 +27,7 @@
 
 ### Standing Invariants (Apply to EVERY Iteration)
 1. **Atomic Commits**: One logical change per commit with conventional commit message (`fix(...)`, `perf(...)`, `refactor(...)`, `build(...)`, `docs(...)`).
-2. **Hardware Adaptability**: Never hardcode host-specific geometry (cache line size, page size, huge page size, TSC GHz, PAUSE cycles, ISA extensions). Respect target compile-time architecture (`RBIPC_CACHE_LINE`, `__GCC_DESTRUCTIVE_SIZE`, etc.) and runtime probing.
+2. **Hardware Adaptability**: Never hardcode host-specific geometry (cache line size, page size, huge page size, TSC GHz, PAUSE cycles, ISA extensions). Respect deterministic compile-time architecture baselines (`RBIPC_CACHE_LINE`, without unstable `__GCC_DESTRUCTIVE_SIZE`) and runtime probing (`sysconf`, CPUID, `CTR_EL0`).
 3. **QEMU Hardware Verification**: Every ISA/hardware-specific code path (AVX-512, WAITPKG, CLWB, ENQCMD, PKU, ARM64 NEON/WFET/128B cache lines) MUST be exercised under QEMU emulation (or real hardware on SLURM) before marking an iteration `[x]`.
 4. **Documentation Parity**: Every behavioral, architectural, layout, or performance change MUST update `ARCHITECTURE.md`, `BENCHMARKS.md` / `PROFILING_ANALYSIS.md`, and Doxygen comments in the same or immediately paired commit, maintaining rigorous academic tone and up-to-date Mermaid diagrams/tables.
 5. **Resume Protocol**: On resume, read this file, run `git status -s && git log --oneline -n 5`, verify the last `[x]` commit matches `HEAD`, and immediately continue from the first `[ ]` or `[/]` item.
@@ -385,3 +385,27 @@
 
 - [x] **9.3** `docs: document CI and Docker multi-compiler/standard matrix` — Commit: `_final_`
   - **Implementation**: Updated `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, and `ROADMAP.md`.
+
+---
+
+### Phase 10 — Layered Compatibility Gap Closure (Compilers × C99–C2y)
+
+> Audit of Phases 8–9 (first real execution of `make docker-matrix`) found the layering was incomplete:
+> - **G1** `RBIPC_CSTD_C23` keyed on `__STDC_VERSION__ >= 202000L`, which GCC 9–12 and Clang ≤ 17 also define for `-std=c2x` without C23 keywords (`nullptr`, `alignas`, `enum : T`, `{}`): **GCC 12 / Clang 17 default builds fail** (`expected identifier before ':'`, `-Wfixed-enum-extension`).
+> - **G2** Public `rbipc.h` leaks standard-name polyfills (`nullptr`, `alignas`, `alignof`, `static_assert`, `atomic_*` typedefs/macros) into consumers: a `-std=gnu99` consumer including `<stdatomic.h>` fails (`conflicting types for 'atomic_bool'`).
+> - **G3** `RBIPC_CSTD_C2Y` is defined but never used (no C2y layer at all); C23 `unreachable()` not layered.
+> - **G4** `Makefile` hardcodes `-flto=auto` (GCC ≥ 10 only) and docs claim an untested GCC ≥ 4.7 / Clang ≥ 3.1 floor.
+> - **G5** Matrix never covered pre-C23 `-std=c2x` compilers (GCC 9–11, Clang 14–16), bleeding-edge C2y compilers (GCC 15+/Clang 21+), nor C++11–C++2c header consumers.
+
+- [x] **10.1** `fix(include,platform): feature-based C23 detection and namespace-clean public header via rbipc_cstd.h` — Commit: `ed442e0`
+  - **Implementation**: Made `include/rbipc.h` strictly `RBIPC_*`-prefixed (no `nullptr`, `alignas`, `alignof`, `static_assert`, `atomic_*`, `<stdatomic.h>`, or `<assert.h>` in public C header), switched `RBIPC_CSTD_C23` to feature-based detection (fixing GCC 12 and Clang 17 provisional `-std=c2x`), added `RBIPC_HAS_C_ATTRIBUTE`, C++23 `<stdatomic.h>` layering, and internal `src/platform/rbipc_cstd.h` (gating `nullptr` on Clang's `__is_identifier(nullptr)`), plus added `<errno.h>` to `benchmarks/bench_common.h`.
+- [x] **10.2** `fix(include): remove unstable __GCC_DESTRUCTIVE_SIZE from RBIPC_CACHE_LINE ABI layout` — Commit: `3a57e85`
+  - **Implementation**: Removed compiler-tuning-dependent `__GCC_DESTRUCTIVE_SIZE` from `RBIPC_CACHE_LINE` to eliminate `-Winterference-size` diagnostics and cross-compiler/cross-process shared-memory ABI layout drift; enforced compile-time power-of-two `>= 32` validation via `RBIPC_STATIC_ASSERT`.
+- [x] **10.3** `feat(platform,tests,benchmarks): add C2y countof, C23 unreachable, and replace deprecated octal literals` — Commit: `594bd2b`
+  - **Implementation**: Added layered `RBIPC_COUNTOF` (C2y `<stdcountof.h>` `countof` -> `sizeof(a)/sizeof((a)[0])`) across 18 sites, layered `RBIPC_UNREACHABLE()` (C23 `unreachable()` -> `__builtin_unreachable()`), and replaced all unprefixed octal mode literals (`0660`, `0664`, `0755`, `0777`, `0077`, `07777U`) with POSIX `<sys/stat.h>` symbolic masks for C2y N3353 compliance.
+- [x] **10.4** `build(make,docker): probe LTO capability per compiler and map musl/fedora Dockerfiles` — Commit: `d9bc283`
+  - **Implementation**: Single-evaluated (`:=`) compiler LTO probing (`-flto=auto` -> `-flto` -> empty) and `CSTD` probing in `Makefile`; mapped `librbipc-musl` and `librbipc-fedora` in `scripts/docker_build.sh`.
+- [x] **10.5** `ci,docker: add Fedora C2y job, C++11-C++23/gnu99 interop, pin ubuntu-24.04 clang-format-19, and fix container/musl edge cases` — Commits: `dcef7db`, `d03e15b`, `6947fb9`, `2f6b854`, `712dd35`, `7bd9947`
+  - **Implementation**: Added `Dockerfile.fedora` + `docker-fedora` + CI `fedora-c2y` job (GCC 16 C99–C2y, Clang 23 C11–C2y); pinned CI to `ubuntu-24.04` with `clang-format-19`/`clang-tidy-19`; expanded `cpp-header-compat` & `docker-cpp-compat` with `-std=gnu99` `<stdatomic.h>` namespace cleanliness + C++11–C++23 sweep; fixed root-container `test_unit_cxl.c`, seccomp-blocked `test_unit_mpk_mseal.c`, and musl/Clang `rbipc_cmsg_nxthdr()` in `src/ipc/rbipc_ipc.c`.
+- [x] **10.6** `docs: synchronize ARCHITECTURE, README, CHANGELOG, Doxyfile, and ROADMAP` — Commit: `_final_`
+  - **Post-Turn Gate**: Full verification matrix — Host GCC (`c99`/`c23`) 37/37, Host Clang (`c2y`) 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), Ubuntu 24.04 Docker 6-compiler matrix (`gcc-12/13/14`, `clang-17/18/19`, 222/222 PASS), Fedora 45 (`gcc 16` C99–C2y 185/185 PASS, `clang 23` C23/C2y 74/74 PASS), Alpine/musl (`gcc` C99–C2y 185/185 PASS, `clang` C99–C23 148/148 PASS), `docker-cpp-compat` (`gnu99` + C++11–C++23 PASS), and `bench_librbipc_isolated` (`Batch-32 [TRUSTED][PACKED][SOA]`: **108.45 Mops/s / 9.22 ns/op** in C23, **110.75 Mops/s / 9.03 ns/op** in C99).

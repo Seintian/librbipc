@@ -62,6 +62,9 @@ PREDEFINED             = "RBIPC_API=" \
                          "RBIPC_RESTRICT=restrict" \
                          "RBIPC_ALIGNAS(x)=" \
                          "RBIPC_ALIGNOF(T)=alignof(T)" \
+                         "RBIPC_STATIC_ASSERT(c,m)=" \
+                         "RBIPC_HAS_C_ATTRIBUTE(a)=0" \
+                         "RBIPC_COUNTOF(a)=(sizeof(a)/sizeof((a)[0]))" \
                          "RBIPC_ATOMIC(x)=x" \
                          "RBIPC_THREAD_LOCAL=" \
                          "RBIPC_ZERO_INIT={}" \

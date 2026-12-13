@@ -215,7 +215,7 @@ Measured empirically on reference hardware (**Intel Core i5-6300U @ 2.40 GHz**, 
 
 ### Prerequisites
 
-A Linux distribution with any ISO C99-through-C2y/C26 C compiler (`gcc` $\ge 4.7$ or `clang` $\ge 3.1$; GCC 13+/Clang 18+ recommended for C23/C2y), `make`, and standard POSIX development headers. The `Makefile` automatically selects the **latest ISO C standard supported by `$(CC)`** (`-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99`), layering each standard's best implementation (`<stdbit.h>`/`<stdckdint.h>`, `nullptr`, `[[nodiscard]]`, `{}` in C23/C2y; `<stdatomic.h>` in C11/C17; `__atomic_*` hardware memory-model builtins in C99). The repository itself is **strictly C-only**; public headers (`rbipc.h`, `rbipc_ipc.h`, `rbipc_pubsub.h`) remain natively compatible with C99–C2y and C++17/20/23 (`make docker-cpp-compat`).
+A Linux distribution with any ISO C99-through-C2y/C26 C compiler (verified in CI/Docker across GCC 12–16 and Clang 17–23, glibc & musl libc; GCC 13+/Clang 18+ recommended for C23/C2y), `make`, and standard POSIX development headers. The `Makefile` automatically selects the **latest ISO C standard supported by `$(CC)`** (`-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99`), layering each standard's best implementation (`<stdcountof.h>` `countof`, `<stdbit.h>`/`<stdckdint.h>`, `unreachable()`, `nullptr`, `[[nodiscard]]`, `{}` in C23/C2y; `<stdatomic.h>` in C11/C17; `__atomic_*` hardware memory-model builtins in C99). The repository itself is **strictly C-only**; public headers (`rbipc.h`, `rbipc_ipc.h`, `rbipc_pubsub.h`) are strictly namespace-clean (`RBIPC_*` macros only) and remain natively compatible with C99–C2y and C++11–C++23 (`make docker-cpp-compat`).
 
 ### Building
 
@@ -229,9 +229,10 @@ make test
 # Verify all supported ISO C standards (C99, C11, C17, C23, C2y) with $(CC)
 make test-cstd-matrix
 
-# Docker multi-compiler & libc matrices (GCC 12/13/14, Clang 17/18/19, Alpine/musl, C++20)
+# Docker multi-compiler & libc matrices (GCC 12-14, Clang 17-19, Alpine/musl, Fedora C2y, C++11-C++23)
 make docker-matrix
 make docker-musl
+make docker-fedora
 make docker-cpp-compat
 
 # Build all benchmark suites
