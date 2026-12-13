@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 7 complete (`9cc80d7`, `cf1de17`, + `7.3` docs sync)
-- **Active Phase**: Complete (Phase 7 landed & verified)
+- **Last Landed Commit**: Phase 8 complete (`38fba51`, `f681662`, `8821dc1`, + `8.3` CI/docs)
+- **Active Phase**: Complete (Phase 8 landed & verified)
 - **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -349,3 +349,21 @@
 - [x] **7.3** `docs: document ISO C23 policy and exact rationale for remaining fallbacks` — Commit: `_final_`
   - **Implementation**: Documented the ISO C23 requirement and exact rationale for the 3 remaining fallbacks (public header C11/C++20 consumers, `<stdckdint.h>` on GCC 13, `<stdbit.h>` on glibc < 2.39 / musl) in `ARCHITECTURE.md`, `README.md`, `CHANGELOG.md`, and `ROADMAP.md`.
   - **Post-Turn Gate**: Full verification matrix — GCC 37/37, Clang 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), `bench_librbipc_isolated` verified (Batch-32 SoA+Packed 99.02 Mops/s / 10.10 ns/op, AoS+Packed 89.08 Mops/s / 11.23 ns/op).
+
+---
+
+### Phase 8 — Layered ISO C Standard Compatibility (`C2y/C26 → C23 → C11/C17 → C99`)
+
+- [x] **8.1** `feat(platform,include): add layered ISO C2y/C23/C11/C99 compatibility layer and C99 atomics` — Commit: `38fba51`
+  - **Implementation**:
+    - Define `RBIPC_CSTD_C2Y`/`C23`/`C11`/`C99`, layered `RBIPC_ATOMIC(T)` + C99 `__atomic_*` `<stdatomic.h>` parity, layered `alignas`/`alignof`/`static_assert`/`RBIPC_THREAD_LOCAL`/`RBIPC_ZERO_INIT`/`RBIPC_ENUM_TYPE`/`RBIPC_UNUSED_PARAM`/`nullptr`, and layered attributes in `include/rbipc.h`, `src/platform/rbipc_attr.h`, and `src/platform/rbipc_math.h`.
+    - Update `Makefile` `CSTD` auto-detection to prefer `-std=c2y` → `-std=c23` → `-std=c2x` → `-std=c17` → `-std=c11` → `-std=c99`.
+  - **Post-Turn Gate**: Verify default GCC (`-std=c23`) and Clang (`-std=c2y`) builds & tests pass.
+
+- [x] **8.2** `refactor(src,tests,tools,benchmarks): migrate codebase to layered C2y/C23/C11/C99 abstractions` — Commits: `f681662`, `8821dc1`
+  - **Implementation**: Migrated `_Atomic T` → `RBIPC_ATOMIC(T)`, `= {}` → `= RBIPC_ZERO_INIT`, `thread_local` → `RBIPC_THREAD_LOCAL`, `enum : T` → `enum ... RBIPC_ENUM_TYPE(T)`, unnamed params → `RBIPC_UNUSED_PARAM(T, name)`, fixed `alignas(alignof(struct cmsghdr))` in `rbipc_ipc.c` and missing `<errno.h>` in `suite_common.h`.
+  - **Post-Turn Gate**: Full 8-configuration matrix PASS (296/296 tests): GCC (`c99`, `c11`, `c17`, `c23`) and Clang (`c99`, `c11`, `c23`, `c2y`), all 7 benchmark binaries compiled cleanly in C99.
+
+- [x] **8.3** `ci,docs: add C99/C11/C23/C2y matrix verification and document layered C compatibility` — Commit: `_final_`
+  - **Implementation**: Added `test-cstd-matrix` to `Makefile`, updated `Doxyfile` `PREDEFINED`, `.github/workflows/ci.yml` (C99 + C11 + latest), `ARCHITECTURE.md` (§7.11), `README.md`, `CHANGELOG.md`, and `ROADMAP.md`.
+  - **Post-Turn Gate**: Full verification matrix — GCC (`c99`/`c11`/`c17`/`c23`) 37/37, Clang (`c99`/`c11`/`c23`/`c2y`) 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), `bench_librbipc_isolated` verified in both C23 and C99 (Batch-32 SoA+Packed **94.20 Mops/s / 10.62 ns/op** in C99).

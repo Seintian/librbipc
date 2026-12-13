@@ -17,16 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspace Antigravity customizations (`AGENTS.md`,
   `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json`) and hardened
   `.githooks/pre-commit` and `.githooks/pre-push`.
-- ISO C23 modernization across the codebase: `nullptr` (replacing 1,001 legacy
-  `NULL` tokens), `[[nodiscard]]` / `[[maybe_unused]]` / `[[noreturn]]`,
-  `thread_local`, `alignas`, `{}` zero-initializers, unnamed function
-  parameters (N2510), fixed-underlying-type `enum : uint32_t` (N3029),
-  `<stdbit.h>` (`stdc_bit_ceil`, `stdc_has_single_bit`, `stdc_count_ones`,
-  `stdc_trailing_zeros`), and `<stdckdint.h>` (`RBIPC_CKD_ADD`/`SUB`/`MUL`).
-  Removed obsolete `<stdbool.h>` includes and dead C11 build fallbacks;
-  documented the ISO C23 policy and exact rationale for the remaining
-  public-header / GCC 13 / pre-glibc-2.39 fallbacks in `ARCHITECTURE.md` and
-  `README.md`.
+- Layered ISO C standard compatibility (`C2y/C26 → C23 → C11/C17 → C99`):
+  - `Makefile` automatically selects the latest standard supported by `$(CC)`
+    (`-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99`) and adds
+    `make test-cstd-matrix` (plus CI C99/C11 verification).
+  - Full ISO C23/C2y adoption: `nullptr` (1,001 tokens), `[[nodiscard]]` /
+    `[[maybe_unused]]` / `[[noreturn]]`, `thread_local`, `alignas`/`alignof`,
+    `{}` zero-initializers, unnamed parameters (N2510), fixed-underlying-type
+    `enum : uint32_t` (N3029), `<stdbit.h>`, and `<stdckdint.h>`.
+  - Full ISO C99 & C11/C17 layering (`RBIPC_ATOMIC(T)` + C99 `__atomic_*`
+    `<stdatomic.h>` parity, `RBIPC_ZERO_INIT`, `RBIPC_THREAD_LOCAL`,
+    `RBIPC_ENUM_TYPE(T)`, `RBIPC_UNUSED_PARAM(T, name)`), verified 37/37 across
+    GCC (`c99`/`c11`/`c17`/`c23`) and Clang (`c99`/`c11`/`c23`/`c2y`) with
+    `-Wall -Wextra -Wpedantic -Werror`.
 - Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
   verification, keeping the repository and default `make test` strictly C-only.
 - 1-to-1 `scripts/librbipc.sym` version-script parity check in

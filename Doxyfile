@@ -61,7 +61,12 @@ PREDEFINED             = "RBIPC_API=" \
                          "RBIPC_COLD=" \
                          "RBIPC_RESTRICT=restrict" \
                          "RBIPC_ALIGNAS(x)=" \
+                         "RBIPC_ALIGNOF(T)=alignof(T)" \
                          "RBIPC_ATOMIC(x)=x" \
+                         "RBIPC_THREAD_LOCAL=" \
+                         "RBIPC_ZERO_INIT={}" \
+                         "RBIPC_ENUM_TYPE(T)=" \
+                         "RBIPC_UNUSED_PARAM(T,n)=T n" \
                          "RBIPC_ASSUME_ALIGNED(ptr,x)=ptr" \
                          "RBIPC_LIKELY(x)=x" \
                          "RBIPC_UNLIKELY(x)=x" \

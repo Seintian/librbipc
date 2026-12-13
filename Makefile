@@ -72,7 +72,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -131,6 +131,14 @@ test: $(STATIC_LIB) $(TEST_BINS)
 	@echo "=================================================="
 	@echo "           All Tests Passed Successfully         "
 	@echo "=================================================="
+
+test-cstd-matrix:
+	@for s in -std=c99 -std=c11 -std=c17 -std=c23 -std=c2y; do \
+		if echo '' | $(CC) $$s -E -x c - >/dev/null 2>&1; then \
+			echo "=== Testing $(CC) $$s ==="; \
+			$(MAKE) CC="$(CC)" CSTD="$$s" clean all test || exit 1; \
+		fi; \
+	done
 
 bench: $(STATIC_LIB) $(BENCH_BINS)
 	@echo "=================================================="

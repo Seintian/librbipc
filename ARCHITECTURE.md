@@ -479,17 +479,27 @@ flowchart LR
 | QEMU AArch64 (64 B line) | `make qemu-arm64` | ARM64 NEON, weak release-acquire ordering, `dc cvac`+`dsb sy`, `.arch_extension wfxt` |
 | QEMU AArch64 (128 B line) | `make qemu-arm64-128b` | 128-byte cache-line ABI (`sizeof(rbipc_slot_t) == 128`, Apple/ThunderX geometry) |
 
-### 7.11 ISO C23 Standard & Fallback Policy
+### 7.11 Layered ISO C Standard Architecture (`C2y/C26 → C23 → C11/C17 → C99`)
 
-`librbipc` is written in **ISO C23** (`-std=c23`, or `-std=c2x` on GCC 13) and natively uses C23 language features throughout `src/`, `tests/`, `tools/`, and `benchmarks/` (`nullptr`, `{}` empty initializers, `thread_local`, `alignas`, `bool`/`true`/`false` keywords, `[[nodiscard]]`, `[[maybe_unused]]`, `[[noreturn]]`, unnamed function parameters, and fixed-underlying-type `enum : uint32_t`). The `Makefile` enforces a C23-capable compiler (GCC $\ge 13$ or Clang $\ge 18$) and provides **no C11 fallback** for building the library.
+`librbipc` compiles cleanly with `-Wall -Wextra -Wpedantic -Werror` across **every modern ISO C standard from C99 through the C2y (working C26) draft**, while **always preferring the latest standard supported by the active compiler**. The `Makefile` probes `-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99` automatically (e.g., Clang 19+ selects `-std=c2y`, GCC 14 selects `-std=c23`, GCC 13 selects `-std=c2x`, legacy toolchains select `-std=c17`/`c11`/`c99`).
 
-Only three targeted compatibility fallbacks are intentionally retained:
+Each language and library facility is layered in [include/rbipc.h](include/rbipc.h), [src/platform/rbipc_attr.h](src/platform/rbipc_attr.h), and [src/platform/rbipc_math.h](src/platform/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
 
-| Scope | Fallback | Why It Is Needed |
-| :--- | :--- | :--- |
-| **Public headers** (`include/*.h`) | `<stdalign.h>` / `<stdbool.h>` when `__STDC_VERSION__ < 202311L`, `__attribute__((warn_unused_result))` for `RBIPC_NODISCARD`, plain `enum rbipc_slot_state`, `extern "C"` | Downstream applications linking `librbipc.so` / `librbipc.a` may compile in ISO C11, C17, C23, or C++20 (verified via `make docker-cpp-compat`). |
-| **`<stdckdint.h>`** (`src/platform/rbipc_math.h`) | `__builtin_{add,sub,mul}_overflow` when `!__has_include(<stdckdint.h>)` | GCC 13.3 (Ubuntu 24.04 LTS / GitHub Actions `ubuntu-latest`) supports `-std=c2x` but does not ship `<stdckdint.h>` (introduced in GCC 14). |
-| **`<stdbit.h>`** (`src/platform/rbipc_math.h`) | `__builtin_{clz,ctz,popcount}` when `!__has_include(<stdbit.h>)` | glibc $< 2.39$ (Debian 12, RHEL 9) and musl 1.2.x do not yet provide `<stdbit.h>` even when paired with GCC 13/14 or Clang 18/19. |
+| Facility | C2y (C26 Draft) / C23 | C11 / C17 | C99 (GCC $\ge 4.7$ / Clang $\ge 3.1$) |
+| :--- | :--- | :--- | :--- |
+| **Atomics** (`RBIPC_ATOMIC(T)`) | ISO `<stdatomic.h>` (`_Atomic(T)`) | ISO `<stdatomic.h>` (`_Atomic(T)`) | `__atomic_*` memory-model builtins (`T` with identical size/alignment) |
+| **Null Pointer** | Native `nullptr` (`nullptr_t`) | `((void *)0)` macro | `((void *)0)` macro |
+| **Zero-Init** (`RBIPC_ZERO_INIT`) | Native `{}` (N2900) | `{0}` | `{0}` |
+| **Alignment** (`alignas`/`alignof`) | Native keywords | `<stdalign.h>` | `__attribute__((aligned(x)))` / `__alignof__(T)` |
+| **Static Assert** (`static_assert`) | Native keyword | `<assert.h>` (`_Static_assert`) | `__extension__ _Static_assert` (typedef fallback otherwise) |
+| **Thread-Local** (`RBIPC_THREAD_LOCAL`) | Native `thread_local` | `_Thread_local` | `__thread` |
+| **Booleans** | Native `bool`/`true`/`false` | `<stdbool.h>` | `<stdbool.h>` |
+| **Enum Underlying Type** (`RBIPC_ENUM_TYPE(T)`) | `: T` (N3029) | Unspecified `int` | Unspecified `int` |
+| **Unused Params** (`RBIPC_UNUSED_PARAM`) | Unnamed parameter `T` (N2510) | `[[maybe_unused]]` / `__attribute__((unused))` | `__attribute__((unused))` |
+| **Attributes** (`RBIPC_NODISCARD`/`MAYBE_UNUSED`/`NORETURN`) | `[[nodiscard]]` / `[[maybe_unused]]` / `[[noreturn]]` | `__attribute__((warn_unused_result))` / `unused` / `_Noreturn` | `__attribute__((warn_unused_result))` / `unused` / `noreturn` |
+| **Bit Ops & Checked Math** (`rbipc_math.h`) | `<stdbit.h>` & `<stdckdint.h>` (when `__has_include`) | `__builtin_{clz,ctz,popcount}` & `__builtin_*_overflow` | `__builtin_{clz,ctz,popcount}` & `__builtin_*_overflow` (portable C99 SW fallback) |
+
+Public headers (`include/*.h`) also preserve full ISO C++17/20/23 compatibility (`extern "C"`, `std::atomic<T>`, `alignas`, `[[nodiscard]]`), verified inside Docker via `make docker-cpp-compat`. Run `make test-cstd-matrix` locally to verify every standard supported by `$(CC)`.
 
 ### 7.12 Academic and Industrial References
 

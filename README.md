@@ -215,16 +215,19 @@ Measured empirically on reference hardware (**Intel Core i5-6300U @ 2.40 GHz**, 
 
 ### Prerequisites
 
-A modern Linux distribution with an ISO C23-capable C compiler (`gcc` $\ge 13$ or `clang` $\ge 18$), `make`, and standard POSIX development headers. The repository itself is **strictly C-only** (no C++ compiler is required to build or run `make test`). Public headers (`rbipc.h`, `rbipc_ipc.h`, `rbipc_pubsub.h`) retain minimal C11/C17/C++20 compatibility guards so downstream applications in those standards can link against `librbipc.so`/`librbipc.a`; C++20 `extern "C"` header interoperability is verified via `make docker-cpp-compat`.
+A Linux distribution with any ISO C99-through-C2y/C26 C compiler (`gcc` $\ge 4.7$ or `clang` $\ge 3.1$; GCC 13+/Clang 18+ recommended for C23/C2y), `make`, and standard POSIX development headers. The `Makefile` automatically selects the **latest ISO C standard supported by `$(CC)`** (`-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99`), layering each standard's best implementation (`<stdbit.h>`/`<stdckdint.h>`, `nullptr`, `[[nodiscard]]`, `{}` in C23/C2y; `<stdatomic.h>` in C11/C17; `__atomic_*` hardware memory-model builtins in C99). The repository itself is **strictly C-only**; public headers (`rbipc.h`, `rbipc_ipc.h`, `rbipc_pubsub.h`) remain natively compatible with C99–C2y and C++17/20/23 (`make docker-cpp-compat`).
 
 ### Building
 
 ```bash
-# Build static library, shared library, and all C23 verification test suites
+# Build static library, shared library, and all test suites (auto-selects latest C standard)
 make -j$(nproc)
 
-# Run complete C23 test suite (37/37 unit, E2E, chaos, and concurrency tests)
+# Run complete test suite (37/37 unit, E2E, chaos, and concurrency tests)
 make test
+
+# Verify all supported ISO C standards (C99, C11, C17, C23, C2y) with $(CC)
+make test-cstd-matrix
 
 # Optional: verify C++20 extern "C" public header compatibility inside Docker
 make docker-cpp-compat

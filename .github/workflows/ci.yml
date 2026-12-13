@@ -34,8 +34,14 @@ jobs:
       - name: Build All Targets
         run: make CC=${{ matrix.compiler }} clean all
 
-      - name: Execute Full Test Suite
+      - name: Execute Full Test Suite (Latest Supported Standard)
         run: make CC=${{ matrix.compiler }} test
+
+      - name: Verify ISO C99 & C11 Layered Compatibility
+        run: |
+          make CC=${{ matrix.compiler }} CSTD=-std=c99 clean all test
+          make CC=${{ matrix.compiler }} CSTD=-std=c11 clean all test
+          make CC=${{ matrix.compiler }} clean all
 
       - name: Verify Installation & Pkg-Config
         run: |
