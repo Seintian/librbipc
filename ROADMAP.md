@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 6 complete (`79a05c3`, `13bad0b`, `0c6432e`, `0216787`, `b24f6b9`, + `6.5` docs sync)
-- **Active Phase**: Complete (Phase 6 landed & verified)
+- **Last Landed Commit**: Phase 7 complete (`9cc80d7`, `cf1de17`, + `7.3` docs sync)
+- **Active Phase**: Complete (Phase 7 landed & verified)
 - **Next Uncompleted Iteration**: None (optional `3.4` Strategy VTable deferred to remote SLURM multi-socket evaluation)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -330,3 +330,22 @@
 - [x] **6.5** `docs: synchronize CHANGELOG and ROADMAP with Phase 6 modernization` — Commit: `_final_`
   - **Implementation**: Updated `CHANGELOG.md` and `ROADMAP.md` with Phase 6 commits and final verification matrix.
   - **Post-Turn Gate**: Full verification matrix — GCC 37/37 PASS, Clang 37/37 PASS, ASan/UBSan 37/37 PASS, TSan 37/37 PASS, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks, 0 `.sym` mismatches), `bench_librbipc_isolated` verified (Batch-32 SoA+Packed 95.93–104.25 Mops/s, SoA unpacked 92.27 Mops/s, AoS+Packed 79.36–92.71 Mops/s, 2P-2C Batch-32 17.34 Mops/s).
+
+---
+
+### Phase 7 — Full ISO C23 Modernization & C11 Fallback Audit
+
+- [x] **7.1** `refactor(include,src,tests,tools,benchmarks): adopt ISO C23 [[nodiscard]], thread_local, enum : uint32_t, unnamed params, and prune obsolete C11 fallbacks` — Commit: `9cc80d7`
+  - **Implementation**:
+    - Reorder `RBIPC_NODISCARD` before `RBIPC_API`/`RBIPC_INTERNAL`/`RBIPC_INLINE` and define `RBIPC_NODISCARD` as ISO C23 `[[nodiscard]]` (retaining `__attribute__((warn_unused_result))` only in public headers for downstream C11/C17 callers).
+    - Replace `_Thread_local` → `thread_local`, adopt `enum : uint32_t` fixed underlying types, replace unused-parameter `(void)param;` casts with ISO C23 unnamed parameters (N2510), and remove obsolete `#include <stdbool.h>` across `src/`, `tests/`, `tools/`, `benchmarks/`.
+    - Remove dead C11 fallback from `Makefile` (`|| echo -std=c11`) and dead C99/C11 branches in `src/platform/rbipc_attr.h`; enable `<stdbit.h>`/`<stdckdint.h>` detection for `__STDC_VERSION__ >= 202000L` (GCC 13 `-std=c2x` + GCC 14/Clang 18+ `-std=c23`).
+  - **Post-Turn Gate**: GCC/Clang/ASan/TSan/`clang-tidy`/`clang-format`/`inspect_codebase.py`.
+
+- [x] **7.2** `refactor(src,tests,tools,benchmarks): replace legacy NULL with ISO C23 nullptr` — Commit: `cf1de17`
+  - **Implementation**: Replaced 1,001 code `NULL` tokens with ISO C23 `nullptr` across 89 files (`src/`, `tests/`, `tools/`, `benchmarks/`).
+  - **Post-Turn Gate**: GCC 37/37, Clang 37/37, `clang-tidy` 0 errors, `clang-format` 0 violations.
+
+- [x] **7.3** `docs: document ISO C23 policy and exact rationale for remaining fallbacks` — Commit: `_final_`
+  - **Implementation**: Documented the ISO C23 requirement and exact rationale for the 3 remaining fallbacks (public header C11/C++20 consumers, `<stdckdint.h>` on GCC 13, `<stdbit.h>` on glibc < 2.39 / musl) in `ARCHITECTURE.md`, `README.md`, `CHANGELOG.md`, and `ROADMAP.md`.
+  - **Post-Turn Gate**: Full verification matrix — GCC 37/37, Clang 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), `bench_librbipc_isolated` verified (Batch-32 SoA+Packed 99.02 Mops/s / 10.10 ns/op, AoS+Packed 89.08 Mops/s / 11.23 ns/op).

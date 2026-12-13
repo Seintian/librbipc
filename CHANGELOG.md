@@ -17,11 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workspace Antigravity customizations (`AGENTS.md`,
   `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json`) and hardened
   `.githooks/pre-commit` and `.githooks/pre-push`.
-- ISO C23 modernization across the codebase: `<stdbit.h>` (`stdc_bit_ceil`,
-  `stdc_has_single_bit`, `stdc_count_ones`, `stdc_trailing_zeros`),
-  `<stdckdint.h>` (`RBIPC_CKD_ADD`/`SUB`/`MUL` overflow-checked arithmetic),
-  native `alignas`, `{}` zero-initializers, and `RBIPC_MAYBE_UNUSED` /
-  `RBIPC_NORETURN` attributes (with C11 fallbacks).
+- ISO C23 modernization across the codebase: `nullptr` (replacing 1,001 legacy
+  `NULL` tokens), `[[nodiscard]]` / `[[maybe_unused]]` / `[[noreturn]]`,
+  `thread_local`, `alignas`, `{}` zero-initializers, unnamed function
+  parameters (N2510), fixed-underlying-type `enum : uint32_t` (N3029),
+  `<stdbit.h>` (`stdc_bit_ceil`, `stdc_has_single_bit`, `stdc_count_ones`,
+  `stdc_trailing_zeros`), and `<stdckdint.h>` (`RBIPC_CKD_ADD`/`SUB`/`MUL`).
+  Removed obsolete `<stdbool.h>` includes and dead C11 build fallbacks;
+  documented the ISO C23 policy and exact rationale for the remaining
+  public-header / GCC 13 / pre-glibc-2.39 fallbacks in `ARCHITECTURE.md` and
+  `README.md`.
 - Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
   verification, keeping the repository and default `make test` strictly C-only.
 - 1-to-1 `scripts/librbipc.sym` version-script parity check in

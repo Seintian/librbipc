@@ -472,13 +472,26 @@ flowchart LR
 
 | Verification Target | Makefile Target | Hardware / Memory-Model Coverage |
 | :--- | :--- | :--- |
-| Native x86-64 (GCC/Clang) | `make test` | Full unit + E2E + chaos + C++20 compatibility |
+| Native x86-64 (GCC/Clang) | `make test` | Full C23 unit + E2E + chaos + concurrency suite (strictly C-only) |
+| C++20 Header Interop (Docker) | `make docker-cpp-compat` | `extern "C"` + `static_assert` ABI verification via `g++ -std=c++20` in Docker |
 | Sanitizers & Static Analysis | `make asan tsan clang-tidy` | Memory safety, UB, data races, static checks |
 | QEMU x86-64 (`-cpu max`) | `make qemu-x86-avx512` | Portable `MARCH=` build + extended x86 CPUID features |
 | QEMU AArch64 (64 B line) | `make qemu-arm64` | ARM64 NEON, weak release-acquire ordering, `dc cvac`+`dsb sy`, `.arch_extension wfxt` |
 | QEMU AArch64 (128 B line) | `make qemu-arm64-128b` | 128-byte cache-line ABI (`sizeof(rbipc_slot_t) == 128`, Apple/ThunderX geometry) |
 
-### 7.11 Academic and Industrial References
+### 7.11 ISO C23 Standard & Fallback Policy
+
+`librbipc` is written in **ISO C23** (`-std=c23`, or `-std=c2x` on GCC 13) and natively uses C23 language features throughout `src/`, `tests/`, `tools/`, and `benchmarks/` (`nullptr`, `{}` empty initializers, `thread_local`, `alignas`, `bool`/`true`/`false` keywords, `[[nodiscard]]`, `[[maybe_unused]]`, `[[noreturn]]`, unnamed function parameters, and fixed-underlying-type `enum : uint32_t`). The `Makefile` enforces a C23-capable compiler (GCC $\ge 13$ or Clang $\ge 18$) and provides **no C11 fallback** for building the library.
+
+Only three targeted compatibility fallbacks are intentionally retained:
+
+| Scope | Fallback | Why It Is Needed |
+| :--- | :--- | :--- |
+| **Public headers** (`include/*.h`) | `<stdalign.h>` / `<stdbool.h>` when `__STDC_VERSION__ < 202311L`, `__attribute__((warn_unused_result))` for `RBIPC_NODISCARD`, plain `enum rbipc_slot_state`, `extern "C"` | Downstream applications linking `librbipc.so` / `librbipc.a` may compile in ISO C11, C17, C23, or C++20 (verified via `make docker-cpp-compat`). |
+| **`<stdckdint.h>`** (`src/platform/rbipc_math.h`) | `__builtin_{add,sub,mul}_overflow` when `!__has_include(<stdckdint.h>)` | GCC 13.3 (Ubuntu 24.04 LTS / GitHub Actions `ubuntu-latest`) supports `-std=c2x` but does not ship `<stdckdint.h>` (introduced in GCC 14). |
+| **`<stdbit.h>`** (`src/platform/rbipc_math.h`) | `__builtin_{clz,ctz,popcount}` when `!__has_include(<stdbit.h>)` | glibc $< 2.39$ (Debian 12, RHEL 9) and musl 1.2.x do not yet provide `<stdbit.h>` even when paired with GCC 13/14 or Clang 18/19. |
+
+### 7.12 Academic and Industrial References
 
 1. Fog, Agner (2024). *Optimizing Subroutines in Assembly Language: An Optimization Guide for x86 Platforms*. Copenhagen University College of Engineering.
 2. Granlund, Torbjörn, & Montgomery, Peter L. (1994). *Division by Invariant Integers using Multiplication*. ACM SIGPLAN Notices, 29(6), 61–72.

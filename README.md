@@ -215,16 +215,19 @@ Measured empirically on reference hardware (**Intel Core i5-6300U @ 2.40 GHz**, 
 
 ### Prerequisites
 
-A modern Linux distribution with an ISO C23-compliant compiler (`gcc` $\ge 13$ or `clang` $\ge 17$), `make`, and standard POSIX development headers. Public headers (rbipc.h, rbipc_ipc.h, rbipc_pubsub.h) are natively compatible with ISO C++17, C++20, and C++23 (g++ / clang++).
+A modern Linux distribution with an ISO C23-capable C compiler (`gcc` $\ge 13$ or `clang` $\ge 18$), `make`, and standard POSIX development headers. The repository itself is **strictly C-only** (no C++ compiler is required to build or run `make test`). Public headers (`rbipc.h`, `rbipc_ipc.h`, `rbipc_pubsub.h`) retain minimal C11/C17/C++20 compatibility guards so downstream applications in those standards can link against `librbipc.so`/`librbipc.a`; C++20 `extern "C"` header interoperability is verified via `make docker-cpp-compat`.
 
 ### Building
 
 ```bash
-# Build static library, shared library, and all verification test suites
+# Build static library, shared library, and all C23 verification test suites
 make -j$(nproc)
 
-# Run complete test suite across C23 and C++20 (100% pass)
+# Run complete C23 test suite (37/37 unit, E2E, chaos, and concurrency tests)
 make test
+
+# Optional: verify C++20 extern "C" public header compatibility inside Docker
+make docker-cpp-compat
 
 # Build all benchmark suites
 make -j$(nproc) bench
