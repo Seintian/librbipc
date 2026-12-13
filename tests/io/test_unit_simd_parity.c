@@ -9,6 +9,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include "rbipc_simd.h"
 #include "rbipc_slot.h"
 
@@ -24,7 +25,7 @@ static void test_simd_small_counts(void) {
 
     /* Test counts 1, 2, 3, 5, 7 across multiple ticket offsets */
     const uint32_t counts[] = {1, 2, 3, 4, 5, 6, 7, 8, 11, 15, 16, 24, 31, 32};
-    const size_t num_counts = sizeof(counts) / sizeof(counts[0]);
+    const size_t num_counts = RBIPC_COUNTOF(counts);
 
     for (uint64_t base_t = 0; base_t < 64; base_t += 7) {
         /* Set all slots up to base_t + 32 to matching vacant sequence */
@@ -66,7 +67,7 @@ static void test_simd_ready_small_counts(void) {
     rbipc_slot_init_table(slots, cap);
 
     const uint32_t counts[] = {1, 2, 3, 4, 5, 6, 7, 8, 12, 16};
-    const size_t num_counts = sizeof(counts) / sizeof(counts[0]);
+    const size_t num_counts = RBIPC_COUNTOF(counts);
 
     for (uint64_t base_t = 0; base_t < 48; base_t += 5) {
         /* Mark ready: seq = ticket + 1 */
@@ -137,7 +138,7 @@ static void test_simd_avx_parity(void) {
     rbipc_slot_t slots[32];
 
     const uint32_t counts[] = {1, 2, 3, 4, 5, 7, 8, 12, 16, 20, 24, 32};
-    const size_t num_counts = sizeof(counts) / sizeof(counts[0]);
+    const size_t num_counts = RBIPC_COUNTOF(counts);
 
     for (int is_packed = 0; is_packed <= 1; ++is_packed) {
         bool packed = (bool)is_packed;

@@ -327,8 +327,8 @@ int main(int argc, char **argv) {
         flags |= RBIPC_FLAG_PACKED;
     if (soa)
         flags |= RBIPC_FLAG_SOA;
-    int rc1 =
-        rbipc_create_ex(BENCH_SHM_NAME, RING_CAPACITY, 128, flags, 0660, &rp);
+    int rc1 = rbipc_create_ex(BENCH_SHM_NAME, RING_CAPACITY, 128, flags,
+                              RBIPC_DEFAULT_SHM_MODE, &rp);
     int rc2 = rbipc_attach(BENCH_SHM_NAME, &rc);
     assert(rc1 == RBIPC_OK && rc2 == RBIPC_OK);
 

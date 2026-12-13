@@ -9,6 +9,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include "rbipc_stream.h"
 
 #include <assert.h>
@@ -21,7 +22,7 @@ static void test_streaming_exhaustive_sizes(void) {
                             31,  32,  47,  63,  64,   79,   95,  127,
                             128, 191, 255, 256, 257,  287,  319, 351,
                             383, 415, 511, 512, 1024, 2048, 4096};
-    const size_t num_sizes = sizeof(sizes) / sizeof(sizes[0]);
+    const size_t num_sizes = RBIPC_COUNTOF(sizes);
     const size_t max_align_pad = 128;
 
     for (size_t s = 0; s < num_sizes; ++s) {
@@ -37,7 +38,7 @@ static void test_streaming_exhaustive_sizes(void) {
 
         /* Test various alignment offsets for dst and src */
         const size_t offsets[] = {0, 1, 3, 7, 15, 16, 31, 32, 47, 63, 64};
-        const size_t num_offsets = sizeof(offsets) / sizeof(offsets[0]);
+        const size_t num_offsets = RBIPC_COUNTOF(offsets);
 
         for (size_t doff_idx = 0; doff_idx < num_offsets; ++doff_idx) {
             size_t dst_off = offsets[doff_idx];

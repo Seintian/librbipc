@@ -14,7 +14,7 @@ void run_bench_batch_scaling(FILE *json_fp, uint64_t batch_iters) {
     comp_print_hdr(hdr_buf);
 
     int bsizes[] = {1, 4, 8, 16, 32, 64};
-    int nb = (int)(sizeof(bsizes) / sizeof(bsizes[0]));
+    int nb = (int)(RBIPC_COUNTOF(bsizes));
 
     printf("\n  %s%-12s  %20s  %20s  %20s%s\n", COL_BOLD, "Batch Size",
            "librbipc (Mops/s)", "rte_ring (Mops/s)", "Disruptor (Mops/s)",
@@ -37,8 +37,8 @@ void run_bench_batch_scaling(FILE *json_fp, uint64_t batch_iters) {
         rbipc_destroy("/rbench_batch");
         if (rbipc_create_ex(
                 "/rbench_batch", RING_CAPACITY, 128,
-                RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED, 0660,
-                &br) == RBIPC_OK) {
+                RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED,
+                RBIPC_DEFAULT_SHM_MODE, &br) == RBIPC_OK) {
             rbipc_set_wait_policy(br, RBIPC_WAIT_ADAPTIVE);
             rbipc_iovec_t iovecs[64];
             rbipc_rovec_t rovecs[64];

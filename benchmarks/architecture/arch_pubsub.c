@@ -52,8 +52,8 @@ void run_module5_pubsub(uint64_t iterations, m5_pubsub_result_t results[16]) {
             rbipc_destroy(ARCH_SHM_PUBSUB);
             rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_PUBSUB, 16384, 64,
-                                   RBIPC_SHM_NAMED | configs[c].flags, 0660,
-                                   &ring) == RBIPC_OK);
+                                   RBIPC_SHM_NAMED | configs[c].flags,
+                                   RBIPC_DEFAULT_SHM_MODE, &ring) == RBIPC_OK);
 
             rbipc_sub_t *subs[8];
             pthread_t threads[8];

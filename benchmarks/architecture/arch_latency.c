@@ -34,11 +34,11 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
         rbipc_ring_t *ring_a = nullptr;
         rbipc_ring_t *ring_b = nullptr;
         assert(rbipc_create_ex(ARCH_SHM_LAT_A, 1024, 64,
-                               RBIPC_SHM_NAMED | modes[m].flags, 0660,
-                               &ring_a) == RBIPC_OK);
+                               RBIPC_SHM_NAMED | modes[m].flags,
+                               RBIPC_DEFAULT_SHM_MODE, &ring_a) == RBIPC_OK);
         assert(rbipc_create_ex(ARCH_SHM_LAT_B, 1024, 64,
-                               RBIPC_SHM_NAMED | modes[m].flags, 0660,
-                               &ring_b) == RBIPC_OK);
+                               RBIPC_SHM_NAMED | modes[m].flags,
+                               RBIPC_DEFAULT_SHM_MODE, &ring_b) == RBIPC_OK);
 
         fflush(stdout);
         pid_t pid = fork();

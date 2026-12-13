@@ -64,29 +64,34 @@ static void test_shm_permissions_and_umask(void) {
 
     /* Set restrictive umask that would normally strip group/other write
      * permissions */
-    mode_t old_mask = umask(0077);
+    mode_t old_mask = umask(S_IRWXG | S_IRWXO);
 
     int fd = -1;
-    /* Create with explicit 0664 mode */
-    int rc = rbipc_shm_create_ex(test_name, 4096, RBIPC_CREATE_EXCL, 0664, &fd);
+    /* Create with explicit (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH)
+     * mode */
+    int rc = rbipc_shm_create_ex(
+        test_name, 4096, RBIPC_CREATE_EXCL,
+        (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH), &fd);
     assert(rc == RBIPC_OK);
     assert(fd >= 0);
 
     struct stat st;
     assert(fstat(fd, &st) == 0);
     /* Verify fchmod bypassed the restrictive umask of 0077 */
-    assert((st.st_mode & 0777) == 0664);
+    assert((st.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) ==
+           (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH));
 
     rbipc_shm_close(fd);
     rbipc_shm_unlink(test_name);
 
     /* Test default mode (0) under umask 0077 -> must be RBIPC_DEFAULT_SHM_MODE
-     * (0660) */
+     * (RBIPC_DEFAULT_SHM_MODE) */
     rc = rbipc_shm_create_ex(test_name, 4096, RBIPC_CREATE_EXCL, 0, &fd);
     assert(rc == RBIPC_OK);
     assert(fd >= 0);
     assert(fstat(fd, &st) == 0);
-    assert((st.st_mode & 0777) == RBIPC_DEFAULT_SHM_MODE);
+    assert((st.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) ==
+           RBIPC_DEFAULT_SHM_MODE);
 
     rbipc_shm_close(fd);
     rbipc_shm_unlink(test_name);
@@ -150,8 +155,8 @@ static void test_shm_lifecycle(void) {
 
     /* Test overwrite flag replaces existing object */
     int fd_over = -1;
-    assert(rbipc_shm_create_ex(test_name, 16384, RBIPC_CREATE_OVERWRITE, 0660,
-                               &fd_over) == RBIPC_OK);
+    assert(rbipc_shm_create_ex(test_name, 16384, RBIPC_CREATE_OVERWRITE,
+                               RBIPC_DEFAULT_SHM_MODE, &fd_over) == RBIPC_OK);
     assert(fd_over >= 0);
     rbipc_shm_close(fd_over);
 

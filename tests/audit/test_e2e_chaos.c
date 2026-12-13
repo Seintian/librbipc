@@ -99,9 +99,9 @@ int main(void) {
     rbipc_destroy(CHAOS_RING);
 
     rbipc_ring_t *ring = nullptr;
-    int rc =
-        rbipc_create_ex(CHAOS_RING, CHAOS_CAPACITY, CHAOS_SLOT_SZ,
-                        RBIPC_CREATE_EXCL | RBIPC_ROLE_MONITOR, 0660, &ring);
+    int rc = rbipc_create_ex(CHAOS_RING, CHAOS_CAPACITY, CHAOS_SLOT_SZ,
+                             RBIPC_CREATE_EXCL | RBIPC_ROLE_MONITOR,
+                             RBIPC_DEFAULT_SHM_MODE, &ring);
     assert(rc == RBIPC_OK);
     assert(ring != nullptr);
 

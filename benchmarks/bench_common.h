@@ -169,12 +169,13 @@ static inline void bench_get_hardware_info(bench_hardware_info_t *info) {
 static inline void bench_get_result_path(char *out_path, size_t max_len,
                                          const char *filename) {
     const char *profile = bench_detect_profile();
-    mkdir("benchmarks", 0755);
-    mkdir("benchmarks/results", 0755);
+    mkdir("benchmarks", S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
+    mkdir("benchmarks/results",
+          S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
 
     char dir[128];
     snprintf(dir, sizeof(dir), "benchmarks/results/%s", profile);
-    mkdir(dir, 0755);
+    mkdir(dir, S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
 
     snprintf(out_path, max_len, "benchmarks/results/%s/%s", profile, filename);
 }

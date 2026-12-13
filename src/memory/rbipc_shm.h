@@ -23,9 +23,11 @@
 
 /**
  * @def RBIPC_SHM_PERM_MASK
- * @brief Mask of the portable permission bits (rwxrwxrwx) in a mode_t value.
+ * @brief Mask of the portable permission and special mode bits in a mode_t
+ * value.
  */
-#define RBIPC_SHM_PERM_MASK 07777U
+#define RBIPC_SHM_PERM_MASK                                                    \
+    (S_ISUID | S_ISGID | S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO)
 
 /**
  * @struct rbipc_layout_t

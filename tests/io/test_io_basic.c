@@ -161,7 +161,7 @@ static void test_stream_operations(void) {
 
     size_t sizes[] = {0,   1,   15,  16,  31,   32,   63,  64,
                       127, 255, 256, 512, 1024, 2049, 4096};
-    for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); ++s) {
+    for (size_t s = 0; s < RBIPC_COUNTOF(sizes); ++s) {
         size_t sz = sizes[s];
         memset(dst, 0, sizeof(dst));
         assert(rbipc_stream_copy(dst, src, sz) == RBIPC_OK);

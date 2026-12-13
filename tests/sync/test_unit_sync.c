@@ -199,7 +199,8 @@ static void test_adaptive_spin_backoff(void) {
 
 static void test_wait_policy_api(void) {
     rbipc_ring_t *ring = nullptr;
-    int rc = rbipc_create_ex(nullptr, 1024, 64, RBIPC_CREATE_EXCL, 0660, &ring);
+    int rc = rbipc_create_ex(nullptr, 1024, 64, RBIPC_CREATE_EXCL,
+                             RBIPC_DEFAULT_SHM_MODE, &ring);
     assert(rc == RBIPC_OK);
     assert(ring != nullptr);
 

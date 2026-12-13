@@ -336,8 +336,14 @@ extern "C" {
 /**
  * @def RBIPC_UNREACHABLE()
  * @brief Informs the compiler optimizer that execution cannot reach this point.
+ * @details Layered: ISO C23 `<stddef.h>` `unreachable()` (N2826) -> GCC/Clang
+ * `__builtin_unreachable()`.
  */
+#if RBIPC_CSTD_C23 && defined(unreachable)
+#define RBIPC_UNREACHABLE() unreachable()
+#else
 #define RBIPC_UNREACHABLE() __builtin_unreachable()
+#endif
 
 /**
  * @def RBIPC_RESTRICT
@@ -426,9 +432,9 @@ extern "C" {
 
 /**
  * @def RBIPC_DEFAULT_SHM_MODE
- * @brief Default POSIX shared memory permissions (0660: rw-rw----).
+ * @brief Default POSIX shared memory permissions (rw-rw----).
  */
-#define RBIPC_DEFAULT_SHM_MODE 0660
+#define RBIPC_DEFAULT_SHM_MODE (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP)
 
 #define RBIPC_ROLE_PRODUCER                                                    \
     0x0002U /**< Process produces/writes messages to the ring buffer. */

@@ -179,7 +179,7 @@ int main(void) {
         {1048576, "1 MiB Bulk Segment", false, 5000, 1200},
     };
 
-    size_t num_configs = sizeof(configs) / sizeof(configs[0]);
+    size_t num_configs = RBIPC_COUNTOF(configs);
     crc_bench_result_t *results =
         calloc(num_configs, sizeof(crc_bench_result_t));
     if (!results) {

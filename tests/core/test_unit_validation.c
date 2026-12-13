@@ -9,6 +9,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include "rbipc_shm.h"
 #include "rbipc_vmem.h"
 #include "rbipc_reactor.h"
@@ -41,8 +42,8 @@ static void test_create_and_attach_validation(void) {
     assert(rbipc_create("/", 64, 64, &ring) == RBIPC_ERR_INVAL);
 
     /* Invalid creation flags */
-    assert(rbipc_create_ex(nullptr, 64, 64, 0xFFFFFFFFU, 0660, &ring) ==
-           RBIPC_ERR_INVAL);
+    assert(rbipc_create_ex(nullptr, 64, 64, 0xFFFFFFFFU, RBIPC_DEFAULT_SHM_MODE,
+                           &ring) == RBIPC_ERR_INVAL);
 
     /* Attach invalid arguments */
     assert(rbipc_attach(nullptr, &ring) == RBIPC_ERR_INVAL);
@@ -181,7 +182,7 @@ static void test_strerror_coverage(void) {
                          RBIPC_ERR_NOTSUP,
                          -999,
                          999};
-    const size_t num_codes = sizeof(codes) / sizeof(codes[0]);
+    const size_t num_codes = RBIPC_COUNTOF(codes);
     for (size_t i = 0; i < num_codes; ++i) {
         const char *msg = rbipc_strerror(codes[i]);
         assert(msg != nullptr);

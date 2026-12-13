@@ -255,7 +255,7 @@ static void test_batch_vector_scanning(void) {
 
     /* Test various batch counts: 1, 3, 4, 7, 12, 16, 20 */
     uint32_t test_sizes[] = {1, 3, 4, 7, 12, 16, 20};
-    for (size_t s = 0; s < sizeof(test_sizes) / sizeof(test_sizes[0]); ++s) {
+    for (size_t s = 0; s < RBIPC_COUNTOF(test_sizes); ++s) {
         uint32_t sz = test_sizes[s];
         rc = rbipc_reserve_write_batch(ring, sz, iovecs, &reserved);
         assert(rc == RBIPC_OK);
@@ -361,7 +361,7 @@ static void test_batch_soa_all_tiers_and_stats(void) {
             RBIPC_FLAG_PACKED,
     };
 
-    for (size_t f = 0; f < sizeof(flag_sets) / sizeof(flag_sets[0]); ++f) {
+    for (size_t f = 0; f < RBIPC_COUNTOF(flag_sets); ++f) {
         rbipc_ring_t *ring = nullptr;
         assert(rbipc_create_ex(nullptr, BATCH_CAPACITY, BATCH_SLOT_SIZE,
                                flag_sets[f], 0, &ring) == RBIPC_OK);

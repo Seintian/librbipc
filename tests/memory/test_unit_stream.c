@@ -8,6 +8,7 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include "rbipc_stream.h"
 
 #include <assert.h>
@@ -26,7 +27,7 @@ int main(void) {
     /* Test sizes: 1 B, 63 B, 64 B, 255 B, 256 B, 512 B, 4096 B, 65536 B */
     const size_t test_sizes[] = {1,   15,  16,  31,  32,   63,   64,
                                  127, 255, 256, 512, 1024, 4096, 65536};
-    const size_t num_tests = sizeof(test_sizes) / sizeof(test_sizes[0]);
+    const size_t num_tests = RBIPC_COUNTOF(test_sizes);
 
     for (size_t t = 0; t < num_tests; ++t) {
         size_t sz = test_sizes[t];

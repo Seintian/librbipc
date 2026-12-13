@@ -270,7 +270,7 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
         int np, nc;
     } cfg_t;
     cfg_t cfgs[] = {{1, 1}, {2, 2}, {4, 2}, {4, 4}};
-    int ncfgs = (int)(sizeof(cfgs) / sizeof(cfgs[0]));
+    int ncfgs = (int)(RBIPC_COUNTOF(cfgs));
 
     printf("\n  %s%-10s  %18s  %18s  %18s  %18s  %18s%s\n", COL_BOLD, "Config",
            "librbipc ZeroTrust", "librbipc Trusted", "librbipc Combined",
@@ -287,7 +287,8 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
         rbipc_ring_t *r_zt = nullptr;
         rbipc_destroy("/rbench_mpmc_zt");
         assert(rbipc_create_ex("/rbench_mpmc_zt", RING_CAPACITY, 128,
-                               RBIPC_SHM_NAMED, 0660, &r_zt) == RBIPC_OK);
+                               RBIPC_SHM_NAMED, RBIPC_DEFAULT_SHM_MODE,
+                               &r_zt) == RBIPC_OK);
         rbipc_set_wait_policy(r_zt, RBIPC_WAIT_ADAPTIVE);
         double rbi_zt =
             bench_rbi_mpmc(cfgs[i].np, cfgs[i].nc, mpmc_iters, r_zt, 64);
@@ -298,8 +299,8 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
         rbipc_ring_t *r_tr = nullptr;
         rbipc_destroy("/rbench_mpmc_tr");
         assert(rbipc_create_ex("/rbench_mpmc_tr", RING_CAPACITY, 128,
-                               RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED, 0660,
-                               &r_tr) == RBIPC_OK);
+                               RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED,
+                               RBIPC_DEFAULT_SHM_MODE, &r_tr) == RBIPC_OK);
         rbipc_set_wait_policy(r_tr, RBIPC_WAIT_ADAPTIVE);
         double rbi_tr =
             bench_rbi_mpmc(cfgs[i].np, cfgs[i].nc, mpmc_iters, r_tr, 64);
@@ -313,7 +314,7 @@ void run_bench_mpmc(FILE *json_fp, uint64_t mpmc_iters) {
         assert(rbipc_create_ex(
                    "/rbench_mpmc_cb", RING_CAPACITY, 128,
                    RBIPC_SHM_NAMED | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED,
-                   0660, &r_cb) == RBIPC_OK);
+                   RBIPC_DEFAULT_SHM_MODE, &r_cb) == RBIPC_OK);
         rbipc_set_wait_policy(r_cb, RBIPC_WAIT_ADAPTIVE);
         double rbi_cb =
             bench_rbi_mpmc(cfgs[i].np, cfgs[i].nc, mpmc_iters, r_cb, 64);

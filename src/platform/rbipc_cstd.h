@@ -117,6 +117,23 @@ typedef enum rbipc_memory_order {
 #endif
 #endif /* RBIPC_CSTD_C23 / C11 / C99 */
 
+/**
+ * @def RBIPC_COUNTOF(arr)
+ * @brief Layered compile-time array element count: ISO C2y `<stdcountof.h>`
+ * `countof(arr)` (N3369) -> classic `sizeof(arr) / sizeof((arr)[0])`.
+ */
+#if RBIPC_CSTD_C2Y && defined(__has_include)
+#if __has_include(<stdcountof.h>)
+#include <stdcountof.h>
+#define RBIPC_HAS_STDCOUNTOF 1
+#endif
+#endif
+#if defined(RBIPC_HAS_STDCOUNTOF)
+#define RBIPC_COUNTOF(arr) countof(arr)
+#else
+#define RBIPC_COUNTOF(arr) (sizeof(arr) / sizeof((arr)[0]))
+#endif
+
 #endif /* !__cplusplus */
 
 #endif /* RBIPC_CSTD_H */

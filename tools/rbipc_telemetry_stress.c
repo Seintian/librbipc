@@ -180,8 +180,8 @@ int main(int argc, char **argv) {
 
     rbipc_ring_t *creator_ring = nullptr;
     int rc = rbipc_create_ex(shm_name, DEFAULT_CAPACITY, DEFAULT_SLOT_SIZE,
-                             RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER, 0660,
-                             &creator_ring);
+                             RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER,
+                             RBIPC_DEFAULT_SHM_MODE, &creator_ring);
     if (rc != RBIPC_OK) {
         fprintf(stderr, "Error creating ring '%s': %s (code %d)\n", shm_name,
                 rbipc_strerror(rc), rc);

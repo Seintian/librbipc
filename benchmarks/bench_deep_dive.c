@@ -32,7 +32,7 @@ int main(void) {
     printf("\n--> [Benchmark 2/4] Non-Temporal Streaming Stores "
            "(rbipc_write_stream) vs Standard Cached memcpy\n");
     uint32_t stream_payloads[] = {65536, 262144, 1048576, 4194304};
-    size_t num_sp = sizeof(stream_payloads) / sizeof(stream_payloads[0]);
+    size_t num_sp = RBIPC_COUNTOF(stream_payloads);
     stream_store_bench_t stream_results[4];
     for (size_t i = 0; i < num_sp; ++i) {
         run_stream_store_bench(stream_payloads[i], 1000, &stream_results[i]);

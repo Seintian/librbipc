@@ -42,7 +42,7 @@ extern "C" {
  * @def RBIPC_CXL_DEV_MODE
  * @brief Permission mode used when creating a CXL DAX-backed ring file.
  */
-#define RBIPC_CXL_DEV_MODE 0660
+#define RBIPC_CXL_DEV_MODE RBIPC_DEFAULT_SHM_MODE
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <cpuid.h>

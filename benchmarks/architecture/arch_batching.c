@@ -25,8 +25,8 @@ void run_module3_batching(uint64_t iterations_per_batch,
             rbipc_destroy(ARCH_SHM_BATCH);
             rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_BATCH, 2048, 256,
-                                   RBIPC_SHM_NAMED | flags, 0660,
-                                   &ring) == RBIPC_OK);
+                                   RBIPC_SHM_NAMED | flags,
+                                   RBIPC_DEFAULT_SHM_MODE, &ring) == RBIPC_OK);
 
             fflush(stdout);
             pid_t pid = fork();

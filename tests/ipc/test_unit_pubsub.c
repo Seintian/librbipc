@@ -505,7 +505,7 @@ static void test_pubsub_wait_policies(void) {
     uint32_t len = 0;
     uint64_t seq = 0;
 
-    for (size_t p = 0; p < sizeof(policies) / sizeof(policies[0]); ++p) {
+    for (size_t p = 0; p < RBIPC_COUNTOF(policies); ++p) {
         assert(rbipc_set_wait_policy(ring, policies[p]) == RBIPC_OK);
         assert(rbipc_get_wait_policy(ring) == policies[p]);
 

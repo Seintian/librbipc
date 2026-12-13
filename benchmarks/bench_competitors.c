@@ -14,7 +14,7 @@ static const struct {
     {64, "  64 B"},   {256, " 256 B"},   {1024, "  1 KB"},
     {4096, "  4 KB"}, {16384, " 16 KB"}, {65536, " 64 KB"},
 };
-#define NPSIZES ((int)(sizeof(psizes) / sizeof(psizes[0])))
+#define NPSIZES ((int)(RBIPC_COUNTOF(psizes)))
 
 int main(void) {
     setvbuf(stdout, nullptr, _IONBF, 0);

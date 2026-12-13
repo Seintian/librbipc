@@ -13,5 +13,5 @@ mqd_t mq_make(const char *name, size_t msgsz, long maxmsg) {
                         .mq_flags = 0,
                         .mq_curmsgs = 0};
     mq_unlink(name);
-    return mq_open(name, O_RDWR | O_CREAT | O_EXCL, 0660, &a);
+    return mq_open(name, O_RDWR | O_CREAT | O_EXCL, RBIPC_DEFAULT_SHM_MODE, &a);
 }

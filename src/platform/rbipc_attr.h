@@ -216,26 +216,30 @@
  * @def RBIPC_UNREACHABLE()
  * @brief Informs the optimizer that execution flow cannot reach the annotated
  * location.
- * @details Exploits undefined behavior to prune dead code paths and facilitate
- * value-range propagation.
+ * @details Layered: ISO C23 `<stddef.h>` `unreachable()` (N2826) ->
+ * `__builtin_unreachable()`.
  */
 #ifndef RBIPC_UNREACHABLE
+#if RBIPC_CSTD_C23 && defined(unreachable)
+#define RBIPC_UNREACHABLE() unreachable()
+#else
 #define RBIPC_UNREACHABLE() __builtin_unreachable()
+#endif
 #endif
 
 /**
  * @def RBIPC_ASSUME(cond)
  * @brief Informs the optimizer that Boolean invariant @p cond is universally
  * guaranteed.
- * @details Evaluates @p cond at compile time and emits
- * `__builtin_unreachable()` if false. Enables algebraic simplifications without
- * generating runtime checks.
+ * @details Evaluates @p cond at compile time and invokes @ref RBIPC_UNREACHABLE
+ * if false. Enables algebraic simplifications without generating runtime
+ * checks.
  */
 #ifndef RBIPC_ASSUME
 #define RBIPC_ASSUME(cond)                                                     \
     do {                                                                       \
         if (!(cond))                                                           \
-            __builtin_unreachable();                                           \
+            RBIPC_UNREACHABLE();                                               \
     } while (0)
 #endif
 

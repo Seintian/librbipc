@@ -34,8 +34,8 @@ void run_module2_streaming(uint64_t iterations,
             rbipc_destroy(ARCH_SHM_STREAM);
             rbipc_ring_t *ring = nullptr;
             assert(rbipc_create_ex(ARCH_SHM_STREAM, 1024, 256,
-                                   RBIPC_SHM_NAMED | modes[m].flags, 0660,
-                                   &ring) == RBIPC_OK);
+                                   RBIPC_SHM_NAMED | modes[m].flags,
+                                   RBIPC_DEFAULT_SHM_MODE, &ring) == RBIPC_OK);
 
             fflush(stdout);
             pid_t pid = fork();

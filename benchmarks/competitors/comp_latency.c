@@ -14,10 +14,10 @@ result_t bench_rbipc_lat(uint64_t iters, uint32_t flags, const char *label) {
     rbipc_ring_t *rp = nullptr, *rc = nullptr, *rp2 = nullptr, *rc2 = nullptr;
     rbipc_destroy(sa);
     rbipc_destroy(sb);
-    assert(rbipc_create_ex(sa, 256, 72, RBIPC_SHM_NAMED | flags, 0660, &rp) ==
-           RBIPC_OK);
-    assert(rbipc_create_ex(sb, 256, 72, RBIPC_SHM_NAMED | flags, 0660, &rp2) ==
-           RBIPC_OK);
+    assert(rbipc_create_ex(sa, 256, 72, RBIPC_SHM_NAMED | flags,
+                           RBIPC_DEFAULT_SHM_MODE, &rp) == RBIPC_OK);
+    assert(rbipc_create_ex(sb, 256, 72, RBIPC_SHM_NAMED | flags,
+                           RBIPC_DEFAULT_SHM_MODE, &rp2) == RBIPC_OK);
     assert(rbipc_attach(sa, &rc) == RBIPC_OK);
     assert(rbipc_attach(sb, &rc2) == RBIPC_OK);
     uint32_t wait_pol = RBIPC_WAIT_ADAPTIVE;

@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
         "\n[4/6] Running B-Queue Vector Batching Scaling (%d msgs each)...\n",
         batch_iters);
     uint32_t batch_sizes[] = {1, 4, 8, 16, 32, 64, 128};
-    size_t num_batches = sizeof(batch_sizes) / sizeof(batch_sizes[0]);
+    size_t num_batches = RBIPC_COUNTOF(batch_sizes);
     batch_result_t batch_results[num_batches];
     for (size_t i = 0; i < num_batches; ++i) {
         run_bench_batching(batch_sizes[i], batch_iters, &batch_results[i]);
@@ -85,7 +85,7 @@ int main(int argc, char **argv) {
     printf("\n[5/6] Running Payload Size Scaling...\n");
     uint32_t payloads[] = {64,    256,    1024,    4096,    16384,
                            65536, 262144, 1048576, 4194304, 16777216};
-    size_t num_payloads = sizeof(payloads) / sizeof(payloads[0]);
+    size_t num_payloads = RBIPC_COUNTOF(payloads);
     payload_result_t payload_results[num_payloads];
     for (size_t i = 0; i < num_payloads; ++i) {
         int payload_iters = (int)bench_scale_iterations(200000, 50000);
