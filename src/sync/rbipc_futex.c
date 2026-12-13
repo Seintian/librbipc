@@ -29,12 +29,20 @@
  * `ns - (sec * 1000000000ULL)`, entirely eliminating the 40-80 cycle hardware
  * `div` instruction from timer and timeout setup paths.
  */
+#define RBIPC_TIME_T_MAX                                                       \
+    ((sizeof(time_t) >= 8U) ? (uint64_t)INT64_MAX : (uint64_t)INT32_MAX)
+
 RBIPC_LEAF
 void rbipc_ns_to_timespec(uint64_t ns, struct timespec *RBIPC_RESTRICT ts) {
     if (RBIPC_UNLIKELY(rbipc_is_null(ts))) {
         return;
     }
     uint64_t sec = ns / RBIPC_NSEC_PER_SEC;
+    if (sec > RBIPC_TIME_T_MAX) {
+        ts->tv_sec = (time_t)RBIPC_TIME_T_MAX;
+        ts->tv_nsec = (long)(RBIPC_NSEC_PER_SEC - 1ULL);
+        return;
+    }
     ts->tv_sec = (time_t)sec;
     ts->tv_nsec = (long)(ns - (sec * RBIPC_NSEC_PER_SEC));
 }
@@ -114,7 +122,12 @@ bool rbipc_futex_has_waitv(void) {
         .__reserved = 0,
     };
     long ret = syscall(SYS_futex_waitv, &probe, 1, 0, NULL, CLOCK_MONOTONIC);
-    int res = (ret < 0 && errno == ENOSYS) ? 0 : 1;
+    /* Treat seccomp EPERM/ENOSYS/EINVAL as unsupported so containers fall back
+     * cleanly to legacy SYS_futex. */
+    int res =
+        (ret == 0 || (ret < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)))
+            ? 1
+            : 0;
     atomic_store_explicit(&s_has_waitv, res, memory_order_release);
     return res == 1;
 #else
@@ -176,11 +189,10 @@ int rbipc_futex_waitv(const struct futex_waitv *waiters,
         uint64_t nsec_add = timeout_ns % RBIPC_NSEC_PER_SEC;
         /* Saturate against signed time_t overflow (which yields -EINVAL). */
         const uint64_t max_add =
-            (ts.tv_sec >= 0)
-                ? ((uint64_t)INT64_MAX - (uint64_t)ts.tv_sec - 1ULL)
-                : 0ULL;
+            (ts.tv_sec >= 0) ? (RBIPC_TIME_T_MAX - (uint64_t)ts.tv_sec - 1ULL)
+                             : 0ULL;
         if (sec_add > max_add) {
-            ts.tv_sec = (time_t)INT64_MAX;
+            ts.tv_sec = (time_t)RBIPC_TIME_T_MAX;
             ts.tv_nsec = (long)(RBIPC_NSEC_PER_SEC - 1ULL);
         } else {
             ts.tv_sec += (time_t)sec_add;
@@ -211,13 +223,16 @@ int rbipc_futex_waitv(const struct futex_waitv *waiters,
  * @brief Normalizes futex wait status codes to standard rbipc status codes.
  */
 RBIPC_INLINE int rbipc_futex_normalize_wait_status(int rc) {
-    if (rc >= 0 || rc == -EAGAIN || rc == -EWOULDBLOCK) {
+    if (rc >= 0 || rc == -EAGAIN || rc == -EWOULDBLOCK || rc == -EINTR) {
         return RBIPC_OK;
     }
     if (rc == -ETIMEDOUT) {
         return RBIPC_ERR_TIMEOUT;
     }
-    return rc;
+    /* Map raw Linux negative errnos to RBIPC_ERR_SYS (preserving errno) so
+     * they never collide with RBIPC_ERR_* codes (e.g. -EINTR == -4 == FULL). */
+    errno = -rc;
+    return RBIPC_ERR_SYS;
 }
 
 RBIPC_LEAF
@@ -274,13 +289,13 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
     if (rbipc_futex_has_waitv()) {
         struct futex_waitv waiters[3];
         unsigned int nr = 0;
-        bool use_u64 = rbipc_futex2_has_u64();
 
-        waiters[nr].val = use_u64 ? expected_seq : (uint32_t)expected_seq;
-        waiters[nr].uaddr = use_u64
-                                ? (uintptr_t)slot_seq
-                                : (uintptr_t)rbipc_futex_low32_addr(slot_seq);
-        waiters[nr].flags = use_u64 ? FUTEX2_SIZE_U64 : FUTEX2_SIZE_U32;
+        /* Always wait on the low 32 bits with FUTEX2_SIZE_U32 so it matches
+         * rbipc_futex_wake_slot()'s 32-bit SYS_futex(FUTEX_WAKE) hash bucket.
+         */
+        waiters[nr].val = (uint32_t)expected_seq;
+        waiters[nr].uaddr = (uintptr_t)rbipc_futex_low32_addr(slot_seq);
+        waiters[nr].flags = FUTEX2_SIZE_U32;
         waiters[nr].__reserved = 0;
         nr++;
 
@@ -308,7 +323,10 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
         }
     }
 
-    /* Fallback: wait on proxy_seq if available, else slot_seq */
+    /* Fallback: snapshot proxy_seq BEFORE re-checking slot_seq so a wake
+     * occurring between the slot_seq check and futex_wait cannot be lost. */
+    uint32_t cur_proxy =
+        proxy_seq ? atomic_load_explicit(proxy_seq, memory_order_acquire) : 0U;
     if (atomic_load_explicit(slot_seq, memory_order_acquire) != expected_seq) {
         return RBIPC_OK;
     }
@@ -317,9 +335,7 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
         return RBIPC_OK;
     }
     if (proxy_seq) {
-        uint32_t cur_val =
-            atomic_load_explicit(proxy_seq, memory_order_relaxed);
-        return rbipc_futex_wait_or_shutdown(proxy_seq, cur_val, shutdown_flag,
+        return rbipc_futex_wait_or_shutdown(proxy_seq, cur_proxy, shutdown_flag,
                                             timeout_ns);
     }
 

@@ -64,8 +64,10 @@ void rbipc_sync_state_init(rbipc_sync_state_t *RBIPC_RESTRICT state,
         state->has_deadline = true;
         state->deadline_ns = 0;
     } else {
+        uint64_t now = rbipc_clock_monotonic_ns();
         state->has_deadline = true;
-        state->deadline_ns = rbipc_clock_monotonic_ns() + timeout_ns;
+        state->deadline_ns =
+            (timeout_ns > UINT64_MAX - now) ? UINT64_MAX : (now + timeout_ns);
     }
 }
 
@@ -193,9 +195,10 @@ RBIPC_INLINE bool rbipc_sync_compute_remaining(const rbipc_sync_state_t *state,
  * cooperative shutdown.
  */
 RBIPC_LEAF
-int rbipc_sync_wait_registered_or_shutdown(
+int rbipc_sync_wait_registered_val_or_shutdown(
     rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
-    _Atomic uint32_t *futex_waiters, const _Atomic uint32_t *shutdown_flag) {
+    uint32_t expected_val, _Atomic uint32_t *futex_waiters,
+    const _Atomic uint32_t *shutdown_flag) {
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
         rbipc_sync_deregister_waiter(futex_waiters);
         return RBIPC_ERR_INVAL;
@@ -209,9 +212,7 @@ int rbipc_sync_wait_registered_or_shutdown(
         return RBIPC_ERR_TIMEOUT;
     }
 
-    uint32_t current_val =
-        atomic_load_explicit(futex_word, memory_order_relaxed);
-    int rc = rbipc_futex_wait_or_shutdown(futex_word, current_val,
+    int rc = rbipc_futex_wait_or_shutdown(futex_word, expected_val,
                                           shutdown_flag, remaining_ns);
     rbipc_sync_deregister_waiter(futex_waiters);
 
@@ -245,6 +246,20 @@ int rbipc_sync_wait_registered_or_shutdown(
      * for new work before blocking again.
      */
     return 0;
+}
+
+RBIPC_LEAF
+int rbipc_sync_wait_registered_or_shutdown(
+    rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
+    _Atomic uint32_t *futex_waiters, const _Atomic uint32_t *shutdown_flag) {
+    if (RBIPC_UNLIKELY(!state || !futex_word)) {
+        rbipc_sync_deregister_waiter(futex_waiters);
+        return RBIPC_ERR_INVAL;
+    }
+    uint32_t current_val =
+        atomic_load_explicit(futex_word, memory_order_relaxed);
+    return rbipc_sync_wait_registered_val_or_shutdown(
+        state, futex_word, current_val, futex_waiters, shutdown_flag);
 }
 
 RBIPC_LEAF
@@ -337,11 +352,11 @@ int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
     defined(_M_IX86)
     if (rbipc_cpu_has_waitpkg()) {
+        uint64_t ticks_per_ns = rbipc_get_tsc_ticks_per_ns();
         rbipc_cpu_umonitor(monitored_addr);
         if (predicate && predicate(arg)) {
             return RBIPC_OK;
         }
-        uint64_t ticks_per_ns = rbipc_get_tsc_ticks_per_ns();
         uint64_t tsc_deadline = rbipc_rdtsc() + (timeout_ns * ticks_per_ns);
         /* Substate: 0 = C0.2 deep power save, 1 = C0.1 fast wake */
         rbipc_cpu_umwait(substate != 0 ? 1 : 0, tsc_deadline);
@@ -358,9 +373,13 @@ int rbipc_sync_hardware_wait_substate(const void *monitored_addr,
         uint64_t target_cnt =
             cur_cnt + (timeout_ns * timer_freq / 1000000000ULL);
 
-        uint64_t dummy = 0;
-        __asm__ __volatile__("ldaxr %0, [%1]"
-                             : "=r"(dummy)
+        /* Clear any stale PE Event Register, then arm the local exclusive
+         * monitor with a 32-bit LDAXR (4-byte aligned, safe for futex_word). */
+        uint32_t dummy = 0;
+        __asm__ __volatile__("sevl\n\t"
+                             "wfe\n\t"
+                             "ldaxr %w0, [%1]"
+                             : "=&r"(dummy)
                              : "r"(monitored_addr)
                              : "memory");
         if (predicate && predicate(arg)) {
@@ -408,6 +427,11 @@ int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
     if (RBIPC_UNLIKELY(!state || !futex_word)) {
         return RBIPC_ERR_INVAL;
     }
+    if (state->has_deadline &&
+        (state->deadline_ns == 0 ||
+         rbipc_clock_monotonic_ns() >= state->deadline_ns)) {
+        return RBIPC_ERR_TIMEOUT;
+    }
     if ((policy & RBIPC_WAIT_ADAPTIVE) && predicate) {
         uint32_t budget =
             (spin_budget > 0) ? spin_budget : rbipc_sync_spin_count();
@@ -421,9 +445,20 @@ int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
     if (((policy & RBIPC_WAIT_ADAPTIVE) || (policy & RBIPC_WAIT_HW_MONITOR)) &&
         predicate) {
         if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
+            uint64_t hw_timeout = RBIPC_HW_WAIT_TIMEOUT_NS;
+            if (state->has_deadline) {
+                uint64_t now = rbipc_clock_monotonic_ns();
+                if (now >= state->deadline_ns) {
+                    return RBIPC_ERR_TIMEOUT;
+                }
+                uint64_t rem = state->deadline_ns - now;
+                if (rem < hw_timeout) {
+                    hw_timeout = rem;
+                }
+            }
             uint32_t substate = (policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
             int hw_rc = rbipc_sync_hardware_wait_substate(
-                futex_word, RBIPC_HW_WAIT_TIMEOUT_NS, predicate, arg, substate);
+                futex_word, hw_timeout, predicate, arg, substate);
             if (hw_rc == 0) {
                 return 0;
             }
@@ -454,6 +489,8 @@ RBIPC_INLINE void rbipc_sync_dispatch_wake(_Atomic uint32_t *futex_word,
      * resumption across all 2^32 counter values.
      */
     atomic_fetch_add_explicit(futex_word, 1, memory_order_release);
+    /* Dekker Store-Load ordering with waiter's register_waiter + barrier. */
+    rbipc_sync_fast_wake_fence();
     if (rbipc_sync_should_wake(futex_waiters)) {
         rbipc_futex_wake(futex_word, count);
     }

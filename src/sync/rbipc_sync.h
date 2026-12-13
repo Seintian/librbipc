@@ -174,6 +174,12 @@ RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int rbipc_sync_wait_registered(
  * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
  */
 RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int
+rbipc_sync_wait_registered_val_or_shutdown(
+    rbipc_sync_state_t *RBIPC_RESTRICT state, _Atomic uint32_t *futex_word,
+    uint32_t expected_val, _Atomic uint32_t *futex_waiters,
+    const _Atomic uint32_t *shutdown_flag);
+
+RBIPC_INTERNAL RBIPC_NODISCARD RBIPC_LEAF int
 rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
                                        _Atomic uint32_t *futex_word,
                                        _Atomic uint32_t *futex_waiters,

@@ -84,9 +84,22 @@ static void test_sync_backoff_and_timeout(void) {
     assert(rbipc_sync_backoff(&state, NULL, &futex_waiters) == RBIPC_ERR_INVAL);
     /* Backoff with NULL waiters should also work */
     rbipc_sync_state_init(&state, 1);
+    rc = 0;
     while (rc == 0) {
         rc = rbipc_sync_backoff(&state, &futex_word, NULL);
     }
+    assert(rc == RBIPC_ERR_TIMEOUT);
+
+    /* Saturating deadline addition must not wrap around to past */
+    rbipc_sync_state_init(&state, UINT64_MAX - 1ULL);
+    assert(state.has_deadline);
+    assert(state.deadline_ns == UINT64_MAX);
+
+    /* Zero-timeout adaptive backoff must expire immediately without spinning */
+    rbipc_sync_state_init(&state, 0);
+    assert(rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                       RBIPC_WAIT_ADAPTIVE, 32, NULL,
+                                       NULL) == RBIPC_ERR_TIMEOUT);
 
     /* Waking without waiters (conditional bypass) */
     rbipc_sync_wake_one(&futex_word, &futex_waiters);
@@ -133,7 +146,7 @@ static void test_adaptive_spin_backoff(void) {
     atomic_init(&futex_waiters, 0);
 
     rbipc_sync_state_t state;
-    rbipc_sync_state_init(&state, 1);
+    rbipc_sync_state_init(&state, 100000000ULL /* 100 ms */);
 
     /* Spin pause check */
     rbipc_sync_spin_pause(32);
@@ -310,7 +323,7 @@ static void test_futex2_waitv(void) {
 
     /* Parameter validation */
     assert(rbipc_futex_waitv(NULL, 1, 1000) == -EINVAL);
-    struct futex_waitv w_dummy = {};
+    struct futex_waitv w_dummy = {0};
     assert(rbipc_futex_waitv(&w_dummy, 0, 1000) == -EINVAL);
     assert(rbipc_futex_waitv(&w_dummy, 129, 1000) == -EINVAL);
 

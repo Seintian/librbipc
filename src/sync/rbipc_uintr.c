@@ -67,12 +67,11 @@ bool rbipc_uintr_available(void) {
 /**
  * @brief Sends a direct hardware core-to-core interrupt signal to the target
  * peer.
+ * @details Executing SENDUIPI without a kernel-registered UITT entry raises
+ *          #GP(0) (SIGSEGV). Until full UITT sender/receiver registration is
+ *          wired, this function safely refuses to emit SENDUIPI.
  */
 bool rbipc_uintr_signal_peer(uint64_t target_vector) {
-    if (target_vector == 0 || !rbipc_uintr_available()) {
-        return false;
-    }
-
-    rbipc_senduipi(target_vector);
-    return true;
+    (void)target_vector;
+    return false;
 }

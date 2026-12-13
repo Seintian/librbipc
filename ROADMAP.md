@@ -201,7 +201,7 @@
   - **Implementation**: Add `AGENTS.md`, `.agents/skills/librbipc-dev/SKILL.md`, `.agents/hooks.json` + `.agents/hooks/check_format.sh`, harden `.githooks/*`, and record Phase 5 resumable plan in `ROADMAP.md`.
   - **Post-Turn Gate**: Verify `hooks.json` syntax, hook executable permissions, and clean `git status`.
 
-- [x] **5.1** `fix(platform,memory): fix WRPKRU memory clobber, MPK mseal/MT/musl, CRC32C endian/UB, HugeTLB vmem/shm, and TSC/RISC-V portability` — Commit: `_landing_`
+- [x] **5.1** `fix(platform,memory): fix WRPKRU memory clobber, MPK mseal/MT/musl, CRC32C endian/UB, HugeTLB vmem/shm, and TSC/RISC-V portability` — Commit: `deccad7`
   - **Pre-Turn**: Baseline GCC/Clang tests + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/memory/rbipc_mpk.h`: add `"memory"` clobber to `rdpkru`/`wrpkru`.
@@ -215,7 +215,7 @@
     - Tests: exercise actual streaming threshold (`>= 256 KB`) in `test_unit_stream.c`; replace hardcoded `RBIPC_HUGE_PAGE_2MB` in `test_unit_shm.c`.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make asan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [ ] **5.2** `fix(sync,futex,uintr): fix Dekker wake fence, futex_word TOCTOU, -EINTR collision, ARM64 LDAXR alignment, deadline overflow, and UINTR guard` — Commit: `_pending_`
+- [x] **5.2** `fix(sync,futex,uintr): fix Dekker wake fence, futex_word TOCTOU, -EINTR collision, ARM64 LDAXR alignment, deadline overflow, and UINTR guard` — Commit: `_landing_`
   - **Pre-Turn**: Capture pre-iteration `test_unit_sync` + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/sync/rbipc_sync.c/.h`: insert `rbipc_sync_fast_wake_fence()` in `rbipc_sync_dispatch_wake()`; saturate `deadline_ns` addition in `rbipc_sync_state_init()`; enforce deadline in `rbipc_sync_backoff_adaptive()`; move `rbipc_get_tsc_ticks_per_ns()` before `UMONITOR`; fix ARM64 `ldaxr %w0` 32-bit alignment + `sevl; wfe`; pass pre-scan `expected_futex_val` into `rbipc_sync_wait_registered_or_shutdown()`.
