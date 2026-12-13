@@ -127,7 +127,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_asymmetric_barrier(void);
  * @param[in,out] futex_waiters Atomic counter in shared memory.
  */
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_register_waiter(
-    RBIPC_ATOMIC(uint32_t *) futex_waiters);
+    RBIPC_ATOMIC(uint32_t) * futex_waiters);
 
 /**
  * @brief Decrement active waiter counter using sequential consistency.
@@ -135,7 +135,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_register_waiter(
  * @param[in,out] futex_waiters Atomic counter in shared memory.
  */
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_deregister_waiter(
-    RBIPC_ATOMIC(uint32_t *) futex_waiters);
+    RBIPC_ATOMIC(uint32_t) * futex_waiters);
 
 /**
  * @brief Execute a passive futex wait when a waiter is already registered.
@@ -155,8 +155,8 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_deregister_waiter(
  */
 RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_registered(
     rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t *) futex_word,
-    RBIPC_ATOMIC(uint32_t *) futex_waiters);
+    RBIPC_ATOMIC(uint32_t) * futex_word,
+    RBIPC_ATOMIC(uint32_t) * futex_waiters);
 
 /**
  * @brief Execute a passive futex wait when a waiter is already registered,
@@ -175,15 +175,15 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_registered(
 RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int
 rbipc_sync_wait_registered_val_or_shutdown(
     rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t *) futex_word, uint32_t expected_val,
-    RBIPC_ATOMIC(uint32_t *) futex_waiters,
-    const RBIPC_ATOMIC(uint32_t *) shutdown_flag);
+    RBIPC_ATOMIC(uint32_t) * futex_word, uint32_t expected_val,
+    RBIPC_ATOMIC(uint32_t) * futex_waiters,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag);
 
 RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int
 rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                                       RBIPC_ATOMIC(uint32_t *) futex_word,
-                                       RBIPC_ATOMIC(uint32_t *) futex_waiters,
-                                       const RBIPC_ATOMIC(uint32_t *)
+                                       RBIPC_ATOMIC(uint32_t) * futex_word,
+                                       RBIPC_ATOMIC(uint32_t) * futex_waiters,
+                                       const RBIPC_ATOMIC(uint32_t) *
                                            shutdown_flag);
 
 /**
@@ -203,9 +203,9 @@ rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
  */
 RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_slot_registered(
     rbipc_sync_state_t *RBIPC_RESTRICT state,
-    const RBIPC_ATOMIC(uint64_t *) slot_seq, uint64_t expected_seq,
-    RBIPC_ATOMIC(uint32_t *) proxy_seq, RBIPC_ATOMIC(uint32_t *) futex_waiters,
-    const RBIPC_ATOMIC(uint32_t *) shutdown_flag);
+    const RBIPC_ATOMIC(uint64_t) * slot_seq, uint64_t expected_seq,
+    RBIPC_ATOMIC(uint32_t) * proxy_seq, RBIPC_ATOMIC(uint32_t) * futex_waiters,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag);
 
 /**
  * @brief Execute a passive backoff step via Linux sys_futex suspension.
@@ -225,8 +225,8 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_slot_registered(
  */
 RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_backoff(
     rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t *) futex_word,
-    RBIPC_ATOMIC(uint32_t *) futex_waiters);
+    RBIPC_ATOMIC(uint32_t) * futex_word,
+    RBIPC_ATOMIC(uint32_t) * futex_waiters);
 
 /**
  * @brief Execute adaptive backoff with spin-then-wait policy.
@@ -248,7 +248,7 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_backoff(
  */
 RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_backoff_adaptive(
     rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t *) futex_word, RBIPC_ATOMIC(uint32_t *) futex_waiters,
+    RBIPC_ATOMIC(uint32_t) * futex_word, RBIPC_ATOMIC(uint32_t) * futex_waiters,
     uint32_t policy, uint32_t spin_budget, rbipc_spin_pred_t predicate,
     void *arg);
 
@@ -296,11 +296,9 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_hardware_wait_substate(
  * @param[in] futex_waiters Pointer to atomic waiter count in shared memory.
  * @param[in] count         Maximum number of waiting threads to awaken.
  */
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_n(RBIPC_ATOMIC(uint32_t *)
-                                                     futex_word,
-                                                 RBIPC_ATOMIC(uint32_t *)
-                                                     futex_waiters,
-                                                 uint32_t count);
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_n(
+    RBIPC_ATOMIC(uint32_t) * futex_word, RBIPC_ATOMIC(uint32_t) * futex_waiters,
+    uint32_t count);
 
 /**
  * @brief Wake one waiting thread on the specified futex word after state
@@ -314,9 +312,9 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_n(RBIPC_ATOMIC(uint32_t *)
  * memory.
  * @param[in] futex_waiters Pointer to atomic waiter count in shared memory.
  */
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_one(RBIPC_ATOMIC(uint32_t *)
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_one(RBIPC_ATOMIC(uint32_t) *
                                                        futex_word,
-                                                   RBIPC_ATOMIC(uint32_t *)
+                                                   RBIPC_ATOMIC(uint32_t) *
                                                        futex_waiters);
 
 /**
@@ -330,9 +328,9 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_one(RBIPC_ATOMIC(uint32_t *)
  * memory.
  * @param[in] futex_waiters Pointer to atomic waiter count in shared memory.
  */
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_all(RBIPC_ATOMIC(uint32_t *)
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_wake_all(RBIPC_ATOMIC(uint32_t) *
                                                        futex_word,
-                                                   RBIPC_ATOMIC(uint32_t *)
+                                                   RBIPC_ATOMIC(uint32_t) *
                                                        futex_waiters);
 
 #endif /* RBIPC_SYNC_H */

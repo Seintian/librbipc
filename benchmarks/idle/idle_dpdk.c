@@ -274,7 +274,7 @@ typedef struct {
     dpdk_ring_t *r;
     int strat;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) recv_ts;
+    RBIPC_ATOMIC(uint64_t) * recv_ts;
 } dpdk_wake_arg_t;
 
 static void *dpdk_wake_worker(void *p) {
@@ -332,7 +332,7 @@ typedef struct {
     int strat;
     atomic_bool *start;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t) * cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } dpdk_idle_arg_t;

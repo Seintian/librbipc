@@ -86,7 +86,7 @@ bool rbipc_audit_is_peer_alive(pid_t pid) {
  */
 RBIPC_INLINE void rbipc_audit_sync_soa_and_cxl(rbipc_shm_header_t *hdr,
                                                rbipc_slot_t *slot,
-                                               RBIPC_ATOMIC(uint64_t *)
+                                               RBIPC_ATOMIC(uint64_t) *
                                                    soa_seq) {
     if (RBIPC_UNLIKELY(soa_seq != nullptr)) {
         uint64_t new_seq =
@@ -104,9 +104,9 @@ RBIPC_INLINE void rbipc_audit_sync_soa_and_cxl(rbipc_shm_header_t *hdr,
 
 RBIPC_INLINE bool rbipc_audit_poison_slot(rbipc_shm_header_t *hdr,
                                           rbipc_slot_t *slot,
-                                          RBIPC_ATOMIC(uint64_t *) soa_seq,
+                                          RBIPC_ATOMIC(uint64_t) * soa_seq,
                                           uint64_t ticket, bool is_packed,
-                                          RBIPC_ATOMIC(uint64_t *)
+                                          RBIPC_ATOMIC(uint64_t) *
                                               recovery_counter) {
     bool poisoned = is_packed ? rbipc_slot_poison_packed(slot, ticket)
                               : rbipc_slot_poison(slot, ticket);
@@ -125,7 +125,7 @@ RBIPC_INLINE bool rbipc_audit_poison_slot(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 bool rbipc_audit_recover_dead_producer_ex(rbipc_shm_header_t *hdr,
                                           rbipc_slot_t *slot, uint64_t ticket,
-                                          RBIPC_ATOMIC(uint64_t *) soa_seq) {
+                                          RBIPC_ATOMIC(uint64_t) * soa_seq) {
     if (RBIPC_UNLIKELY(!hdr || !slot))
         return false;
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
@@ -163,11 +163,11 @@ bool rbipc_audit_recover_dead_producer(rbipc_shm_header_t *hdr,
 
 RBIPC_INLINE void rbipc_audit_recover_range(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t *) soa_seqs, uint64_t t, uint32_t count,
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count,
     bool is_packed,
     bool (*skip_pred)(uint64_t seq, uint64_t ticket, bool is_packed),
     bool (*recover)(rbipc_shm_header_t *hdr, rbipc_slot_t *slot,
-                    uint64_t ticket, RBIPC_ATOMIC(uint64_t *) soa_seq)) {
+                    uint64_t ticket, RBIPC_ATOMIC(uint64_t) * soa_seq)) {
     const uint32_t mask = le32toh(hdr->capacity_mask);
     for (uint32_t i = 0; i < count; ++i) {
         uint64_t ticket_i = t + (uint64_t)i;
@@ -185,7 +185,7 @@ RBIPC_INLINE void rbipc_audit_recover_range(
 RBIPC_LEAF
 void rbipc_audit_recover_dead_producer_range_ex(rbipc_shm_header_t *hdr,
                                                 rbipc_slot_t *slots,
-                                                RBIPC_ATOMIC(uint64_t *)
+                                                RBIPC_ATOMIC(uint64_t) *
                                                     soa_seqs,
                                                 uint64_t t, uint32_t count) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
@@ -197,7 +197,7 @@ void rbipc_audit_recover_dead_producer_range_ex(rbipc_shm_header_t *hdr,
 }
 
 RBIPC_INLINE void rbipc_audit_wake_write_waiters(rbipc_shm_header_t *hdr,
-                                                 RBIPC_ATOMIC(uint64_t *)
+                                                 RBIPC_ATOMIC(uint64_t) *
                                                      counter) {
     atomic_fetch_add_explicit(counter, 1, memory_order_relaxed);
     atomic_thread_fence(memory_order_seq_cst);
@@ -207,7 +207,7 @@ RBIPC_INLINE void rbipc_audit_wake_write_waiters(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 bool rbipc_audit_recover_dead_consumer_ex(rbipc_shm_header_t *hdr,
                                           rbipc_slot_t *slot, uint64_t ticket,
-                                          RBIPC_ATOMIC(uint64_t *) soa_seq) {
+                                          RBIPC_ATOMIC(uint64_t) * soa_seq) {
     if (RBIPC_UNLIKELY(!hdr || !slot))
         return false;
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
@@ -239,7 +239,7 @@ bool rbipc_audit_recover_dead_consumer(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 void rbipc_audit_recover_dead_consumer_range_ex(rbipc_shm_header_t *hdr,
                                                 rbipc_slot_t *slots,
-                                                RBIPC_ATOMIC(uint64_t *)
+                                                RBIPC_ATOMIC(uint64_t) *
                                                     soa_seqs,
                                                 uint64_t t, uint32_t count) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
@@ -253,7 +253,7 @@ void rbipc_audit_recover_dead_consumer_range_ex(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 bool rbipc_audit_check_and_heal_ticket_hole_ex(rbipc_shm_header_t *hdr,
                                                rbipc_slot_t *slot,
-                                               RBIPC_ATOMIC(uint64_t *) soa_seq,
+                                               RBIPC_ATOMIC(uint64_t) * soa_seq,
                                                uint64_t ticket,
                                                rbipc_sync_state_t *sync_state) {
     if (RBIPC_UNLIKELY(!hdr || !slot || !sync_state))
@@ -304,7 +304,7 @@ bool rbipc_audit_check_and_heal_ticket_hole(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                                          rbipc_slot_t *slots,
-                                         RBIPC_ATOMIC(uint64_t *) soa_seqs) {
+                                         RBIPC_ATOMIC(uint64_t) * soa_seqs) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
         return RBIPC_ERR_INVAL;
 

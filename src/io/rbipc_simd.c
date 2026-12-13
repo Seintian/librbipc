@@ -475,7 +475,7 @@ rbipc_simd_scan_ready_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
  * ============================================================================
  */
 
-static uint32_t rbipc_simd_scan_soa_scalar(const RBIPC_ATOMIC(uint64_t *) seqs,
+static uint32_t rbipc_simd_scan_soa_scalar(const RBIPC_ATOMIC(uint64_t) * seqs,
                                            uint32_t mask, uint64_t t,
                                            uint32_t count, uint64_t offset,
                                            bool is_packed) {
@@ -499,7 +499,7 @@ static uint32_t rbipc_simd_scan_soa_scalar(const RBIPC_ATOMIC(uint64_t *) seqs,
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
-    const RBIPC_ATOMIC(uint64_t *) seqs, uint32_t mask, uint64_t t,
+    const RBIPC_ATOMIC(uint64_t) * seqs, uint32_t mask, uint64_t t,
     uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     uint64_t base_t =
@@ -555,7 +555,7 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
 }
 
 __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
-    const RBIPC_ATOMIC(uint64_t *) seqs, uint32_t mask, uint64_t t,
+    const RBIPC_ATOMIC(uint64_t) * seqs, uint32_t mask, uint64_t t,
     uint32_t count, uint64_t offset, bool is_packed) {
     uint32_t avail = 0;
     uint64_t base_t =
@@ -602,7 +602,7 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
 }
 #endif
 #elif defined(__aarch64__)
-static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t *) seqs,
+static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t) * seqs,
                                          uint32_t mask, uint64_t t,
                                          uint32_t count, uint64_t offset,
                                          bool is_packed) {
@@ -648,7 +648,7 @@ static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t *) seqs,
 }
 #endif
 
-typedef uint32_t (*rbipc_simd_soa_fn)(const RBIPC_ATOMIC(uint64_t *) seqs,
+typedef uint32_t (*rbipc_simd_soa_fn)(const RBIPC_ATOMIC(uint64_t) * seqs,
                                       uint32_t mask, uint64_t t, uint32_t count,
                                       uint64_t offset, bool is_packed);
 
@@ -669,7 +669,7 @@ static rbipc_simd_soa_fn rbipc_simd_resolve_soa_scanner(void) {
 }
 
 RBIPC_INTERNAL RBIPC_LEAF uint32_t rbipc_simd_scan_soa_slots(
-    const RBIPC_ATOMIC(uint64_t *) seqs, uint32_t mask, uint64_t t,
+    const RBIPC_ATOMIC(uint64_t) * seqs, uint32_t mask, uint64_t t,
     uint32_t count, uint64_t offset, bool is_packed) {
     if (RBIPC_UNLIKELY(!seqs || count == 0)) {
         return 0;

@@ -103,7 +103,7 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_ns_to_timespec(
  * @retval -EINVAL      if @p uaddr is null or misaligned.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wait(
-    RBIPC_ATOMIC(uint32_t *) uaddr, uint32_t val,
+    RBIPC_ATOMIC(uint32_t) * uaddr, uint32_t val,
     const struct timespec *RBIPC_RESTRICT timeout);
 
 /**
@@ -122,7 +122,7 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wait(
  * @retval -EINVAL if @p uaddr is null or misaligned.
  * @retval -errno  if underlying futex syscall returns failure.
  */
-RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wake(RBIPC_ATOMIC(uint32_t *) uaddr,
+RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wake(RBIPC_ATOMIC(uint32_t) * uaddr,
                                                int count);
 
 /**
@@ -142,7 +142,7 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wake(RBIPC_ATOMIC(uint32_t *) uaddr,
  * @retval -errno  if underlying futex syscall returns failure.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wake_slot(
-    const RBIPC_ATOMIC(uint64_t *) slot_seq, int count);
+    const RBIPC_ATOMIC(uint64_t) * slot_seq, int count);
 
 /**
  * @brief Checks if Linux 5.16+ sys_futex_waitv is supported by the host kernel.
@@ -202,8 +202,8 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_waitv(
  * expiration, or error.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wait_or_shutdown(
-    RBIPC_ATOMIC(uint32_t *) uaddr, uint32_t val,
-    const RBIPC_ATOMIC(uint32_t *) shutdown_flag, uint64_t timeout_ns);
+    RBIPC_ATOMIC(uint32_t) * uaddr, uint32_t val,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag, uint64_t timeout_ns);
 
 /**
  * @brief Wait directly on 64-bit slot sequence or shutdown flag via Linux 5.16+
@@ -226,8 +226,8 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wait_or_shutdown(
  * or error.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex2_wait_slot_or_shutdown(
-    const RBIPC_ATOMIC(uint64_t *) slot_seq, uint64_t expected_seq,
-    const RBIPC_ATOMIC(uint32_t *) shutdown_flag, uint64_t timeout_ns);
+    const RBIPC_ATOMIC(uint64_t) * slot_seq, uint64_t expected_seq,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag, uint64_t timeout_ns);
 
 /**
  * @brief Adaptive futex wait: monitors 64-bit slot sequence directly (using
@@ -247,8 +247,8 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex2_wait_slot_or_shutdown(
  * or error.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-    const RBIPC_ATOMIC(uint64_t *) slot_seq, uint64_t expected_seq,
-    RBIPC_ATOMIC(uint32_t *) proxy_seq,
-    const RBIPC_ATOMIC(uint32_t *) shutdown_flag, uint64_t timeout_ns);
+    const RBIPC_ATOMIC(uint64_t) * slot_seq, uint64_t expected_seq,
+    RBIPC_ATOMIC(uint32_t) * proxy_seq,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag, uint64_t timeout_ns);
 
 #endif /* RBIPC_FUTEX_H */

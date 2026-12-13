@@ -54,7 +54,7 @@ RBIPC_INLINE void rbipc_pubsub_mark_in_progress(rbipc_ring_t *ring,
     uint64_t in_prog = ring->is_packed
                            ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_RESERVED)
                            : ticket;
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     atomic_store_explicit(seq_ptr, in_prog, memory_order_release);
     if (RBIPC_UNLIKELY(ring->is_soa && !ring->is_trusted)) {
         atomic_store_explicit(&ring->soa_seqs[idx], in_prog,
@@ -92,7 +92,7 @@ RBIPC_INLINE void rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
                               is_poisoned ? 0U : len, memory_order_relaxed);
         atomic_store_explicit(&slot->state, state, memory_order_relaxed);
     }
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     atomic_store_explicit(seq_ptr, pub_word, memory_order_release);
     if (RBIPC_UNLIKELY(ring->is_soa && !ring->is_trusted)) {
         atomic_store_explicit(&ring->soa_seqs[idx], pub_word,

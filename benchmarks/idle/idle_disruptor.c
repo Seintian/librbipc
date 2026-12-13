@@ -304,7 +304,7 @@ typedef struct {
     lmax_ring_t *d;
     lmax_strat_t strat;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) recv_ts;
+    RBIPC_ATOMIC(uint64_t) * recv_ts;
 } lmax_wake_arg_t;
 
 static void *lmax_wake_worker(void *p) {
@@ -354,7 +354,7 @@ typedef struct {
     lmax_strat_t strat;
     atomic_bool *start;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t) * cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } lmax_idle_arg_t;

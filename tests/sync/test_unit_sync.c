@@ -527,8 +527,8 @@ static void test_futex2_slot_waiting(void) {
 }
 
 typedef struct {
-    RBIPC_ATOMIC(uint32_t *) futex_word;
-    RBIPC_ATOMIC(uint32_t *) futex_waiters;
+    RBIPC_ATOMIC(uint32_t) * futex_word;
+    RBIPC_ATOMIC(uint32_t) * futex_waiters;
     RBIPC_ATOMIC(bool) started;
     RBIPC_ATOMIC(bool) woken;
     uint32_t expected_val;

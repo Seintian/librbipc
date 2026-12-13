@@ -328,8 +328,8 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
     }
 
     if (flags & RBIPC_FLAG_SOA) {
-        RBIPC_ATOMIC(uint64_t *) soa_seqs = nullptr;
-        RBIPC_ATOMIC(uint32_t *) soa_lens = nullptr;
+        RBIPC_ATOMIC(uint64_t) *soa_seqs = nullptr;
+        RBIPC_ATOMIC(uint32_t) *soa_lens = nullptr;
         size_t help_bytes =
             (flags & RBIPC_FLAG_WAIT_FREE)
                 ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))

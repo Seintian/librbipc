@@ -142,7 +142,7 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
 
 typedef struct {
     const rbipc_shm_header_t *hdr;
-    const RBIPC_ATOMIC(uint64_t *) seq_ptr;
+    const RBIPC_ATOMIC(uint64_t) * seq_ptr;
     uint64_t ticket;
     bool is_packed;
 } rbipc_io_slot_pred_ctx_t;
@@ -179,7 +179,7 @@ RBIPC_INLINE bool rbipc_io_spin_wait(rbipc_spin_pred_t pred, void *ctx) {
  * @brief Executes hardware-assisted monitor wait (UMONITOR/UMWAIT or WFET).
  */
 RBIPC_INLINE bool rbipc_io_hardware_wait(const rbipc_ring_t *ring,
-                                         const RBIPC_ATOMIC(uint64_t *) addr,
+                                         const RBIPC_ATOMIC(uint64_t) * addr,
                                          rbipc_spin_pred_t pred, void *ctx) {
     if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
                  (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
@@ -213,7 +213,7 @@ static int rbipc_io_handle_write_backoff(
         rbipc_audit_recover_dead_consumer_ex(
             hdr, slot, t_ticket, ring->is_soa ? &ring->soa_seqs[idx] : nullptr);
     }
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     uint64_t initial_seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (RBIPC_LIKELY(
             rbipc_slot_is_vacant_any(initial_seq, t_ticket, ring->is_packed))) {
@@ -300,7 +300,7 @@ static int rbipc_io_handle_read_backoff(
         return RBIPC_ERR_SHUTDOWN;
     }
 
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     rbipc_io_slot_pred_ctx_t ctx = {
         .hdr = hdr,
         .seq_ptr = seq_ptr,
@@ -406,8 +406,7 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                                                        memory_order_acq_rel);
                 uint32_t idx = (uint32_t)(t & mask);
                 rbipc_slot_t *slot = &slots[idx];
-                RBIPC_ATOMIC(uint64_t *)
-                seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+                RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
                     atomic_load_explicit(seq_ptr, memory_order_acquire);
 
@@ -513,7 +512,7 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
 
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     if (ring->is_trusted) {
         if (ring->is_packed) {
             uint64_t packed =
@@ -581,7 +580,7 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     bool aborted = false;
     if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
-        RBIPC_ATOMIC(uint64_t *) seq_ptr = &ring->soa_seqs[idx];
+        RBIPC_ATOMIC(uint64_t) *seq_ptr = &ring->soa_seqs[idx];
         uint64_t expected = ring->is_packed
                                 ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY)
                                 : ticket;
@@ -693,8 +692,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                                                        memory_order_acq_rel);
                 uint32_t idx = (uint32_t)(t & mask);
                 rbipc_slot_t *slot = &slots[idx];
-                RBIPC_ATOMIC(uint64_t *)
-                seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+                RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
                     atomic_load_explicit(seq_ptr, memory_order_acquire);
 
@@ -799,7 +797,7 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     uint32_t idx = (uint32_t)(ticket & mask);
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
-    RBIPC_ATOMIC(uint64_t *) seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
 
     bool released = true;
     if (ring->is_trusted) {

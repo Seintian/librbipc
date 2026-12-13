@@ -147,7 +147,7 @@ void run_rbipc_lat(rbipc_env_t *env, uint64_t *samples) {
 typedef struct {
     rbipc_ring_t *r;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) recv_ts;
+    RBIPC_ATOMIC(uint64_t) * recv_ts;
 } rbipc_wake_arg_t;
 
 static void *rbipc_wake_worker(void *p) {
@@ -208,7 +208,7 @@ typedef struct {
     rbipc_ring_t *r;
     atomic_bool *start;
     atomic_bool *stop;
-    RBIPC_ATOMIC(uint64_t *) cpu_time_spent;
+    RBIPC_ATOMIC(uint64_t) * cpu_time_spent;
     long *vol_ctx;
     long *invol_ctx;
 } rbipc_idle_arg_t;

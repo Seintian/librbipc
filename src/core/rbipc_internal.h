@@ -80,12 +80,10 @@ struct rbipc_ring {
                           isolation. */
     bool is_cxl; /**< True if ring operates over a CXL DAX memory fabric. */
     bool is_soa; /**< True if ring uses ABI v2 SoA contiguous sequence array. */
-    RBIPC_ATOMIC(uint64_t *)
-    soa_seqs; /**< Contiguous 8B sequence array (when
-           is_soa). */
-    RBIPC_ATOMIC(uint32_t *)
-    soa_lens;      /**< Contiguous 4B length array (when
-                is_soa). */
+    RBIPC_ATOMIC(uint64_t) * soa_seqs; /**< Contiguous 8B sequence array (when
+                                    is_soa). */
+    RBIPC_ATOMIC(uint32_t) * soa_lens; /**< Contiguous 4B length array (when
+                                    is_soa). */
     int data_pkey; /**< Hardware protection key for data payload buffer (-1 if
                       unused). */
     bool
@@ -153,26 +151,26 @@ RBIPC_INLINE void rbipc_str_copy(char *RBIPC_RESTRICT dest, size_t dest_size,
  */
 RBIPC_INLINE void rbipc_calc_soa_ptrs(rbipc_slot_t *slots, uint32_t capacity,
                                       size_t help_bytes,
-                                      RBIPC_ATOMIC(uint64_t *) * out_seqs,
-                                      RBIPC_ATOMIC(uint32_t *) * out_lens) {
+                                      RBIPC_ATOMIC(uint64_t) * *out_seqs,
+                                      RBIPC_ATOMIC(uint32_t) * *out_lens) {
     size_t soa_off = ((size_t)capacity * sizeof(rbipc_slot_t)) + help_bytes;
     size_t seq_bytes =
         (((size_t)capacity * sizeof(uint64_t)) + (RBIPC_CACHE_LINE - 1U)) &
         ~((size_t)RBIPC_CACHE_LINE - 1U);
-    RBIPC_ATOMIC(uint64_t *)
-    seqs = (RBIPC_ATOMIC(uint64_t *))((char *)slots + soa_off);
+    RBIPC_ATOMIC(uint64_t) *seqs =
+        (RBIPC_ATOMIC(uint64_t) *)((char *)slots + soa_off);
     *out_seqs = seqs;
-    *out_lens = (RBIPC_ATOMIC(uint32_t *))((char *)seqs + seq_bytes);
+    *out_lens = (RBIPC_ATOMIC(uint32_t) *)((char *)seqs + seq_bytes);
 }
 
-RBIPC_INLINE RBIPC_ATOMIC(uint64_t *)
+RBIPC_INLINE RBIPC_ATOMIC(uint64_t) *
     rbipc_ring_seq_ptr(const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {
     return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
                ? &ring->soa_seqs[idx]
                : &ring->slots[idx].sequence;
 }
 
-RBIPC_INLINE RBIPC_ATOMIC(uint32_t *)
+RBIPC_INLINE RBIPC_ATOMIC(uint32_t) *
     rbipc_ring_len_ptr(const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {
     return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
                ? &ring->soa_lens[idx]
