@@ -4,16 +4,18 @@ endif
 CC ?= gcc
 
 ifeq ($(findstring clang,$(CC)),clang)
+  CLANG_SUFFIX := $(patsubst clang%,%,$(notdir $(CC)))
   ifeq ($(origin AR),default)
-    AR = $(shell which llvm-ar 2>/dev/null || echo ar)
+    AR = $(shell command -v llvm-ar$(CLANG_SUFFIX) 2>/dev/null || command -v llvm-ar 2>/dev/null || echo ar)
   endif
-  AR ?= $(shell which llvm-ar 2>/dev/null || echo ar)
+  AR ?= $(shell command -v llvm-ar$(CLANG_SUFFIX) 2>/dev/null || command -v llvm-ar 2>/dev/null || echo ar)
   LTO_FLAGS ?= -flto
 else
+  GCC_SUFFIX := $(patsubst gcc%,%,$(notdir $(CC)))
   ifeq ($(origin AR),default)
-    AR = $(shell which gcc-ar 2>/dev/null || echo ar)
+    AR = $(shell command -v gcc-ar$(GCC_SUFFIX) 2>/dev/null || command -v gcc-ar 2>/dev/null || echo ar)
   endif
-  AR ?= $(shell which gcc-ar 2>/dev/null || echo ar)
+  AR ?= $(shell command -v gcc-ar$(GCC_SUFFIX) 2>/dev/null || command -v gcc-ar 2>/dev/null || echo ar)
   LTO_FLAGS ?= -flto=auto
 endif
 
@@ -72,7 +74,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -133,11 +135,18 @@ test: $(STATIC_LIB) $(TEST_BINS)
 	@echo "=================================================="
 
 test-cstd-matrix:
-	@for s in -std=c99 -std=c11 -std=c17 -std=c23 -std=c2y; do \
-		if echo '' | $(CC) $$s -E -x c - >/dev/null 2>&1; then \
-			echo "=== Testing $(CC) $$s ==="; \
-			$(MAKE) CC="$(CC)" CSTD="$$s" clean all test || exit 1; \
-		fi; \
+	@STDS="-std=c99 -std=c11 -std=c17"; \
+	if echo '' | $(CC) -std=c23 -E -x c - >/dev/null 2>&1; then \
+		STDS="$$STDS -std=c23"; \
+	elif echo '' | $(CC) -std=c2x -E -x c - >/dev/null 2>&1; then \
+		STDS="$$STDS -std=c2x"; \
+	fi; \
+	if echo '' | $(CC) -std=c2y -E -x c - >/dev/null 2>&1; then \
+		STDS="$$STDS -std=c2y"; \
+	fi; \
+	for s in $$STDS; do \
+		echo "=== Testing $(CC) $$s ==="; \
+		$(MAKE) CC="$(CC)" CSTD="$$s" clean all test || exit 1; \
 	done
 
 bench: $(STATIC_LIB) $(BENCH_BINS)
@@ -291,6 +300,26 @@ docker-build: docker-image
 
 docker-test: docker-image
 	@./scripts/docker_build.sh make test
+
+docker-matrix: docker-image
+	@./scripts/docker_build.sh bash -c \
+		'for cc in gcc-12 gcc-13 gcc-14 clang-17 clang-18 clang-19; do \
+			if command -v "$$cc" >/dev/null 2>&1; then \
+				echo "=================================================="; \
+				echo "  Docker Compiler Matrix: $$cc"; \
+				echo "=================================================="; \
+				make CC="$$cc" test-cstd-matrix || exit 1; \
+			fi; \
+		done'
+
+MUSL_DOCKER_IMAGE ?= librbipc-musl
+
+docker-musl-image:
+	@docker build -f Dockerfile.musl -t $(MUSL_DOCKER_IMAGE) .
+
+docker-musl: docker-musl-image
+	@RBIPC_DOCKER_IMAGE=$(MUSL_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
+		'make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix'
 
 docker-asan: docker-image
 	@./scripts/docker_build.sh make asan

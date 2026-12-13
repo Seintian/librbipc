@@ -1,0 +1,28 @@
+# librbipc Alpine Linux / musl libc Verification Environment.
+#
+# Exercises non-glibc portability (musl libc, no <stdbit.h>, musl MPK guard,
+# musl pthread/POSIX headers) across all supported ISO C standard layers
+# (C99, C11, C17, C23, C2y) with both GCC and Clang.
+#
+# Build:
+#   make docker-musl-image
+# Run:
+#   make docker-musl
+
+FROM alpine:latest
+
+RUN apk add --no-cache \
+        bash \
+        gcc \
+        clang \
+        llvm \
+        musl-dev \
+        make \
+        linux-headers \
+        pkgconf \
+        python3 \
+        util-linux
+
+WORKDIR /work
+
+CMD ["make", "test-cstd-matrix"]
