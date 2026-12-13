@@ -158,7 +158,7 @@ static bool rbipc_io_pred_slot_ready(void *arg) {
     const rbipc_io_slot_pred_ctx_t *ctx = (const rbipc_io_slot_pred_ctx_t *)arg;
     uint64_t seq = atomic_load_explicit(ctx->seq_ptr, memory_order_acquire);
     return rbipc_slot_is_ready_any(seq, ctx->ticket, ctx->is_packed) ||
-           rbipc_ring_is_shutdown(ctx->hdr);
+           rbipc_ring_is_drained_on_shutdown(ctx->hdr, ctx->ticket);
 }
 
 /**
