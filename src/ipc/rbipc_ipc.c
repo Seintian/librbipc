@@ -12,10 +12,11 @@
 #include "rbipc_internal.h"
 #include "rbipc_predicate.h"
 
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <string.h>
-#include <errno.h>
 
 /**
  * @brief Transmit multiple file descriptors across a UNIX domain socket via
@@ -65,11 +66,18 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
     cmsg->cmsg_len = CMSG_LEN(count * sizeof(int));
     memcpy(CMSG_DATA(cmsg), fds, count * sizeof(int));
 
-    ssize_t ret = sendmsg(socket_fd, &msg, 0);
+#ifdef MSG_NOSIGNAL
+    const int send_flags = MSG_NOSIGNAL;
+#else
+    const int send_flags = 0;
+#endif
+    ssize_t ret = sendmsg(socket_fd, &msg, send_flags);
+    int saved_errno = errno;
     if (cmsg_buf != stack_cmsg) {
         free(cmsg_buf);
     }
     if (RBIPC_UNLIKELY(ret <= 0)) {
+        errno = saved_errno;
         return RBIPC_ERR_SYS;
     }
 
@@ -153,8 +161,9 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
             continue; /* Credentials/other blocks carry no fds; skip. */
         }
 
-        size_t hdr_sz = (cmsg->cmsg_len > sizeof(struct cmsghdr))
-                            ? (size_t)(cmsg->cmsg_len - sizeof(struct cmsghdr))
+        const size_t cmsg_hdr_len = CMSG_LEN(0);
+        size_t hdr_sz = (cmsg->cmsg_len > cmsg_hdr_len)
+                            ? (size_t)(cmsg->cmsg_len - cmsg_hdr_len)
                             : 0;
         /* cmsg_len includes header + padding; bound the payload by the space
          * actually present and by CMSG_SPACE for one int per fd. */
@@ -165,9 +174,8 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
             span = control_len -
                    (size_t)(chdr - (const unsigned char *)msg.msg_control);
         }
-        size_t fds_present = (span >= sizeof(struct cmsghdr))
-                                 ? (span - sizeof(struct cmsghdr)) / sizeof(int)
-                                 : 0;
+        size_t fds_present =
+            (span >= cmsg_hdr_len) ? (span - cmsg_hdr_len) / sizeof(int) : 0;
         size_t num_fds = (hdr_sz / sizeof(int));
         if (num_fds > fds_present)
             num_fds = fds_present;
@@ -177,17 +185,6 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
         }
 
         int *fds = (int *)CMSG_DATA(cmsg);
-        if (RBIPC_UNLIKELY((msg.msg_flags & MSG_CTRUNC) != 0)) {
-            for (size_t i = 0; i < copy_count; ++i) {
-                if (rbipc_is_valid_fd(out_fds[i])) {
-                    close(out_fds[i]);
-                    out_fds[i] = -1;
-                }
-            }
-            *out_count = 0;
-            return RBIPC_ERR_OVERFLOW;
-        }
-
         if (!found_rights) {
             /* First (and only) SCM_RIGHTS block we honor. */
             found_rights = true;

@@ -224,7 +224,7 @@
     - Tests: revive dead NULL-waiters sub-test in `test_unit_sync.c:86`, replace `{}` with `{0}`, add `-EINTR` & deadline-overflow tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [x] **5.3** `fix(core,io,audit): fix Zero-Trust SoA recovery hangs, release lease guard, batch stale-ticket deadlock, FAA shutdown deadlock, and WAIT_FREE+ISOLATED` — Commit: `_landing_`
+- [x] **5.3** `fix(core,io,audit): fix Zero-Trust SoA recovery hangs, release lease guard, batch stale-ticket deadlock, FAA shutdown deadlock, and WAIT_FREE+ISOLATED` — Commit: `6f40efd`
   - **Pre-Turn**: Capture pre-iteration tests + `bench_librbipc_isolated` (1P-1C & 2P-2C).
   - **Implementation**:
     - `src/audit/rbipc_audit.c/.h`: mirror `soa_seqs[idx]` (+ CXL `clwb`/`clwb_fence`) on every recovery/poison/lease-revocation; fix `rbipc_audit_check_and_heal_ticket_hole()` packed `slot->state` check; use `le32toh`/`le64toh`.
@@ -236,7 +236,7 @@
     - Tests: add Zero-Trust+SoA, `TRUSTED|SOA` unpacked (`soa_lens`), `abort_write`+SoA, `get_slot_stats`+SoA, MPMC batch contention, `WAIT_FREE|ISOLATED`, `test_e2e_chaos` progress check, and SoA SIMD parity tests.
   - **Post-Turn Gate**: `make CC=gcc clean all test`, `make CC=clang clean all test`, `make asan`, `make tsan`, `make clang-tidy`, and `bench_librbipc_isolated`.
 
-- [ ] **5.4** `fix(ipc,pubsub): fix PubSub wrap-around abort deadlock, seqlock torn reads, NULL-arg hang, SoA/CXL support, and SCM_RIGHTS MSG_CTRUNC FD leak` — Commit: `_pending_`
+- [x] **5.4** `fix(ipc,pubsub): fix PubSub wrap-around abort deadlock, seqlock torn reads, NULL-arg hang, SoA/CXL support, and SCM_RIGHTS MSG_CTRUNC FD leak` — Commit: `_landing_`
   - **Pre-Turn**: Capture pre-iteration `test_unit_pubsub` / `test_unit_ipc` + `bench_librbipc_isolated`.
   - **Implementation**:
     - `src/ipc/rbipc_pubsub.c`: PubSub-specific poison helper for wrap-around `rbipc_publish_abort()`; seqlock pre-write sequence invalidation for tear-free `rbipc_sub_validate()`/`rbipc_sub_read_copy()`; NULL output validation in `rbipc_sub_read()`; `RBIPC_FLAG_SOA` and full `RBIPC_FLAG_CXL` support.
@@ -266,3 +266,15 @@
   - **Pre-Turn**: Verify code/API/benchmark parity against docs.
   - **Implementation**: Reconcile `README.md`, `ARCHITECTURE.md`, `BENCHMARKS.md`, `PROFILING_ANALYSIS.md`, and `CHANGELOG.md` (fix `rbipc_destroy_ring`, 11-line header diagram + `help_slots`/`soa_seqs`/`soa_lens`, SCM_RIGHTS 253, spin count `[8, 64]`, Tier 2 store count, `hdr->futex_waiters`, subsystem count 7, and `[Unreleased]` links).
   - **Post-Turn Gate**: Final full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `inspect_codebase.py`, `bench_librbipc_isolated` with and without `--soa`).
+
+- [ ] **5.8** `refactor(core,memory,io,sync,platform): strip all remaining structural and logical workarounds across src/` — Commit: `_pending_`
+  - **Pre-Turn**: Capture pre-iteration tests & benchmarks.
+  - **Implementation**:
+    - `src/core/rbipc_ring.c` & `rbipc_internal.h`: return exact `int` status from `rbipc_ring_alloc_handle()` (no `NULL` -> `RBIPC_ERR_NOMEM` masking); unify HugeTLB fallback cleanly in `rbipc_create_ex()` (no silent fallback inside `rbipc_shm_create_ex()` that mis-stamps `is_hugetlb`); extract single-source-of-truth `RBIPC_KNOWN_CREATE_FLAGS` and `rbipc_calc_soa_ptrs()`; check `rbipc_shm_seal(fd)` return value properly.
+    - `src/memory/rbipc_vmem.c` & `rbipc_mpk.c`: return `RBIPC_ERR_NOTSUP` from `rbipc_vmem_seal()` when unsupported (remove redundant `rbipc_mseal_available()` workaround); remove dead `ctrl_pkey`.
+    - `src/memory/rbipc_stream.c`: handle `rbipc_abort_write()` return value cleanly in `rbipc_write_stream_timeout()`.
+    - `src/io/rbipc_io.c`: remove bogus 48-iteration lag-spin & ticket-leak in `rbipc_io_complete_read_acquisition()`; call `rbipc_waitfree_cooperative_help(ring)` in `rbipc_io_handle_read_backoff()`.
+    - `src/io/rbipc_dma.c`: replace hardcoded `/dev/dsa/wq0.0` with `/dev/dsa/wq*` enumeration; replace arbitrary `10000000U` spin count with monotonic deadline; drop unused fn-ptr wrapper & dead `rbipc_dma_movdir64b`.
+    - `src/platform/rbipc_hardware.h/.c`: remove dead Skylake/Kaby Lake CPUID model macros; use `rbipc_clock_monotonic_ns()` in `rbipc_detect_tsc_ticks_per_ns()`.
+    - `src/sync/rbipc_uintr.c/.h`: align `rbipc_uintr_available()` and Doxygen with actual implementation (return `false` until full UITT registration is wired).
+  - **Post-Turn Gate**: Full verification matrix (`gcc`, `clang`, `asan`, `tsan`, `clang-tidy`, `bench_librbipc_isolated` with and without `--soa`).

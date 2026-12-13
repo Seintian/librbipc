@@ -525,6 +525,72 @@ static void test_pubsub_wait_policies(void) {
     rbipc_detach(ring);
 }
 
+static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
+    /* 1. Wrap-around rbipc_publish_abort + seqlock invalidation + NULL args */
+    rbipc_ring_t *ring = NULL;
+    assert(rbipc_create_ex(NULL, 4, 64, RBIPC_SHM_ANON | RBIPC_FLAG_SOA, 0,
+                           &ring) == RBIPC_OK);
+    rbipc_sub_t *sub = NULL;
+    assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
+
+    /* NULL output args must return RBIPC_ERR_INVAL immediately (not hang) */
+    const void *buf = NULL;
+    uint32_t len = 0;
+    uint64_t seq = 0;
+    assert(rbipc_sub_read(sub, UINT64_MAX, NULL, &len, &seq) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, NULL, &seq) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_sub_read(sub, UINT64_MAX, &buf, &len, NULL) ==
+           RBIPC_ERR_INVAL);
+
+    /* Fill one full lap (4 messages) so slot 0..3 hold sequences 1..4 */
+    for (int i = 0; i < 4; ++i) {
+        char msg[16];
+        snprintf(msg, sizeof(msg), "lap0_%d", i);
+        assert(rbipc_publish(ring, msg, (uint32_t)strlen(msg) + 1) == RBIPC_OK);
+        assert(rbipc_sub_poll(sub, &buf, &len, &seq) == RBIPC_OK);
+        assert(seq == (uint64_t)i);
+        assert(rbipc_sub_validate(sub, seq) == true);
+    }
+
+    /* Second lap (ticket 4 -> slot 0): reserve must immediately invalidate
+     * seq 0 for seqlock readers BEFORE payload write! */
+    void *wbuf = NULL;
+    uint64_t wticket = 0;
+    assert(rbipc_publish_reserve(ring, 16, &wbuf, &wticket) == RBIPC_OK);
+    assert(wticket == 4);
+    assert(rbipc_sub_validate(sub, 0) == false);
+
+    /* Abort wrapped ticket 4: subscriber MUST observe RBIPC_ERR_POISONED (not
+     * deadlock on RBIPC_ERR_EMPTY) */
+    assert(rbipc_publish_abort(ring, wticket) == RBIPC_OK);
+    assert(rbipc_sub_poll(sub, &buf, &len, &seq) == RBIPC_ERR_POISONED);
+    assert(seq == 4);
+
+    /* Subsequent publish on ticket 5 works cleanly via rbipc_sub_read_copy */
+    assert(rbipc_publish(ring, "after_abort", 12) == RBIPC_OK);
+    char copy_buf[32] = {0};
+    assert(rbipc_sub_read_copy(sub, copy_buf, sizeof(copy_buf), &len, &seq) ==
+           RBIPC_OK);
+    assert(seq == 5 && len == 12 && strcmp(copy_buf, "after_abort") == 0);
+
+    rbipc_sub_destroy(sub);
+    rbipc_detach(ring);
+
+    /* 2. TRUSTED | PACKED | SOA PubSub roundtrip */
+    assert(rbipc_create_ex(NULL, 8, 64,
+                           RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED |
+                               RBIPC_FLAG_PACKED | RBIPC_FLAG_SOA,
+                           0, &ring) == RBIPC_OK);
+    assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
+    assert(rbipc_publish(ring, "soa_pubsub", 11) == RBIPC_OK);
+    assert(rbipc_sub_poll(sub, &buf, &len, &seq) == RBIPC_OK);
+    assert(seq == 0 && len == 11 && memcmp(buf, "soa_pubsub", 11) == 0);
+    rbipc_sub_destroy(sub);
+    rbipc_detach(ring);
+}
+
 int main(void) {
     printf("[test_unit_pubsub] Running 1-to-N multicast publish-subscribe "
            "tests...\n");
@@ -536,6 +602,7 @@ int main(void) {
     test_pubsub_packed_multicast();
     test_pubsub_zero_copy_and_abort();
     test_pubsub_wait_policies();
+    test_pubsub_wrap_abort_seqlock_and_soa();
     printf("[test_unit_pubsub] All tests passed successfully.\n");
     return 0;
 }

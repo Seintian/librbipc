@@ -137,7 +137,8 @@ RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_sub_create_ex(
     rbipc_ring_t *ring, bool from_oldest, rbipc_sub_t **out_sub);
 
 /**
- * @brief Create a subscriber handle starting from the oldest available message.
+ * @brief Create a subscriber handle starting from the current published head
+ * (equivalent to `rbipc_sub_create_ex(ring, false, out_sub)`).
  *
  * @param[in]  ring    Ring buffer instance.
  * @param[out] out_sub Pointer to receive the allocated subscriber handle.

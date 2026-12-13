@@ -1664,12 +1664,6 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write_batch(
  * @details Claims up to @p count contiguous committed slots in a single atomic
  * claim.
  *
- * @brief Acquire a batch of committed messages for reading (Zero-Copy, B-Queue
- * Batching).
- *
- * @details Claims up to @p count contiguous committed slots in a single atomic
- * claim.
- *
  * @param[in,out] ring         Ring buffer handle.
  * @param[in]     count        Maximum number of messages to acquire.
  * @param[out]    rovecs       Caller-provided array of at least @p count vector
@@ -1774,9 +1768,8 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_batch(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p dst or @p src is NULL.
  */
-RBIPC_API RBIPC_LEAF int rbipc_stream_copy(void *RBIPC_RESTRICT dst,
-                                           const void *RBIPC_RESTRICT src,
-                                           size_t size);
+RBIPC_API RBIPC_NODISCARD RBIPC_LEAF int rbipc_stream_copy(
+    void *RBIPC_RESTRICT dst, const void *RBIPC_RESTRICT src, size_t size);
 
 /**
  * @brief Reserve a slot, copy payload via non-temporal streaming stores, and
@@ -1983,8 +1976,7 @@ RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_hugetlb(
  * @return true if HugeTLB 2MB pages can be allocated in the current
  * kernel/container, false otherwise.
  */
-RBIPC_API RBIPC_NODISCARD RBIPC_PURE RBIPC_LEAF bool
-rbipc_shm_hugetlb_available(void);
+RBIPC_API RBIPC_NODISCARD RBIPC_LEAF bool rbipc_shm_hugetlb_available(void);
 
 /**
  * @brief Collect a point-in-time snapshot of ring buffer telemetry metrics.
@@ -2221,16 +2213,6 @@ RBIPC_API RBIPC_NODISCARD int rbipc_uring_register_ring(
     const rbipc_ring_t *ring, int uring_fd);
 
 /**
- * @brief Creates an optimized io_uring instance pre-bound to the ring's fixed
- * memory buffers.
- *
- * @param[in]  ring         Attached ring buffer handle (or NULL).
- * @param[in]  entries      Submission queue entry count (power of two).
- * @param[in]  flags        io_uring setup flags (e.g. IORING_SETUP_SQPOLL).
- * @param[out] out_uring_fd Pointer receiving created io_uring file descriptor.
- * @return @ref RBIPC_OK on success, error code otherwise.
- */
-/**
  * @struct rbipc_uring_ring_info_t
  * @brief Kernel-returned io_uring SQ/CQ geometry and mmap offsets.
  */
@@ -2259,6 +2241,16 @@ RBIPC_API RBIPC_NODISCARD int rbipc_uring_create_ex(
     const rbipc_ring_t *ring, unsigned int entries, uint32_t flags,
     int *out_uring_fd, rbipc_uring_ring_info_t *out_info);
 
+/**
+ * @brief Creates an optimized io_uring instance pre-bound to the ring's fixed
+ * memory buffers.
+ *
+ * @param[in]  ring         Attached ring buffer handle (or NULL).
+ * @param[in]  entries      Submission queue entry count (power of two).
+ * @param[in]  flags        io_uring setup flags (e.g. IORING_SETUP_SQPOLL).
+ * @param[out] out_uring_fd Pointer receiving created io_uring file descriptor.
+ * @return @ref RBIPC_OK on success, error code otherwise.
+ */
 RBIPC_API RBIPC_NODISCARD int rbipc_uring_create(const rbipc_ring_t *ring,
                                                  unsigned int entries,
                                                  uint32_t flags,
