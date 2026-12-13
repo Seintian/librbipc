@@ -11,37 +11,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build & Test (${{ matrix.compiler }})
+  compiler-cstd-matrix:
+    name: ${{ matrix.cc }} (C99 → C2y Matrix)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        compiler: [gcc, clang]
+        include:
+          - cc: gcc-12
+            pkg: gcc-12
+            run_bench: false
+          - cc: gcc-13
+            pkg: gcc-13
+            run_bench: false
+          - cc: gcc-14
+            pkg: gcc-14
+            run_bench: true
+          - cc: clang-17
+            pkg: clang-17 llvm-17
+            run_bench: false
+          - cc: clang-18
+            pkg: clang-18 llvm-18
+            run_bench: false
+          - cc: clang-19
+            pkg: clang-19 llvm-19
+            run_bench: true
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Toolchain & Dependencies
+      - name: Install Compiler Toolchain
         run: |
           sudo apt-get update
-          if [ "${{ matrix.compiler }}" = "clang" ]; then
-            sudo apt-get install -y clang llvm pkg-config
-          else
-            sudo apt-get install -y gcc pkg-config
-          fi
+          sudo apt-get install -y --no-install-recommends ${{ matrix.pkg }} pkg-config python3
+          ${{ matrix.cc }} --version
 
-      - name: Build All Targets
-        run: make CC=${{ matrix.compiler }} clean all
+      - name: Sweep All Supported ISO C Standards (C99 / C11 / C17 / C23 / C2y)
+        run: make CC=${{ matrix.cc }} test-cstd-matrix
 
-      - name: Execute Full Test Suite (Latest Supported Standard)
-        run: make CC=${{ matrix.compiler }} test
-
-      - name: Verify ISO C99 & C11 Layered Compatibility
+      - name: Build Default (Latest Standard) & Verify Public ABI Parity
         run: |
-          make CC=${{ matrix.compiler }} CSTD=-std=c99 clean all test
-          make CC=${{ matrix.compiler }} CSTD=-std=c11 clean all test
-          make CC=${{ matrix.compiler }} clean all
+          make CC=${{ matrix.cc }} clean all
+          python3 scripts/inspect_codebase.py
 
       - name: Verify Installation & Pkg-Config
         run: |
@@ -60,11 +71,90 @@ jobs:
           test ! -f /tmp/rbipc_inst/usr/local/lib/librbipc.so
 
       - name: Validate Benchmark Target
-        run: make CC=${{ matrix.compiler }} bench-laptop-powersave
+        if: matrix.run_bench
+        run: make CC=${{ matrix.cc }} bench-laptop-powersave
+
+  musl-alpine:
+    name: Alpine / musl libc (GCC & Clang, C99 → C2y)
+    runs-on: ubuntu-latest
+    container:
+      image: alpine:latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install musl Toolchains
+        run: |
+          apk add --no-cache bash gcc clang llvm musl-dev make linux-headers pkgconf python3 util-linux
+
+      - name: Sweep ISO C Standards on musl (GCC)
+        run: |
+          make CC=gcc test-cstd-matrix
+          python3 scripts/inspect_codebase.py
+
+      - name: Sweep ISO C Standards on musl (Clang)
+        run: |
+          make CC=clang test-cstd-matrix
+          python3 scripts/inspect_codebase.py
+
+  cpp-header-compat:
+    name: C++20 extern "C" Public Header Interop
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cc: gcc
+            cxx: g++
+            pkg: gcc g++
+          - cc: clang
+            cxx: clang++
+            pkg: clang llvm
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install C & C++ Toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.pkg }}
+
+      - name: Verify C++20 Public Header Compatibility (${{ matrix.cxx }})
+        run: |
+          make CC=${{ matrix.cc }} clean lib/librbipc.a
+          ${{ matrix.cxx }} -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat <<'EOF'
+          #include "rbipc.h"
+          #include "rbipc_ipc.h"
+          #include "rbipc_pubsub.h"
+          #include <cassert>
+          static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE);
+          static_assert(alignof(rbipc_slot_t) == RBIPC_CACHE_LINE);
+          static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0);
+          int main() {
+              rbipc_ring_t *r = nullptr;
+              assert(rbipc_create(nullptr, 16, 64, &r) == RBIPC_OK && r != nullptr);
+              const char msg[] = "cpp20-interop-ok";
+              assert(rbipc_write(r, msg, sizeof(msg)) == RBIPC_OK);
+              char out[64] = {};
+              uint32_t len = 0;
+              assert(rbipc_read(r, out, sizeof(out), &len) == RBIPC_OK && len == sizeof(msg));
+              rbipc_sub_t *s = nullptr;
+              assert(rbipc_sub_create(r, &s) == RBIPC_OK && s != nullptr);
+              rbipc_sub_destroy(s);
+              assert(rbipc_detach(r) == RBIPC_OK);
+              return 0;
+          }
+          EOF
+          /tmp/rbipc_cpp_compat
+          rm -f /tmp/rbipc_cpp_compat
 
   sanitizers:
-    name: Sanitizers (ASan, UBSan, TSan)
+    name: Sanitizers — ASan, UBSan, TSan (${{ matrix.compiler }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -72,16 +162,20 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc pkg-config
+          if [ "${{ matrix.compiler }}" = "clang" ]; then
+            sudo apt-get install -y --no-install-recommends clang llvm pkg-config
+          else
+            sudo apt-get install -y --no-install-recommends gcc pkg-config
+          fi
 
       - name: Run AddressSanitizer & UndefinedBehaviorSanitizer
-        run: make asan
+        run: make CC=${{ matrix.compiler }} asan
 
       - name: Run ThreadSanitizer
-        run: make tsan
+        run: make CC=${{ matrix.compiler }} tsan
 
   code-quality:
-    name: Code Quality & Coverage
+    name: Code Quality, Static Analysis & Coverage
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -90,7 +184,7 @@ jobs:
       - name: Install Analysis Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc clang-format clang-tidy python3
+          sudo apt-get install -y --no-install-recommends gcc clang-format clang-tidy python3
 
       - name: Verify Code Formatting
         run: clang-format --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tools/*.c benchmarks/*.c benchmarks/*.h benchmarks/*/*.c benchmarks/*/*.h
