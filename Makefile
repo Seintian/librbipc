@@ -88,7 +88,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -266,11 +266,13 @@ valgrind: $(STATIC_LIB) $(BINDIR)/core/test_unit_lifecycle $(BINDIR)/io/test_io_
 		exit 1; \
 	fi
 
+CLANG_TIDY ?= clang-tidy
+
 clang-tidy:
 	@echo "=================================================="
 	@echo "           Running Clang-Tidy Static Analysis     "
 	@echo "=================================================="
-	clang-tidy --config-file=.clang-tidy $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
+	$(CLANG_TIDY) --config-file=.clang-tidy $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
 	@echo "Clang-Tidy analysis passed with 0 errors."
 
 compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
@@ -335,6 +337,15 @@ docker-musl: docker-musl-image
 	@RBIPC_DOCKER_IMAGE=$(MUSL_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
 		'make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix'
 
+FEDORA_DOCKER_IMAGE ?= librbipc-fedora
+
+docker-fedora-image:
+	@docker build -f Dockerfile.fedora -t $(FEDORA_DOCKER_IMAGE) .
+
+docker-fedora: docker-fedora-image
+	@RBIPC_DOCKER_IMAGE=$(FEDORA_DOCKER_IMAGE) ./scripts/docker_build.sh bash -c \
+		'make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix'
+
 docker-asan: docker-image
 	@./scripts/docker_build.sh make asan
 
@@ -345,7 +356,14 @@ docker-clang-tidy: docker-image
 	@./scripts/docker_build.sh make clang-tidy
 
 docker-cpp-compat: docker-image
-	@./scripts/docker_build.sh bash -c 'make clean lib/librbipc.a LTO_FLAGS= && printf "%s\n" "#include \"rbipc.h\"" "#include \"rbipc_ipc.h\"" "#include \"rbipc_pubsub.h\"" "#include <cassert>" "static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE);" "static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0);" "int main() { rbipc_ring_t *r = nullptr; assert(rbipc_create(nullptr, 16, 64, &r) == RBIPC_OK && r != nullptr); const char msg[] = \"cpp-ok\"; assert(rbipc_write(r, msg, sizeof(msg)) == RBIPC_OK); char out[64] = {}; uint32_t len = 0; assert(rbipc_read(r, out, sizeof(out), &len) == RBIPC_OK && len == sizeof(msg)); rbipc_sub_t *s = nullptr; assert(rbipc_sub_create(r, &s) == RBIPC_OK && s != nullptr); rbipc_sub_destroy(s); assert(rbipc_detach(r) == RBIPC_OK); return 0; }" | g++ -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - -x none lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat && /tmp/rbipc_cpp_compat && rm -f /tmp/rbipc_cpp_compat && echo "[docker-cpp-compat] C++20 extern \"C\" header check passed."'
+	@./scripts/docker_build.sh bash -c 'set -e; make clean lib/librbipc.a LTO_FLAGS=; \
+		for cc in gcc clang; do \
+			printf "%s\n" "#include <stdatomic.h>" "#include \"rbipc.h\"" "#include \"rbipc_ipc.h\"" "#include \"rbipc_pubsub.h\"" "int main(void){ atomic_bool b = 0; rbipc_slot_t s; (void)b; (void)s; return 0; }" | $$cc -std=gnu99 -Wall -Wextra -Werror -Iinclude -fsyntax-only -x c -; \
+		done; \
+		for std in c++11 c++14 c++17 c++20 c++23; do \
+			printf "%s\n" "#include \"rbipc.h\"" "#include \"rbipc_ipc.h\"" "#include \"rbipc_pubsub.h\"" "static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE, \"slot\");" "int main() { return 0; }" | g++ -std=$$std -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only -x c++ -; \
+		done; \
+		printf "%s\n" "#include \"rbipc.h\"" "#include \"rbipc_ipc.h\"" "#include \"rbipc_pubsub.h\"" "#include <cassert>" "static_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE);" "static_assert(sizeof(rbipc_shm_header_t) % RBIPC_CACHE_LINE == 0);" "int main() { rbipc_ring_t *r = nullptr; assert(rbipc_create(nullptr, 16, 64, &r) == RBIPC_OK && r != nullptr); const char msg[] = \"cpp-ok\"; assert(rbipc_write(r, msg, sizeof(msg)) == RBIPC_OK); char out[64] = {}; uint32_t len = 0; assert(rbipc_read(r, out, sizeof(out), &len) == RBIPC_OK && len == sizeof(msg)); rbipc_sub_t *s = nullptr; assert(rbipc_sub_create(r, &s) == RBIPC_OK && s != nullptr); rbipc_sub_destroy(s); assert(rbipc_detach(r) == RBIPC_OK); return 0; }" | g++ -std=c++20 -Wall -Wextra -Werror -Iinclude -x c++ - -x none lib/librbipc.a -pthread -lm -o /tmp/rbipc_cpp_compat && /tmp/rbipc_cpp_compat && rm -f /tmp/rbipc_cpp_compat && echo "[docker-cpp-compat] gnu99 namespace + C++11-C++23 extern \"C\" checks passed."'
 
 docker-shell: docker-image
 	@./scripts/docker_build.sh bash

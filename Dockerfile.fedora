@@ -1,0 +1,19 @@
+# Bleeding-edge ISO C2y (working C26 draft) verification image for librbipc.
+# Exercises GCC 16+ and Clang 23+ with <stdcountof.h> (countof), C23
+# unreachable(), and C2y N3353 (-Werror,-Wdeprecated-octal-literals).
+FROM fedora:latest
+
+RUN dnf install -y \
+        gcc \
+        gcc-c++ \
+        clang \
+        llvm \
+        make \
+        pkgconf-pkg-config \
+        python3 \
+        util-linux \
+    && dnf clean all
+
+WORKDIR /work
+
+CMD ["bash", "-c", "make CC=gcc test-cstd-matrix && make CC=clang test-cstd-matrix"]

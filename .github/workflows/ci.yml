@@ -13,7 +13,7 @@ concurrency:
 jobs:
   compiler-cstd-matrix:
     name: ${{ matrix.cc }} (C99 → C2y Matrix)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -97,9 +97,34 @@ jobs:
           make CC=clang test-cstd-matrix
           python3 scripts/inspect_codebase.py
 
+  fedora-c2y:
+    name: Fedora Bleeding-Edge C2y (GCC & Clang, <stdcountof.h> / N3353)
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Bleeding-Edge Toolchains
+        run: |
+          dnf install -y gcc clang llvm make pkgconf-pkg-config python3 util-linux
+          gcc --version | head -n 1
+          clang --version | head -n 1
+
+      - name: Sweep ISO C Standards on Fedora (GCC)
+        run: |
+          make CC=gcc test-cstd-matrix
+          python3 scripts/inspect_codebase.py
+
+      - name: Sweep ISO C Standards on Fedora (Clang)
+        run: |
+          make CC=clang test-cstd-matrix
+          python3 scripts/inspect_codebase.py
+
   cpp-header-compat:
-    name: C++20 extern "C" Public Header Interop
-    runs-on: ubuntu-latest
+    name: C++11–C++23 & gnu99 Public Header Interop
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +143,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ${{ matrix.pkg }}
+
+      - name: Verify Public Header Namespace Cleanliness (-std=gnu99 + <stdatomic.h>)
+        run: |
+          printf '#include <stdatomic.h>\n#include "rbipc.h"\n#include "rbipc_ipc.h"\n#include "rbipc_pubsub.h"\nint main(void) { atomic_bool b = 0; rbipc_slot_t s; (void)b; (void)s; return 0; }\n' \
+            | ${{ matrix.cc }} -std=gnu99 -Wall -Wextra -Werror -Iinclude -fsyntax-only -x c -
+
+      - name: Verify C++11–C++23 Public Header Syntax (${{ matrix.cxx }})
+        run: |
+          for std in c++11 c++14 c++17 c++20 c++23; do
+            printf '#include "rbipc.h"\n#include "rbipc_ipc.h"\n#include "rbipc_pubsub.h"\nstatic_assert(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE, "slot");\nint main() { return 0; }\n' \
+              | ${{ matrix.cxx }} -std=${std} -Wall -Wextra -Wpedantic -Werror -Iinclude -fsyntax-only -x c++ -
+          done
 
       - name: Verify C++20 Public Header Compatibility (${{ matrix.cxx }})
         run: |
@@ -150,7 +187,7 @@ jobs:
 
   sanitizers:
     name: Sanitizers — ASan, UBSan, TSan (${{ matrix.compiler }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +213,7 @@ jobs:
 
   code-quality:
     name: Code Quality, Static Analysis & Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -184,13 +221,13 @@ jobs:
       - name: Install Analysis Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc clang-format clang-tidy python3
+          sudo apt-get install -y --no-install-recommends gcc clang-format-19 clang-tidy-19 python3
 
       - name: Verify Code Formatting
-        run: clang-format --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tools/*.c benchmarks/*.c benchmarks/*.h benchmarks/*/*.c benchmarks/*/*.h
+        run: clang-format-19 --dry-run --Werror include/*.h src/*/*.c src/*/*.h tests/*/*.c tools/*.c benchmarks/*.c benchmarks/*.h benchmarks/*/*.c benchmarks/*/*.h
 
       - name: Run Clang-Tidy Static Analysis
-        run: make clang-tidy
+        run: make CLANG_TIDY=clang-tidy-19 clang-tidy
 
       - name: Generate Code Coverage
         run: make coverage
