@@ -27,6 +27,10 @@ if [ -n "${RBIPC_DOCKERFILE:-}" ]; then
     DOCKERFILE="${RBIPC_DOCKERFILE}"
 elif [ "${IMAGE}" = "librbipc-qemu" ]; then
     DOCKERFILE="Dockerfile.qemu"
+elif [ "${IMAGE}" = "librbipc-musl" ]; then
+    DOCKERFILE="Dockerfile.musl"
+elif [ "${IMAGE}" = "librbipc-fedora" ]; then
+    DOCKERFILE="Dockerfile.fedora"
 else
     DOCKERFILE="Dockerfile"
 fi

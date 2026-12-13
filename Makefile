@@ -6,25 +6,39 @@ CC ?= gcc
 ifeq ($(findstring clang,$(CC)),clang)
   CLANG_SUFFIX := $(patsubst clang%,%,$(notdir $(CC)))
   ifeq ($(origin AR),default)
-    AR = $(shell command -v llvm-ar$(CLANG_SUFFIX) 2>/dev/null || command -v llvm-ar 2>/dev/null || echo ar)
+    AR := $(shell command -v llvm-ar$(CLANG_SUFFIX) 2>/dev/null || command -v llvm-ar 2>/dev/null || echo ar)
   endif
   AR ?= $(shell command -v llvm-ar$(CLANG_SUFFIX) 2>/dev/null || command -v llvm-ar 2>/dev/null || echo ar)
-  LTO_FLAGS ?= -flto
+  ifeq ($(origin LTO_FLAGS),undefined)
+    LTO_FLAGS := $(shell \
+      if echo 'int rbipc_lto_probe(void){return 0;}' | $(CC) -flto -c -x c - -o /dev/null >/dev/null 2>&1; then \
+        echo -flto; \
+      fi)
+  endif
 else
   GCC_SUFFIX := $(patsubst gcc%,%,$(notdir $(CC)))
   ifeq ($(origin AR),default)
-    AR = $(shell command -v gcc-ar$(GCC_SUFFIX) 2>/dev/null || command -v gcc-ar 2>/dev/null || echo ar)
+    AR := $(shell command -v gcc-ar$(GCC_SUFFIX) 2>/dev/null || command -v gcc-ar 2>/dev/null || echo ar)
   endif
   AR ?= $(shell command -v gcc-ar$(GCC_SUFFIX) 2>/dev/null || command -v gcc-ar 2>/dev/null || echo ar)
-  LTO_FLAGS ?= -flto=auto
+  ifeq ($(origin LTO_FLAGS),undefined)
+    LTO_FLAGS := $(shell \
+      for f in -flto=auto -flto; do \
+        if echo 'int rbipc_lto_probe(void){return 0;}' | $(CC) $$f -c -x c - -o /dev/null >/dev/null 2>&1; then \
+          echo $$f; break; \
+        fi; \
+      done)
+  endif
 endif
 
 # Always prefer the latest ISO C standard supported by $(CC):
 # C2y (working C26 draft) -> C23 -> C2x -> C17 -> C11 -> C99
-CSTD ?= $(shell \
-	for s in -std=c2y -std=c23 -std=c2x -std=c17 -std=c11 -std=c99; do \
-		if echo '' | $(CC) $$s -E -x c - >/dev/null 2>&1; then echo $$s; break; fi; \
-	done)
+ifeq ($(origin CSTD),undefined)
+  CSTD := $(shell \
+    for s in -std=c2y -std=c23 -std=c2x -std=c17 -std=c11 -std=c99; do \
+      if echo '' | $(CC) $$s -E -x c - >/dev/null 2>&1; then echo $$s; break; fi; \
+    done)
+endif
 ifeq ($(strip $(CSTD)),)
   $(error librbipc requires at least an ISO C99-capable compiler)
 endif
