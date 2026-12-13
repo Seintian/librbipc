@@ -14,6 +14,7 @@
 #include "rbipc_hardware.h"
 #include "rbipc_arch.h"
 #include "rbipc_dma.h"
+#include "rbipc_math.h"
 #include "rbipc_sync.h"
 
 #include <errno.h>
@@ -159,10 +160,11 @@ static uint32_t rbipc_detect_spin_count(void) {
 static size_t rbipc_detect_stream_threshold(size_t l2, size_t l3) {
     size_t st = 0;
     if (l3 > 0) {
-        if (l3 > SIZE_MAX / RBIPC_L3_FRACTION_NUM) {
+        size_t scaled = 0;
+        if (RBIPC_CKD_MUL(&scaled, l3, (size_t)RBIPC_L3_FRACTION_NUM)) {
             st = (l3 / RBIPC_L3_FRACTION_DEN) * RBIPC_L3_FRACTION_NUM;
         } else {
-            st = (l3 * RBIPC_L3_FRACTION_NUM) / RBIPC_L3_FRACTION_DEN;
+            st = scaled / RBIPC_L3_FRACTION_DEN;
         }
     } else if (l2 > 0) {
         st = l2;

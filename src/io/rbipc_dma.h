@@ -138,7 +138,7 @@ extern "C" {
  * layout.
  */
 typedef struct rbipc_dma_desc {
-    _Alignas(RBIPC_DSA_DESC_SIZE) uint32_t
+    alignas(RBIPC_DSA_DESC_SIZE) uint32_t
         pasid_flags;          /**< Bytes 0..3: PASID[19:0], rsvd, priv */
     uint16_t flags_lo;        /**< Bytes 4..5: Operation flags [15:0] */
     uint8_t flags_hi;         /**< Byte  6:    Operation flags [23:16] */
@@ -170,7 +170,7 @@ static_assert(offsetof(rbipc_dma_desc_t, xfer_size) == 32U,
  *        hardware when an operation completes.
  */
 typedef struct rbipc_dma_completion {
-    _Alignas(32) _Atomic uint8_t
+    alignas(32) _Atomic uint8_t
         status;          /**< Completion status (0x01 = success, else error) */
     uint8_t reserved[7]; /**< Reserved */
     uint64_t bytes_completed; /**< Bytes successfully transferred */

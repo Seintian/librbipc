@@ -15,6 +15,7 @@
 #include "rbipc.h"
 #include "rbipc_vmem.h"
 #include "rbipc_attr.h"
+#include "rbipc_math.h"
 #include "rbipc_predicate.h"
 
 #include <errno.h>
@@ -90,7 +91,8 @@ int rbipc_vmem_map_data(int fd, size_t offset, size_t data_size,
                        !out_data_map)) {
         return RBIPC_ERR_INVAL;
     }
-    if (RBIPC_UNLIKELY(data_size > SIZE_MAX / 2U)) {
+    size_t double_size = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_MUL(&double_size, data_size, (size_t)2U))) {
         return RBIPC_ERR_OVERFLOW;
     }
     return rbipc_vmem_map_shared(fd, offset, data_size, out_data_map);
@@ -130,10 +132,10 @@ RBIPC_INLINE int rbipc_vmem_reserve_address_space(
         return RBIPC_OK;
     }
 
-    if (total_size > SIZE_MAX - align) {
+    size_t reserve_size = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_ADD(&reserve_size, total_size, align))) {
         return RBIPC_ERR_OVERFLOW;
     }
-    size_t reserve_size = total_size + align;
     void *raw =
         mmap(NULL, reserve_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (raw == MAP_FAILED) {
@@ -211,21 +213,22 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
                        !out_data_map)) {
         return RBIPC_ERR_INVAL;
     }
-    if (RBIPC_UNLIKELY(data_size > SIZE_MAX / 2U)) {
+    size_t total_size = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_MUL(&total_size, data_size, (size_t)2U))) {
         return RBIPC_ERR_OVERFLOW;
     }
 
     void *anon = NULL;
     size_t hps = rbipc_huge_page_size();
     size_t align = (data_size >= hps) ? hps : rbipc_page_size();
-    int rc = rbipc_vmem_reserve_address_space(2 * data_size, align, &anon);
+    int rc = rbipc_vmem_reserve_address_space(total_size, align, &anon);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         return rc;
     }
 
     rc = rbipc_vmem_bind_mirror_halves(fd, offset, data_size, anon);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-        munmap(anon, 2 * data_size);
+        munmap(anon, total_size);
         return rc;
     }
 
@@ -239,8 +242,10 @@ int rbipc_vmem_map_double(int fd, size_t offset, size_t data_size,
  */
 RBIPC_LEAF
 void rbipc_vmem_unmap_double(void *data_map, size_t data_size) {
-    if (data_map && data_size > 0 && data_size <= SIZE_MAX / 2U) {
-        rbipc_vmem_unmap_tolerate_sealed(data_map, 2 * data_size);
+    size_t total_size = 0;
+    if (data_map && data_size > 0 &&
+        !RBIPC_CKD_MUL(&total_size, data_size, (size_t)2U)) {
+        rbipc_vmem_unmap_tolerate_sealed(data_map, total_size);
     }
 }
 

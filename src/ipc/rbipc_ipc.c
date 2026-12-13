@@ -40,7 +40,7 @@ int rbipc_ipc_send_fds(int socket_fd, const int *fds, size_t count) {
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    _Alignas(struct cmsghdr) char
+    alignas(struct cmsghdr) char
         stack_cmsg[CMSG_SPACE(RBIPC_IPC_STACK_FDS * sizeof(int))] = {};
     char *cmsg_buf = stack_cmsg;
     size_t control_len = CMSG_SPACE(count * sizeof(int));
@@ -115,7 +115,7 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
     msg.msg_iov = &iov;
     msg.msg_iovlen = 1;
 
-    _Alignas(struct cmsghdr) char
+    alignas(struct cmsghdr) char
         cmsg_buf[CMSG_SPACE(RBIPC_IPC_MAX_FDS * sizeof(int))] = {};
     msg.msg_control = cmsg_buf;
     msg.msg_controllen = sizeof(cmsg_buf);

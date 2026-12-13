@@ -65,11 +65,10 @@
  */
 RBIPC_INLINE int rbipc_shm_calc_aligned_slot_size(
     uint32_t slot_size, size_t *RBIPC_RESTRICT out_aligned) {
-    if (slot_size > UINT32_MAX - (RBIPC_CACHE_LINE - 1U)) {
-        return RBIPC_ERR_OVERFLOW;
-    }
-    size_t aligned = rbipc_align_up(slot_size, RBIPC_CACHE_LINE);
-    if (aligned == 0 || aligned > UINT32_MAX) {
+    size_t aligned = 0;
+    if (RBIPC_UNLIKELY(
+            rbipc_align_up_checked(slot_size, RBIPC_CACHE_LINE, &aligned) ||
+            aligned == 0 || aligned > UINT32_MAX)) {
         return RBIPC_ERR_OVERFLOW;
     }
     *out_aligned = aligned;
@@ -105,13 +104,15 @@ RBIPC_INLINE size_t rbipc_shm_effective_align(size_t base_align,
 RBIPC_INLINE int rbipc_shm_calc_data_geometry(
     uint32_t capacity, size_t aligned_slot_size, size_t page_size,
     size_t *RBIPC_RESTRICT out_data_size) {
-    if (aligned_slot_size > SIZE_MAX / capacity) {
+    size_t raw_data_size = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_MUL(&raw_data_size, (size_t)capacity,
+                                     aligned_slot_size))) {
         return RBIPC_ERR_OVERFLOW;
     }
-    size_t raw_data_size = (size_t)capacity * aligned_slot_size;
     size_t align = rbipc_shm_effective_align(page_size, raw_data_size);
-    size_t data_size = rbipc_align_up(raw_data_size, align);
-    if (data_size < raw_data_size) {
+    size_t data_size = 0;
+    if (RBIPC_UNLIKELY(
+            rbipc_align_up_checked(raw_data_size, align, &data_size))) {
         return RBIPC_ERR_OVERFLOW;
     }
     *out_data_size = data_size;
@@ -132,39 +133,39 @@ RBIPC_INLINE int rbipc_shm_calc_data_geometry(
 RBIPC_INLINE int rbipc_shm_calc_metadata_geometry_ex(
     uint32_t capacity, size_t page_size, uint32_t flags,
     size_t *RBIPC_RESTRICT out_data_offset) {
-    if (sizeof(rbipc_slot_t) >
-        (SIZE_MAX - sizeof(rbipc_shm_header_t)) / capacity) {
+    size_t slots_bytes = 0;
+    size_t base_meta = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_MUL(&slots_bytes, (size_t)capacity,
+                                     sizeof(rbipc_slot_t)) ||
+                       RBIPC_CKD_ADD(&base_meta, sizeof(rbipc_shm_header_t),
+                                     slots_bytes))) {
         return RBIPC_ERR_OVERFLOW;
     }
-    size_t help_bytes =
-        (flags & RBIPC_FLAG_WAIT_FREE)
-            ? ((size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t))
-            : 0;
-    size_t soa_bytes = 0;
-    if (flags & RBIPC_FLAG_SOA) {
-        size_t per_slot_soa = sizeof(uint64_t) + sizeof(uint32_t);
-        if (per_slot_soa >
-            (SIZE_MAX - (2UL * (size_t)RBIPC_CACHE_LINE)) / capacity) {
+    if (flags & RBIPC_FLAG_WAIT_FREE) {
+        const size_t help_bytes =
+            (size_t)RBIPC_HELP_MAX_PEERS * sizeof(rbipc_help_slot_t);
+        if (RBIPC_UNLIKELY(RBIPC_CKD_ADD(&base_meta, base_meta, help_bytes))) {
             return RBIPC_ERR_OVERFLOW;
         }
-        size_t seq_bytes = rbipc_align_up((size_t)capacity * sizeof(uint64_t),
-                                          RBIPC_CACHE_LINE);
-        size_t len_bytes = rbipc_align_up((size_t)capacity * sizeof(uint32_t),
-                                          RBIPC_CACHE_LINE);
-        soa_bytes = seq_bytes + len_bytes;
     }
-    size_t base_meta =
-        sizeof(rbipc_shm_header_t) + ((size_t)capacity * sizeof(rbipc_slot_t));
-    if (help_bytes > SIZE_MAX - base_meta) {
-        return RBIPC_ERR_OVERFLOW;
+    if (flags & RBIPC_FLAG_SOA) {
+        size_t raw_seq = 0;
+        size_t raw_len = 0;
+        size_t seq_bytes = 0;
+        size_t len_bytes = 0;
+        if (RBIPC_UNLIKELY(
+                RBIPC_CKD_MUL(&raw_seq, (size_t)capacity, sizeof(uint64_t)) ||
+                RBIPC_CKD_MUL(&raw_len, (size_t)capacity, sizeof(uint32_t)) ||
+                rbipc_align_up_checked(raw_seq, RBIPC_CACHE_LINE, &seq_bytes) ||
+                rbipc_align_up_checked(raw_len, RBIPC_CACHE_LINE, &len_bytes) ||
+                RBIPC_CKD_ADD(&base_meta, base_meta, seq_bytes) ||
+                RBIPC_CKD_ADD(&base_meta, base_meta, len_bytes))) {
+            return RBIPC_ERR_OVERFLOW;
+        }
     }
-    base_meta += help_bytes;
-    if (soa_bytes > SIZE_MAX - base_meta) {
-        return RBIPC_ERR_OVERFLOW;
-    }
-    size_t header_and_slots = base_meta + soa_bytes;
-    size_t data_offset = rbipc_align_up(header_and_slots, page_size);
-    if (data_offset < header_and_slots) {
+    size_t data_offset = 0;
+    if (RBIPC_UNLIKELY(
+            rbipc_align_up_checked(base_meta, page_size, &data_offset))) {
         return RBIPC_ERR_OVERFLOW;
     }
     *out_data_offset = data_offset;
@@ -213,10 +214,11 @@ int rbipc_shm_calc_layout_ex(uint32_t capacity, uint32_t slot_size,
     if (RBIPC_UNLIKELY(rc != RBIPC_OK))
         return rc;
 
-    if (RBIPC_UNLIKELY(data_size > SIZE_MAX - data_offset)) {
+    size_t total_shm_size = 0;
+    if (RBIPC_UNLIKELY(
+            RBIPC_CKD_ADD(&total_shm_size, data_offset, data_size))) {
         return RBIPC_ERR_OVERFLOW;
     }
-    size_t total_shm_size = data_offset + data_size;
 
     layout->capacity = capacity;
     layout->aligned_slot_size = (uint32_t)aligned_slot_size;

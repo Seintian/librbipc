@@ -106,7 +106,7 @@ rbipc_simd_scan_avx512(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
             vtgt = _mm512_add_epi64(vtgt, vstep);
         } else {
             uint32_t mismatch_bits = ((uint32_t)(~match_mask)) & 0xFFU;
-            return avail + (uint32_t)__builtin_ctz(mismatch_bits);
+            return avail + rbipc_ctz_32(mismatch_bits);
         }
     }
 
@@ -182,7 +182,7 @@ rbipc_simd_scan_avx2(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
             vtgt = _mm256_add_epi64(vtgt, vstep);
         } else {
             uint32_t mismatch_bits = (~match_mask) & 0x0FU;
-            return avail + (uint32_t)__builtin_ctz(mismatch_bits);
+            return avail + rbipc_ctz_32(mismatch_bits);
         }
     }
 
@@ -268,7 +268,7 @@ rbipc_simd_scan_avx(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
             vtgt1 = _mm_add_epi64(vtgt1, vstep);
         } else {
             uint32_t mismatch_bits = (~match_mask) & 0x0FU;
-            return avail + (uint32_t)__builtin_ctz(mismatch_bits);
+            return avail + rbipc_ctz_32(mismatch_bits);
         }
     }
 
@@ -329,7 +329,7 @@ rbipc_simd_scan_sse41(const rbipc_slot_t *slots, uint32_t mask, uint64_t t,
             vtgt = _mm_add_epi64(vtgt, vstep);
         } else {
             uint32_t mismatch_bits = (~match_mask) & 0x03U;
-            return avail + (uint32_t)__builtin_ctz(mismatch_bits);
+            return avail + rbipc_ctz_32(mismatch_bits);
         }
     }
 
@@ -543,8 +543,7 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
             vtgt = _mm512_add_epi64(vtgt, vstep);
         } else {
             atomic_thread_fence(memory_order_acquire);
-            return avail +
-                   (uint32_t)__builtin_ctz(((uint32_t)(~match)) & 0xFFU);
+            return avail + rbipc_ctz_32(((uint32_t)(~match)) & 0xFFU);
         }
     }
     atomic_thread_fence(memory_order_acquire);
@@ -591,7 +590,7 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
             vtgt = _mm256_add_epi64(vtgt, vstep);
         } else {
             atomic_thread_fence(memory_order_acquire);
-            return avail + (uint32_t)__builtin_ctz((~match) & 0x0FU);
+            return avail + rbipc_ctz_32((~match) & 0x0FU);
         }
     }
     atomic_thread_fence(memory_order_acquire);

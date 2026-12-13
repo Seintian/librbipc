@@ -19,6 +19,7 @@
 #include "rbipc_arch.h"
 #include "rbipc_attr.h"
 #include "rbipc_futex.h"
+#include "rbipc_math.h"
 #include "rbipc_predicate.h"
 
 #include <errno.h>
@@ -65,9 +66,10 @@ void rbipc_sync_state_init(rbipc_sync_state_t *RBIPC_RESTRICT state,
         state->deadline_ns = 0;
     } else {
         uint64_t now = rbipc_clock_monotonic_ns();
+        uint64_t deadline = 0;
         state->has_deadline = true;
         state->deadline_ns =
-            (timeout_ns > UINT64_MAX - now) ? UINT64_MAX : (now + timeout_ns);
+            RBIPC_CKD_ADD(&deadline, now, timeout_ns) ? UINT64_MAX : deadline;
     }
 }
 

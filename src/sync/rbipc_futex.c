@@ -12,6 +12,7 @@
 #include "rbipc.h"
 #include "rbipc_futex.h"
 #include "rbipc_attr.h"
+#include "rbipc_math.h"
 #include "rbipc_predicate.h"
 
 #include <unistd.h>
@@ -187,20 +188,18 @@ int rbipc_futex_waitv(const struct futex_waitv *waiters,
         clock_gettime(CLOCK_MONOTONIC, &ts);
         uint64_t sec_add = timeout_ns / RBIPC_NSEC_PER_SEC;
         uint64_t nsec_add = timeout_ns % RBIPC_NSEC_PER_SEC;
-        /* Saturate against signed time_t overflow (which yields -EINVAL). */
-        const uint64_t max_add =
-            (ts.tv_sec >= 0) ? (RBIPC_TIME_T_MAX - (uint64_t)ts.tv_sec - 1ULL)
-                             : 0ULL;
-        if (sec_add > max_add) {
+        uint64_t total_nsec = (uint64_t)ts.tv_nsec + nsec_add;
+        uint64_t carry = total_nsec / RBIPC_NSEC_PER_SEC;
+        long final_nsec = (long)(total_nsec % RBIPC_NSEC_PER_SEC);
+        time_t final_sec = 0;
+        if (RBIPC_UNLIKELY(sec_add > RBIPC_TIME_T_MAX - carry ||
+                           RBIPC_CKD_ADD(&final_sec, ts.tv_sec,
+                                         (time_t)(sec_add + carry)))) {
             ts.tv_sec = (time_t)RBIPC_TIME_T_MAX;
             ts.tv_nsec = (long)(RBIPC_NSEC_PER_SEC - 1ULL);
         } else {
-            ts.tv_sec += (time_t)sec_add;
-            ts.tv_nsec += (long)nsec_add;
-            if (ts.tv_nsec >= (long)RBIPC_NSEC_PER_SEC) {
-                ts.tv_sec += 1;
-                ts.tv_nsec -= (long)RBIPC_NSEC_PER_SEC;
-            }
+            ts.tv_sec = final_sec;
+            ts.tv_nsec = final_nsec;
         }
         pts = &ts;
     }

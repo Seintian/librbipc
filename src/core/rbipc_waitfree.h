@@ -56,7 +56,7 @@ enum rbipc_help_op {
  * @brief Cache-aligned cooperative helper slot descriptor in shared memory.
  */
 typedef struct rbipc_help_slot {
-    _Alignas(RBIPC_CACHE_LINE) _Atomic uint64_t
+    alignas(RBIPC_CACHE_LINE) _Atomic uint64_t
         ticket;                   /**< Target ring slot ticket */
     _Atomic uint32_t state;       /**< enum rbipc_help_state */
     _Atomic uint32_t op;          /**< enum rbipc_help_op */

@@ -21,6 +21,39 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if !defined(__cplusplus) && defined(__STDC_VERSION__) &&                      \
+    __STDC_VERSION__ >= 202311L && defined(__has_include)
+#if __has_include(<stdbit.h>)
+#include <stdbit.h>
+#define RBIPC_HAS_STDBIT 1
+#endif
+#if __has_include(<stdckdint.h>)
+#include <stdckdint.h>
+#define RBIPC_HAS_STDCKDINT 1
+#endif
+#endif
+
+/**
+ * @defgroup rbipc_ckd Checked Integer Arithmetic (ISO C23 <stdckdint.h>)
+ * @brief Overflow-checked addition, subtraction, and multiplication.
+ * @details Maps directly to ISO C23 `ckd_add`/`ckd_sub`/`ckd_mul` when
+ * `<stdckdint.h>` is available, falling back to compiler overflow builtins
+ * (`__builtin_{add,sub,mul}_overflow`) on C11/C++20 toolchains.
+ * @{
+ */
+#if defined(RBIPC_HAS_STDCKDINT)
+#define RBIPC_CKD_ADD(res, a, b) ckd_add((res), (a), (b))
+#define RBIPC_CKD_SUB(res, a, b) ckd_sub((res), (a), (b))
+#define RBIPC_CKD_MUL(res, a, b) ckd_mul((res), (a), (b))
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_CKD_ADD(res, a, b) __builtin_add_overflow((a), (b), (res))
+#define RBIPC_CKD_SUB(res, a, b) __builtin_sub_overflow((a), (b), (res))
+#define RBIPC_CKD_MUL(res, a, b) __builtin_mul_overflow((a), (b), (res))
+#else
+#error "librbipc requires ISO C23 <stdckdint.h> or GCC/Clang overflow builtins"
+#endif
+/** @} */
+
 /**
  * @def RBIPC_MAX_POW2_32
  * @brief Maximum 32-bit power-of-two integer ceiling (2^31).
@@ -55,8 +88,9 @@ rbipc_round_up_pow2_32(uint32_t v) {
     if (RBIPC_UNLIKELY(v > RBIPC_MAX_POW2_32)) {
         return 0; /* Overflow */
     }
-
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_bit_ceil(v);
+#elif defined(__GNUC__) || defined(__clang__)
     /*
      * Microarchitectural Optimization: Branchless Conditional Selection (CMOV).
      *
@@ -114,8 +148,9 @@ rbipc_round_up_pow2_64(uint64_t v) {
     if (RBIPC_UNLIKELY(v > RBIPC_MAX_POW2_64)) {
         return 0; /* Overflow */
     }
-
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_bit_ceil(v);
+#elif defined(__GNUC__) || defined(__clang__)
     /* Branchless conditional operand clamping to prevent __builtin_clzll(0)
      * undefined behavior */
     uint64_t sub = (v > 1ULL) ? (v - 1ULL) : 1ULL;
@@ -161,6 +196,26 @@ rbipc_align_up(size_t val, size_t alignment) {
 }
 
 /**
+ * @brief Overflow-checked power-of-two upward alignment.
+ *
+ * @param[in]  val       Base integer value to align.
+ * @param[in]  alignment Power-of-two alignment boundary.
+ * @param[out] out       Receives aligned value when no overflow occurs.
+ *
+ * @return true if alignment overflowed `size_t`, false on success.
+ */
+RBIPC_INLINE RBIPC_NODISCARD bool rbipc_align_up_checked(
+    size_t val, size_t alignment, size_t *RBIPC_RESTRICT out) {
+    RBIPC_ASSUME(alignment > 0 && (alignment & (alignment - 1)) == 0);
+    size_t sum = 0;
+    if (RBIPC_UNLIKELY(RBIPC_CKD_ADD(&sum, val, alignment - 1U))) {
+        return true;
+    }
+    *out = sum & ~(alignment - 1U);
+    return false;
+}
+
+/**
  * @brief Calculate the signed difference between two 64-bit sequence numbers
  * under modular arithmetic.
  *
@@ -191,7 +246,11 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD int64_t rbipc_seq_diff(uint64_t a,
  * @return True if @p v is a power of two, false otherwise.
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_32(uint32_t v) {
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_has_single_bit(v);
+#else
     return (v > 0) && ((v & (v - 1U)) == 0);
+#endif
 }
 
 /**
@@ -202,7 +261,11 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_32(uint32_t v) {
  * @return True if @p v is a power of two, false otherwise.
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_64(uint64_t v) {
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_has_single_bit(v);
+#else
     return (v > 0) && ((v & (v - 1ULL)) == 0);
+#endif
 }
 
 /**
@@ -213,7 +276,9 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD bool rbipc_is_pow2_64(uint64_t v) {
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t
 rbipc_popcount_32(uint32_t v) {
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_count_ones(v);
+#elif defined(__GNUC__) || defined(__clang__)
     return (uint32_t)__builtin_popcount(v);
 #else
     v = v - ((v >> 1U) & 0x55555555U);
@@ -230,7 +295,9 @@ rbipc_popcount_32(uint32_t v) {
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t
 rbipc_popcount_64(uint64_t v) {
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_count_ones(v);
+#elif defined(__GNUC__) || defined(__clang__)
     return (uint32_t)__builtin_popcountll(v);
 #else
     v = v - ((v >> 1ULL) & 0x5555555555555555ULL);
@@ -255,7 +322,9 @@ rbipc_popcount_64(uint64_t v) {
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_32(uint32_t v) {
     RBIPC_ASSUME(v != 0);
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_trailing_zeros(v);
+#elif defined(__GNUC__) || defined(__clang__)
     return (uint32_t)__builtin_ctz(v);
 #else
     return rbipc_popcount_32((v & -v) - 1U);
@@ -273,7 +342,9 @@ RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_32(uint32_t v) {
  */
 RBIPC_INLINE RBIPC_CONST RBIPC_NODISCARD uint32_t rbipc_ctz_64(uint64_t v) {
     RBIPC_ASSUME(v != 0);
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(RBIPC_HAS_STDBIT)
+    return stdc_trailing_zeros(v);
+#elif defined(__GNUC__) || defined(__clang__)
     return (uint32_t)__builtin_ctzll(v);
 #else
     return rbipc_popcount_64((v & -v) - 1ULL);

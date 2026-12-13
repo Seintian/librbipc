@@ -16,6 +16,39 @@
 #ifndef RBIPC_ATTR_H
 #define RBIPC_ATTR_H
 
+/**
+ * @def RBIPC_MAYBE_UNUSED
+ * @brief Standard ISO C23 / C++17 attribute indicating an entity may be unused.
+ */
+#ifndef RBIPC_MAYBE_UNUSED
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201703L)
+#define RBIPC_MAYBE_UNUSED [[maybe_unused]]
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_MAYBE_UNUSED __attribute__((unused))
+#else
+#define RBIPC_MAYBE_UNUSED
+#endif
+#endif
+
+/**
+ * @def RBIPC_NORETURN
+ * @brief Standard ISO C23 / C++11 attribute indicating a function does not
+ * return.
+ */
+#ifndef RBIPC_NORETURN
+#if (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) ||              \
+    (defined(__cplusplus) && __cplusplus >= 201103L)
+#define RBIPC_NORETURN [[noreturn]]
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define RBIPC_NORETURN _Noreturn
+#elif defined(__GNUC__) || defined(__clang__)
+#define RBIPC_NORETURN __attribute__((noreturn))
+#else
+#define RBIPC_NORETURN
+#endif
+#endif
+
 #if defined(__GNUC__) || defined(__clang__)
 
 /**

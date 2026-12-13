@@ -52,9 +52,11 @@
 #define RBIPC_ALIGNAS(x) alignas(x)
 #else
 #include <assert.h>
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
 #include <stdalign.h>
-#include <stdatomic.h>
 #include <stdbool.h>
+#endif
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #define RBIPC_ATOMIC(T) _Atomic(T)
