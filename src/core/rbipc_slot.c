@@ -180,6 +180,7 @@ bool rbipc_slot_poison(rbipc_slot_t *slot, uint64_t ticket) {
             ticket) {
             return false;
         }
+        uint32_t orig_state = state;
         if (atomic_compare_exchange_weak_explicit(
                 &slot->state, &state, RBIPC_SLOT_POISONED, memory_order_release,
                 memory_order_relaxed)) {
@@ -189,6 +190,12 @@ bool rbipc_slot_poison(rbipc_slot_t *slot, uint64_t ticket) {
                     memory_order_release, memory_order_relaxed)) {
                 return true;
             }
+            /* Sequence advanced concurrently; revert POISONED so a recycled
+             * turn is never left corrupted. */
+            uint32_t poisoned_state = RBIPC_SLOT_POISONED;
+            (void)atomic_compare_exchange_strong_explicit(
+                &slot->state, &poisoned_state, orig_state, memory_order_release,
+                memory_order_relaxed);
             return false;
         }
     }
@@ -251,6 +258,16 @@ bool rbipc_slot_recover_dead_consumer_ex(rbipc_slot_t *slot, uint64_t ticket,
                                                      memory_order_relaxed)) {
             return false;
         }
+        /* Re-verify sequence after claiming consumer_pid so a recycled turn
+         * owned by the same PID is never clobbered. */
+        if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+            seq_before) {
+            uint32_t zero_pid = 0;
+            (void)atomic_compare_exchange_strong_explicit(
+                &slot->consumer_pid, &zero_pid, cpid, memory_order_release,
+                memory_order_relaxed);
+            return false;
+        }
         uint64_t next_seq =
             is_packed ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY) : ticket;
         return rbipc_slot_reset_to_vacant_cas(slot, seq_before, next_seq);
@@ -284,6 +301,16 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
             if (!atomic_compare_exchange_strong_explicit(
                     &slot->consumer_pid, &cpid, 0, memory_order_acq_rel,
                     memory_order_relaxed)) {
+                return false;
+            }
+            /* Re-verify sequence after claiming consumer_pid so a recycled turn
+             * owned by the same PID is never clobbered. */
+            if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+                seq_before) {
+                uint32_t zero_pid = 0;
+                (void)atomic_compare_exchange_strong_explicit(
+                    &slot->consumer_pid, &zero_pid, cpid, memory_order_release,
+                    memory_order_relaxed);
                 return false;
             }
             uint64_t next_seq =

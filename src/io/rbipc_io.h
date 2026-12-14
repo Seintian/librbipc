@@ -130,4 +130,14 @@ RBIPC_INLINE void rbipc_io_prefetch_read_next(const rbipc_ring_t *ring,
         RBIPC_PREFETCH_READ, RBIPC_PREFETCH_LOCALITY_LOW);
 }
 
+/**
+ * @brief Internal write commit for cooperative wait-free helpers.
+ *
+ * @details Publishes a slot payload without invoking @ref rbipc_mpk_deny_write
+ *          (which belongs to the reserving thread's PKRU scope) or recursively
+ *          re-entering @ref rbipc_waitfree_cooperative_help().
+ */
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_commit_write_nohelp(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket, uint32_t written_len);
+
 #endif /* RBIPC_IO_H */

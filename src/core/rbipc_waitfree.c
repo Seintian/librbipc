@@ -18,6 +18,7 @@
 
 #include "rbipc.h"
 #include "rbipc_internal.h"
+#include "rbipc_io.h"
 #include "rbipc_audit.h"
 #include "rbipc_mpk.h"
 #include "rbipc_waitfree.h"
@@ -182,7 +183,7 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
                 memcpy(slot_payload, help->inline_staging, len);
             }
         }
-        int c_rc = rbipc_commit_write(ring, ticket, len);
+        int c_rc = rbipc_commit_write_nohelp(ring, ticket, len);
         if (RBIPC_LIKELY(c_rc == RBIPC_OK)) {
             atomic_store_explicit(&help->helper_pid, (uint32_t)ring->cached_pid,
                                   memory_order_relaxed);
@@ -238,6 +239,12 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
         return;
     }
 
+    static RBIPC_THREAD_LOCAL bool s_in_cooperative_help = false;
+    if (RBIPC_UNLIKELY(s_in_cooperative_help)) {
+        return;
+    }
+    s_in_cooperative_help = true;
+
     for (uint32_t i = 0; i < RBIPC_HELP_MAX_PEERS; ++i) {
         rbipc_help_slot_t *help = &ring->help_slots[i];
         uint32_t state =
@@ -270,8 +277,13 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
                                       slot_idx);
         } else if (op == RBIPC_HELP_OP_READ) {
             rbipc_waitfree_help_read(ring, help, seq, tmasked);
+        } else {
+            atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
+                                  memory_order_release);
         }
     }
+
+    s_in_cooperative_help = false;
 }
 
 /**

@@ -463,11 +463,24 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                 uint64_t dummy_t = t;
                 while (!rbipc_slot_is_vacant_any(seq, t, ring->is_packed)) {
                     if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                        seq =
+                            atomic_load_explicit(seq_ptr, memory_order_acquire);
+                        if (rbipc_slot_is_vacant_any(seq, t, ring->is_packed)) {
+                            (void)rbipc_abort_write(ring, t);
+                        }
                         return RBIPC_ERR_SHUTDOWN;
                     }
                     int rc = rbipc_io_handle_write_backoff(
                         ring, &sync_state, hdr, slot, t, timeout_ns, &dummy_t);
                     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+                        if (rc == RBIPC_ERR_SHUTDOWN) {
+                            seq = atomic_load_explicit(seq_ptr,
+                                                       memory_order_acquire);
+                            if (rbipc_slot_is_vacant_any(seq, t,
+                                                         ring->is_packed)) {
+                                (void)rbipc_abort_write(ring, t);
+                            }
+                        }
                         return rc;
                     }
                     seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
@@ -538,9 +551,9 @@ int rbipc_reserve_write_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
     return rbipc_reserve_write_timeout(ring, len, 0, out_buf, ticket);
 }
 
-RBIPC_LEAF
-int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
-                       uint32_t written_len) {
+static int rbipc_commit_write_core(rbipc_ring_t *RBIPC_RESTRICT ring,
+                                   uint64_t ticket, uint32_t written_len,
+                                   bool do_mpk_deny, bool do_help) {
     if (RBIPC_UNLIKELY(
             !ring || !ring->hdr || written_len > ring->cached_slot_size ||
             (ring->is_packed && written_len > RBIPC_PACKED_MAX_LEN))) {
@@ -589,10 +602,10 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
         }
         rbipc_clwb_fence();
     }
-    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+    if (do_mpk_deny && RBIPC_UNLIKELY(ring->is_isolated)) {
         rbipc_mpk_deny_write(ring);
     }
-    if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+    if (do_help && RBIPC_UNLIKELY(ring->is_wait_free)) {
         rbipc_waitfree_cooperative_help(ring);
     }
 
@@ -605,6 +618,18 @@ int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
     rbipc_reactor_signal(ring);
 
     return RBIPC_OK;
+}
+
+RBIPC_LEAF
+int rbipc_commit_write_nohelp(rbipc_ring_t *RBIPC_RESTRICT ring,
+                              uint64_t ticket, uint32_t written_len) {
+    return rbipc_commit_write_core(ring, ticket, written_len, false, false);
+}
+
+RBIPC_LEAF
+int rbipc_commit_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket,
+                       uint32_t written_len) {
+    return rbipc_commit_write_core(ring, ticket, written_len, true, true);
 }
 
 RBIPC_LEAF

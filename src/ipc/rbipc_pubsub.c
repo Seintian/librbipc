@@ -60,6 +60,10 @@ RBIPC_INLINE void rbipc_pubsub_mark_in_progress(rbipc_ring_t *ring,
         atomic_store_explicit(&ring->soa_seqs[idx], in_prog,
                               memory_order_release);
     }
+    /* Seqlock Store-Store barrier: ensure the in-progress sequence marker is
+     * globally visible before subsequent payload writes on weak architectures
+     * (ARM64/RISC-V). */
+    atomic_thread_fence(memory_order_release);
 }
 
 /**

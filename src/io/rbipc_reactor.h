@@ -92,6 +92,10 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_drain(
  */
 RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
     if (RBIPC_UNLIKELY(ring && ring->event_fd >= 0 && ring->hdr)) {
+        /* Dekker Store-Load fence between slot->sequence publication and
+         * checking the NAPI coalescing latch so a concurrent drain() cannot
+         * miss an edge wakeup. */
+        atomic_thread_fence(memory_order_seq_cst);
         uint32_t state = (uint32_t)atomic_load_explicit(
             &ring->hdr->eventfd_waiters, memory_order_relaxed);
         while ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U &&

@@ -263,7 +263,7 @@ static void rbipc_batch_commit_slots(
                                                   RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&slots[idx].sequence, packed,
                                       memory_order_relaxed);
-                atomic_store_explicit(&soa[idx], packed, memory_order_relaxed);
+                atomic_store_explicit(&soa[idx], packed, memory_order_release);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
