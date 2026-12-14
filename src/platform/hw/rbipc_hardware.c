@@ -260,8 +260,8 @@ static void rbipc_hardware_profile_init(void) {
 
 RBIPC_LEAF
 uint64_t rbipc_tsc_freq_khz(void) {
-    (void)rbipc_get_hardware_profile();
-    return (s_tsc_freq_khz > 0) ? s_tsc_freq_khz : 1000000ULL;
+    const rbipc_hardware_profile_t *prof = rbipc_get_hardware_profile();
+    return (prof && s_tsc_freq_khz > 0) ? s_tsc_freq_khz : 1000000ULL;
 }
 
 RBIPC_LEAF
