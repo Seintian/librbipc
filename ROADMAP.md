@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 12 complete (`bb18d9a`, `4f39500`, `7bbed6e`, `583559b`, `a4d8a87`, `163d130`, `81a74ee`, `9a388b4`)
-- **Active Phase**: Phase 13 — SLURM Hardware & Benchmark Harness Performance Remediation
-- **Next Uncompleted Iteration**: `13.1` Thread-local FastForward shadow bounds
+- **Last Landed Commit**: Phase 13 complete (`46463ca`, `fee1e86`, `1492e9c`, `834c184`, plus Phase 13 docs)
+- **Active Phase**: All planned phases (`0`–`13`) complete
+- **Next Uncompleted Iteration**: None
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -471,7 +471,24 @@
 
 ### Phase 13 — SLURM Hardware & Benchmark Harness Performance Remediation
 
-- [/] **13.1** `perf(core,io,batch): move FastForward shadow bounds to thread-local cache to eliminate shared-handle false sharing`
-- [ ] **13.2** `perf(hw,sync,io,batch): warm up spin calibration (floor 32, target 1000 ns) and tune ADAPTIVE UMWAIT window to 2 us`
-- [ ] **13.3** `fix(bench): implement true Batch-32 MPMC, per-thread handles, warmup, and --pin affinity in bench_librbipc_isolated`
-- [ ] **13.4** `docs: record Phase 13 verification (local, QEMU, SLURM i9-14900) and update ROADMAP/CHANGELOG`
+- [x] **13.1** `perf(core,io,batch): move FastForward shadow bounds to thread-local cache to eliminate shared-handle false sharing` — Commit: `fee1e86`
+  - **Implementation**: Added process-unique monotonic `handle_id` in `struct rbipc_ring` (`src/core/rbipc_internal.h`, `src/core/rbipc_ring.c`) and a 4-slot ABA-free `RBIPC_THREAD_LOCAL` shadow cache `rbipc_io_tls_shadow()` in `src/io/rbipc_io.h`, wired into `src/io/rbipc_io.c` and `src/io/rbipc_batch.c`.
+- [x] **13.2** `perf(hw,sync,io,batch): warm up spin calibration (floor 32, target 1000 ns) and tune ADAPTIVE UMWAIT window to 2 us` — Commit: `1492e9c`
+  - **Implementation**: Added a 64-`PAUSE` warmup before the 256-iteration `rbipc_detect_spin_count()` probe (`src/platform/hw/rbipc_hardware.c`) targeting `1,000 ns` clamped to `[32, 256]` (preventing `powersave`-governor under-calibration to 16); introduced `RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS = 2000ULL` (`2 us` for `ADAPTIVE` `C0.1`, preserving `5000ULL` for `HW_MONITOR` `C0.2`) across `src/sync/rbipc_sync.h`, `src/sync/rbipc_sync.c`, `src/io/rbipc_io.c`, `src/io/rbipc_batch.c`, and `src/ipc/rbipc_pubsub.c`.
+- [x] **13.3** `fix(bench): implement true Batch-32 MPMC, per-thread handles, warmup, and --pin affinity in bench_librbipc_isolated` — Commit: `834c184`
+  - **Implementation**: Unified `producer_fn`/`consumer_fn` in `benchmarks/bench_librbipc_isolated.c` so `--batch --mpmc N N` executes true Batch-32 (`rbipc_reserve_write_batch` / `rbipc_read_acquire_batch`) instead of falling back to single-slot `batch=1`; added per-thread attached handles (`rbipc_attach_ex`), `--pin` (1-to-1 affinity onto CPUs from `sched_getaffinity`), `--hw-monitor`, and automatic `--warmup` (`10,000` ops when `iters >= 100,000`).
+- [x] **13.4** `docs: record Phase 13 verification (local, QEMU, SLURM i9-14900) and update ROADMAP/CHANGELOG` — Commit: `_final_`
+  - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
+    - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 215 HTML pages verified, 0 broken links**.
+    - `make CC=gcc test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
+  - **QEMU Cross-Arch / ISA Emulation (Docker `librbipc-qemu`, Ubuntu 24.04)**: `make qemu-x86-avx512`, `make qemu-arm64` (64 B), and `make qemu-arm64-128b` (128 B) — **all 3 targets 100% PASS**.
+  - **SLURM Compute-Node Hardware Verification & Benchmarks (Intel Core i9-14900 24C/32T, Linux `6.1.184-1.el9.elrepo.x86_64`, `powersave` governor, `Cpus_allowed_list: 0,2,4,6,8,10,12,14` [8 non-SMT P-cores], GCC 11.5.0 `-O3 -march=native -mtune=alderlake -flto=auto`, real `WAITPKG` `waitpkg=1` + `PKU/OSPKE` + `CLWB`, 5,000,000 iters, `--pin`, 10k auto-warmup, 2048-slot ring, `RBIPC_WAIT_ADAPTIVE`, `bin/bench_librbipc_isolated`, RAM-staged in `/tmp`, `$HOME` quota `+0` blocks / `+0` files)**:
+    - Full test suite: **100% PASS**.
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 2P-2C (64 B payload): **167.97 Mops/s** (**5.95 ns/op**)
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 4P-4C (64 B payload): **162.84 Mops/s** (**6.14 ns/op**, vs. Phase 11 `9.49` / Phase 12 `10.52 Mops/s`, **+78% over AoS `91.30 Mops/s`**)
+    - Batch-32 `[TRUSTED][SOA]` 4P-4C (64 B payload): **134.14 Mops/s**
+    - Batch-32 `[TRUSTED][SOA]` 1P-1C (64 B payload): **160.21 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 1P-1C (64 B payload): **160.04 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED]` (AoS) 1P-1C (64 B payload): **136.51 Mops/s**
+    - Ptr-8B `[TRUSTED][PACKED]` 1P-1C (8 B payload): **15.25 Mops/s**
+    - Ptr-8B `[TRUSTED][PACKED]` 4P-4C (8 B payload): **10.91 Mops/s**
