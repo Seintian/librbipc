@@ -572,11 +572,14 @@ int rbipc_sub_read(rbipc_sub_t *sub, uint64_t timeout_ns, const void **out_buf,
         if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
                      (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
             if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                uint32_t substate =
-                    (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+                bool is_adapt = (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                uint32_t substate = is_adapt ? 1U : 0U;
+                uint64_t hw_timeout = is_adapt
+                                          ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                          : RBIPC_HW_WAIT_TIMEOUT_NS;
                 int hw_rc = rbipc_sync_hardware_wait_substate(
-                    &hdr->write_ticket, RBIPC_HW_WAIT_TIMEOUT_NS,
-                    rbipc_pubsub_pred_ready, sub, substate);
+                    &hdr->write_ticket, hw_timeout, rbipc_pubsub_pred_ready,
+                    sub, substate);
                 if (hw_rc == RBIPC_OK) {
                     rc = rbipc_sub_poll(sub, out_buf, out_len, out_seq);
                     if (rc == RBIPC_OK || rc == RBIPC_ERR_POISONED ||

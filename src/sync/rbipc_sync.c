@@ -445,7 +445,9 @@ int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
     if (((policy & RBIPC_WAIT_ADAPTIVE) || (policy & RBIPC_WAIT_HW_MONITOR)) &&
         predicate) {
         if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-            uint64_t hw_timeout = RBIPC_HW_WAIT_TIMEOUT_NS;
+            uint64_t hw_timeout = (policy & RBIPC_WAIT_ADAPTIVE)
+                                      ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                      : RBIPC_HW_WAIT_TIMEOUT_NS;
             if (state->has_deadline) {
                 uint64_t now = rbipc_clock_monotonic_ns();
                 if (now >= state->deadline_ns) {

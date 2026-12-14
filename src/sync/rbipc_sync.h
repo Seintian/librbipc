@@ -54,9 +54,17 @@ RBIPC_INLINE void rbipc_sync_spin_pause(uint32_t count) {
 /**
  * @def RBIPC_HW_WAIT_TIMEOUT_NS
  * @brief Default maximum duration in nanoseconds for hardware monitor wait
- * (UMWAIT / WFET).
+ * (UMWAIT C0.2 / WFET) under @ref RBIPC_WAIT_HW_MONITOR.
  */
 #define RBIPC_HW_WAIT_TIMEOUT_NS 5000ULL
+
+/**
+ * @def RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+ * @brief Shorter C0.1 hardware monitor wait window (2 us) used under
+ * @ref RBIPC_WAIT_ADAPTIVE to curb p99.9 tail spikes at the UMWAIT-to-futex
+ * transition on 10-20 us inter-message gaps.
+ */
+#define RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS 2000ULL
 
 /**
  * @struct rbipc_sync_state_t

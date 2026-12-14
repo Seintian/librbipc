@@ -110,15 +110,20 @@ static uint64_t rbipc_detect_tsc_freq_khz(void) {
 
 /**
  * @brief Dynamically calibrate the microarchitectural PAUSE spin budget.
- * @details Measures actual PAUSE instruction latency against CLOCK_MONOTONIC
- *          over 256 iterations and computes the iteration count targeting
- *          ~700 ns of micro-spin, clamped to [8, 64]. Automatically adapts to
- *          Skylake (~140 cyc PAUSE), Alder Lake (~40 cyc), Zen, and ARM64
- *          without brittle CPUID model tables.
+ * @details Warms up the execution core briefly, measures actual PAUSE
+ *          instruction latency against CLOCK_MONOTONIC over 256 iterations,
+ *          and computes the iteration count targeting ~1,000 ns of micro-spin,
+ *          clamped to [32, 256]. The floor of 32 protects high-Turbo CPUs
+ *          running under a powersave governor from under-calibrating at idle
+ *          clock (e.g. 0.8-1.7 GHz) before ramping to 5+ GHz.
  */
 static uint32_t rbipc_detect_spin_count(void) {
+    const uint32_t warmup_iters = 64U;
     const uint32_t probe_iters = 256U;
-    const uint64_t target_spin_ns = 700ULL;
+    const uint64_t target_spin_ns = 1000ULL;
+    for (uint32_t i = 0; i < warmup_iters; ++i) {
+        rbipc_cpu_pause();
+    }
     uint64_t t0 = rbipc_clock_monotonic_ns();
     for (uint32_t i = 0; i < probe_iters; ++i) {
         rbipc_cpu_pause();
@@ -130,11 +135,11 @@ static uint32_t rbipc_detect_spin_count(void) {
         uint64_t computed =
             (target_spin_ns * (uint64_t)probe_iters + (elapsed_ns / 2ULL)) /
             elapsed_ns;
-        if (computed < 8ULL) {
-            return 8U;
+        if (computed < 32ULL) {
+            return 32U;
         }
-        if (computed > 64ULL) {
-            return 64U;
+        if (computed > 256ULL) {
+            return 256U;
         }
         return (uint32_t)computed;
     }

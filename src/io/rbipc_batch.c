@@ -737,8 +737,12 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
                          (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                    uint32_t substate =
-                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+                    bool is_adapt =
+                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                    uint32_t substate = is_adapt ? 1U : 0U;
+                    uint64_t hw_timeout =
+                        is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                 : RBIPC_HW_WAIT_TIMEOUT_NS;
                     const RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(
                         ring, (uint32_t)(t & ring->cached_capacity_mask));
                     rbipc_batch_hw_pred_ctx_t hw_ctx = {
@@ -748,8 +752,8 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                         .is_packed = ring->is_packed,
                     };
                     int hw_rc = rbipc_sync_hardware_wait_substate(
-                        seq_ptr, RBIPC_HW_WAIT_TIMEOUT_NS,
-                        rbipc_batch_pred_vacant, &hw_ctx, substate);
+                        seq_ptr, hw_timeout, rbipc_batch_pred_vacant, &hw_ctx,
+                        substate);
                     if (hw_rc == RBIPC_OK ||
                         RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
                         continue;
@@ -926,8 +930,12 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
                          (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                    uint32_t substate =
-                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+                    bool is_adapt =
+                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                    uint32_t substate = is_adapt ? 1U : 0U;
+                    uint64_t hw_timeout =
+                        is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                 : RBIPC_HW_WAIT_TIMEOUT_NS;
                     const RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(
                         ring, (uint32_t)(t & ring->cached_capacity_mask));
                     rbipc_batch_hw_pred_ctx_t hw_ctx = {
@@ -937,8 +945,8 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                         .is_packed = ring->is_packed,
                     };
                     int hw_rc = rbipc_sync_hardware_wait_substate(
-                        seq_ptr, RBIPC_HW_WAIT_TIMEOUT_NS,
-                        rbipc_batch_pred_ready, &hw_ctx, substate);
+                        seq_ptr, hw_timeout, rbipc_batch_pred_ready, &hw_ctx,
+                        substate);
                     if (hw_rc == RBIPC_OK ||
                         RBIPC_UNLIKELY(
                             rbipc_ring_is_drained_on_shutdown(hdr, t))) {

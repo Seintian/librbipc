@@ -223,11 +223,12 @@ RBIPC_INLINE bool rbipc_io_hardware_wait(const rbipc_ring_t *ring,
     if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
                  (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
         if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-            uint32_t substate =
-                (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
-            return rbipc_sync_hardware_wait_substate(
-                       addr, RBIPC_HW_WAIT_TIMEOUT_NS, pred, ctx, substate) ==
-                   RBIPC_OK;
+            bool is_adapt = (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+            uint32_t substate = is_adapt ? 1U : 0U;
+            uint64_t hw_timeout = is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                           : RBIPC_HW_WAIT_TIMEOUT_NS;
+            return rbipc_sync_hardware_wait_substate(addr, hw_timeout, pred,
+                                                     ctx, substate) == RBIPC_OK;
         }
     }
     return false;
