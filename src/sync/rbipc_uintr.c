@@ -3,9 +3,10 @@
  * @brief Implementation of user-space inter-processor hardware interrupts
  * (UINTR).
  *
- * @details Detects CPUID UINTR support and issues direct SENDUIPI hardware
- * signaling for sub-100ns consumer wakeup in the hybrid progressive wait
- * ladder.
+ * @details Safe availability probe and fallback stub for Intel User Interrupts
+ * (UINTR / SENDUIPI). Currently reports unavailable until mainline Linux merges
+ * UINTR UITT registration syscalls, preventing \#UD / \#GP faults on hosts
+ * lacking kernel UINTR support.
  *
  * @author Seintian
  * @date 2026

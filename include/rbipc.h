@@ -558,7 +558,7 @@ extern "C" {
  * services (0.13% - 0.3% idle CPU).
  *    - **Hardware Monitor-Wait (@ref RBIPC_WAIT_HW_MONITOR)**: Intel WAITPKG
  * (@c UMONITOR/@c UMWAIT) or ARM64 FEAT_WFxT (@c WFET). Paired with pinned
- * low-latency cores for 40–70 ns hardware wakeups without continuous CPU
+ * low-latency cores for user-space hardware monitor-wait without continuous CPU
  * busy-polling.
  * @{
  */

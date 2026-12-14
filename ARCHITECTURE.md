@@ -124,7 +124,7 @@ To minimize Translation Lookaside Buffer (TLB) misses:
 +-------------------------------------------------------------------------------+
 | Combined Mode (Flags: RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED)                  |
 |   - Combines pure turn sequencing with 64-bit descriptor packing              |
-|   - Lowest single-message latency (p50: 89 ns, batching: 20.77 ns/msg)        |
+|   - Single-instruction commit/release for payloads <= 4095 B                  |
 +-------------------------------------------------------------------------------+
 | Bounded Wait-Free Helping Mode (Flag: RBIPC_FLAG_WAIT_FREE)                   |
 |   - Nikolaev wCQ O(P) announcement array for preemptible threads              |
@@ -194,13 +194,13 @@ Slow Path: Contention or Starvation
    │
    ├──► Tier 0: Bounded Micro-Spin ([8, 64] pause/yield cycles, ~700 ns)
    │
-   ├──► Tier 1: Hardware-Assisted Wait (Intel UMWAIT C0.1 / ARM64 WFET, ~50 ns resume)
+   ├──► Tier 1: Hardware-Assisted Wait (Intel UMWAIT C0.1 / ARM64 WFET)
    │
    ├──► Tier 2: Asymmetric Dekker Barrier (Linux sys_membarrier, 0 fences on fast path)
    │            Vectorized Linux 5.16+ sys_futex_waitv (Direct slot monitoring)
    │
    └──► Tier 3: Passive Kernel Sleep (Linux SYS_futex)
-                CPU Utilization drops to 0.0% during idle
+                Idle CPU utilization drops to ~0.2% (measured on laptop & home_pc)
 ```
 
 ### 4.1 Tier 0: Dynamically Calibrated Bounded Micro-Spin
@@ -214,7 +214,7 @@ When a thread encounters a slot whose sequence turn is in-flight, it enters a sh
 
 If the micro-spin loop expires and hardware support is detected:
 
-- **Intel WAITPKG (`UMONITOR` + `UMWAIT`)**: Arms hardware cache-line monitoring on the sequence address (`UMONITOR`) and enters the low-latency C0.1 optimized power state (`UMWAIT`). When the remote core writes to the monitored cache line, the CPU wakes up in 40–70 ns without kernel intervention.
+- **Intel WAITPKG (`UMONITOR` + `UMWAIT`)**: Arms hardware cache-line monitoring on the sequence address (`UMONITOR`) and enters the low-latency C0.1 (adaptive) or C0.2 (hw-monitor) power state (`UMWAIT`), resuming in user space without kernel intervention when the monitored cache line is modified or the TSC deadline expires.
 - **ARM64 FEAT_WFxT (`WFET`)**: Leverages timed event wait instructions matched against virtual counter `CNTVCT_EL0`, pausing execution until cache-line invalidation or timer expiration.
 
 ### 4.3 Tier 2: Asymmetric Dekker Synchronization (`sys_membarrier`)
@@ -229,8 +229,8 @@ To eliminate hardware memory fence instructions (`MFENCE`) on the high-frequency
 When a thread must enter deep suspension:
 
 - **Linux 5.16+ `futex2` (`sys_futex_waitv`)**: Wakes up directly on slot sequence changes. Vectorized monitoring checks the slot sequence turn (`slot->sequence`), the cooperative `shutdown_flag`, and proxy sequence counters simultaneously in a single system call.
-- **Legacy Linux 2.6+ `SYS_futex`**: Falls back to 32-bit proxy words (`hdr->futex_seq`, `hdr->write_futex_seq`) with `FUTEX_WAKE_OP` atomic wakeups, preventing 32-bit integer wrap-around and ABA aliasing.
-- **Result**: CPU utilization drops to **0.3%** when the ring is idle, scaling smoothly from quiescent power-saving states to tens of millions of messages per second.
+- **Legacy Linux 2.6+ `SYS_futex`**: Falls back to 32-bit proxy words (`hdr->futex_seq`, `hdr->write_futex_seq`) using direct user-space `atomic_fetch_add_explicit(..., memory_order_release)` paired with `FUTEX_WAKE` (deliberately avoiding `FUTEX_WAKE_OP` signed-overflow hazards at $2^{31}$).
+- **Result**: Idle CPU utilization drops to **0.2%** (measured in `benchmarks/results/laptop/competitors_benchmark.json` and `benchmarks/results/home_pc/competitors_benchmark.json`).
 
 ---
 
@@ -286,8 +286,7 @@ For bulk payloads, `librbipc` provides cache-bypassing non-temporal streaming co
 For integration into event loops (`epoll`, `poll`, `io_uring`):
 
 - `rbipc_enable_eventfd(ring, &out_fd)` binds an internal non-blocking `eventfd(2)` descriptor to ring buffer notifications.
-- When consumers are waiting, producers write to the eventfd, waking up threads blocked in `epoll_wait(2)` or `io_uring`.
-- `rbipc_eventfd_drain(ring)` resets the descriptor counter with non-blocking reads.
+- When reactor waiters are registered, producers emit a single NAPI-style edge-coalesced `write(event_fd, &1, 8)` by latching bit 30 (`RBIPC_EVENTFD_SIGNALED_BIT = 1U << 30U`) of `hdr->eventfd_waiters`, skipping redundant syscalls across bursts until the consumer calls `rbipc_eventfd_drain(ring)` to drain and re-arm the latch with `memory_order_seq_cst`.
 - **Inter-Process Descriptor Transmission**: Because file descriptors are private to each process's file table, raw `eventfd` integers cannot be shared directly via shared memory. In multi-process topologies, the creating process transmits the descriptor across a UNIX domain socket via ancillary messages (`SCM_RIGHTS`) using `rbipc_ipc_send_fds()` / `rbipc_ipc_recv_fds()`, and the peer process attaches it to its ring handle via `rbipc_set_eventfd()`.
 
 ### 5.5 Lock-Free 1-to-N Multicast Publish-Subscribe
@@ -335,7 +334,7 @@ To maximize throughput on modern superscalar processors (Intel Skylake+, AMD Zen
 Conditional jump instructions (`jcc` on x86, `b.cond` on ARM) introduce speculative branch execution. On modern out-of-order execution pipelines, a branch misprediction flushes instruction decode queues and speculative registers, incurring a 14–20 cycle pipeline penalty:
 
 1. **Branchless Power-of-Two Rounding with Operand Clamping**:
-   In `rbipc_round_up_pow2_32` and `rbipc_round_up_pow2_64` (`src/platform/rbipc_math.h`), the boundary condition $v \le 1$ must be evaluated before invoking hardware leading-zero count intrinsics (`__builtin_clz`/`__builtin_clzll`), because counting leading zeros of zero yields undefined behavior on older x86 instruction encodings (BSR flag undefinedness).
+   In `rbipc_round_up_pow2_32` and `rbipc_round_up_pow2_64` (`src/platform/cstd/rbipc_math.h`), the boundary condition $v \le 1$ must be evaluated before invoking hardware leading-zero count intrinsics (`__builtin_clz`/`__builtin_clzll`), because counting leading zeros of zero yields undefined behavior on older x86 instruction encodings (BSR flag undefinedness).
    Rather than emitting a conditional jump, the operand is clamped using a predicated ternary expression:
 
    ```c
@@ -371,7 +370,7 @@ While x86-64 SSE4.2 and ARM64 CRC extensions provide single-cycle hardware instr
 $$\text{crc}_{i+1} = T[(\text{crc}_i \oplus b_i) \ \& \ \text{0xFF}] \oplus (\text{crc}_i \gg 8)$$
 This serialization limits execution throughput to ~320 MB/s on modern superscalar cores.
 
-`librbipc` implements Intel's **Slicing-by-8** algorithm (`src/platform/rbipc_crc32c_tables.h` and `src/platform/rbipc_arch.h`), decomposing 8 consecutive bytes across 8 precomputed 256-entry lookup tables (8 KiB total table footprint):
+`librbipc` implements Intel's **Slicing-by-8** algorithm (`src/platform/arch/rbipc_crc32c_tables.h` and `src/platform/arch/rbipc_arch.h`), decomposing 8 consecutive bytes across 8 precomputed 256-entry lookup tables (8 KiB total table footprint):
 $$\begin{aligned}
   w_1 &= \text{crc} \oplus \text{read\_u32}(p) \\
   w_2 &= \text{read\_u32}(p + 4) \\
@@ -412,7 +411,7 @@ In high-frequency vector operations, evaluating invariant control flags inside l
 
 ### 7.5 Compiler Invariant Propagation & Microarchitectural Attributes
 
-All internal macros are centralized in `src/platform/rbipc_attr.h`:
+All internal macros are centralized in `src/platform/cstd/rbipc_attr.h`:
 - `RBIPC_ASSUME(expr)`: Exposes algebraic invariants (e.g., non-zero alignment, power-of-two bounds) to compiler value range propagation engines (`__builtin_assume` on Clang, `__attribute__((assume))` or `if (!(expr)) __builtin_unreachable()` on GCC).
 - `RBIPC_ASSUME_ALIGNED(ptr, align)`: Informs optimizer vectorizers that pointers meet 64-byte cache-line alignment constraints, permitting unmasked aligned vector instructions (`vmovaps`/`vmovdqa64`).
 - `RBIPC_RESTRICT`: Enforces C99 `restrict` pointer aliasing guarantees across producer and consumer vector buffers.
@@ -487,7 +486,7 @@ flowchart LR
 
 `librbipc` compiles cleanly with `-Wall -Wextra -Wpedantic -Werror` across **every modern ISO C standard from C99 through the C2y (working C26) draft**, while **always preferring the latest standard supported by the active compiler**. The `Makefile` probes `-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99` automatically (e.g., Clang 19+ selects `-std=c2y`, GCC 14 selects `-std=c23`, GCC 13 selects `-std=c2x`, legacy toolchains select `-std=c17`/`c11`/`c99`).
 
-Each language and library facility is layered across the namespace-clean public header [include/rbipc.h](include/rbipc.h) (which defines only `RBIPC_*` macros and never includes `<stdatomic.h>` or `<assert.h>`) and internal headers [src/platform/rbipc_cstd.h](src/platform/rbipc_cstd.h), [src/platform/rbipc_attr.h](src/platform/rbipc_attr.h), and [src/platform/rbipc_math.h](src/platform/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
+Each language and library facility is layered across the namespace-clean public header [include/rbipc.h](include/rbipc.h) (which defines only `RBIPC_*` macros and never includes `<stdatomic.h>` or `<assert.h>`) and internal headers [src/platform/cstd/rbipc_cstd.h](src/platform/cstd/rbipc_cstd.h), [src/platform/cstd/rbipc_attr.h](src/platform/cstd/rbipc_attr.h), and [src/platform/cstd/rbipc_math.h](src/platform/cstd/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
 
 | Facility | C2y (C26 Draft) / C23 | C11 / C17 / Provisional C2x | C99 (GCC / Clang) |
 | :--- | :--- | :--- | :--- |
