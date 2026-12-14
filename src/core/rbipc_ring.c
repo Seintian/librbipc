@@ -750,7 +750,8 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
     out_stats->write_waiters =
         atomic_load_explicit(&hdr->write_waiters, memory_order_relaxed);
     out_stats->eventfd_waiters =
-        atomic_load_explicit(&hdr->eventfd_waiters, memory_order_relaxed);
+        atomic_load_explicit(&hdr->eventfd_waiters, memory_order_relaxed) &
+        RBIPC_EVENTFD_COUNT_MASK;
     out_stats->lease_timeout_ns =
         atomic_load_explicit(&hdr->lease_timeout_ns, memory_order_relaxed);
     out_stats->poisoned_slots_count =

@@ -252,12 +252,55 @@ static void test_reactor_external_eventfd_and_negative_paths(void) {
     rbipc_destroy(REACTOR_RING_NAME);
 }
 
+static void test_reactor_napi_coalescing(void) {
+    rbipc_destroy(REACTOR_RING_NAME);
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(REACTOR_RING_NAME, REACTOR_CAPACITY,
+                          REACTOR_SLOT_SIZE, &ring);
+    assert(rc == RBIPC_OK);
+
+    int efd = -1;
+    assert(rbipc_enable_eventfd(ring, &efd) == RBIPC_OK);
+
+    /* Commit a burst of 16 messages without draining: NAPI edge-coalescing
+     * must issue only ONE write(eventfd, &1, 8) syscall for the entire burst.
+     */
+    for (int i = 0; i < 16; ++i) {
+        uint64_t payload = (uint64_t)i;
+        assert(rbipc_write(ring, &payload, sizeof(payload)) == RBIPC_OK);
+    }
+
+    /* Telemetry must still report the exact waiter count (masking latch bit).
+     */
+    rbipc_stats_t stats;
+    assert(rbipc_get_stats(ring, &stats) == RBIPC_OK);
+    assert(stats.eventfd_waiters == 1);
+
+    /* Raw read of eventfd must observe coalesced counter == 1, not 16. */
+    uint64_t count = 0;
+    ssize_t n = read(efd, &count, sizeof(count));
+    assert(n == (ssize_t)sizeof(count) && count == 1);
+
+    /* Re-arm via rbipc_eventfd_drain() and verify the next commit signals
+     * again. */
+    assert(rbipc_eventfd_drain(ring) == RBIPC_OK);
+    uint64_t next_val = 99;
+    assert(rbipc_write(ring, &next_val, sizeof(next_val)) == RBIPC_OK);
+    count = 0;
+    n = read(efd, &count, sizeof(count));
+    assert(n == (ssize_t)sizeof(count) && count == 1);
+
+    rbipc_detach(ring);
+    rbipc_destroy(REACTOR_RING_NAME);
+}
+
 int main(void) {
     printf(
         "[test_unit_reactor] Running asynchronous eventfd reactor tests...\n");
     test_reactor_eventfd_lifecycle();
     test_reactor_epoll_integration();
     test_reactor_external_eventfd_and_negative_paths();
+    test_reactor_napi_coalescing();
     printf("[test_unit_reactor] All tests passed successfully.\n");
     return 0;
 }

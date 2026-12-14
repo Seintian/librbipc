@@ -71,18 +71,40 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_drain(
     const rbipc_ring_t *RBIPC_RESTRICT ring);
 
 /**
- * @brief Dispatch an asynchronous readiness signal via the bound eventfd if
- * reactor waiters are present.
+ * @brief High bit of @c hdr->eventfd_waiters used as a NAPI-style IRQ
+ *        coalescing latch.
+ *
+ * @details Inspired by Linux NAPI / @c iwl_pcie interrupt amortization: once a
+ *          producer or consumer flips this bit from 0 -> 1 and issues a single
+ *          @c write(event_fd, &1, 8), subsequent commits/releases observe the
+ *          latched bit via a relaxed load and skip redundant kernel syscalls
+ *          until the reactor calls @ref rbipc_reactor_drain() to re-arm it.
+ *          Preserves ABI v2 header geometry (zero extra header bytes).
+ */
+#define RBIPC_EVENTFD_SIGNALED_BIT (1U << 31)
+#define RBIPC_EVENTFD_COUNT_MASK (RBIPC_EVENTFD_SIGNALED_BIT - 1U)
+
+/**
+ * @brief Dispatch an edge-coalesced readiness signal via the bound eventfd if
+ *        reactor waiters are present and the NAPI latch is unarmed.
  *
  * @param[in] ring Ring buffer handle.
  */
 RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
-    if (RBIPC_UNLIKELY(ring && ring->event_fd >= 0)) {
-        if (ring->hdr && atomic_load_explicit(&ring->hdr->eventfd_waiters,
-                                              memory_order_relaxed) > 0) {
-            uint64_t val = 1;
-            ssize_t ret = write(ring->event_fd, &val, sizeof(val));
-            (void)ret;
+    if (RBIPC_UNLIKELY(ring && ring->event_fd >= 0 && ring->hdr)) {
+        uint32_t state = atomic_load_explicit(&ring->hdr->eventfd_waiters,
+                                              memory_order_relaxed);
+        if ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U &&
+            (state & RBIPC_EVENTFD_SIGNALED_BIT) == 0U) {
+            uint32_t prev = atomic_fetch_or_explicit(
+                &ring->hdr->eventfd_waiters, RBIPC_EVENTFD_SIGNALED_BIT,
+                memory_order_acq_rel);
+            if ((prev & RBIPC_EVENTFD_SIGNALED_BIT) == 0U &&
+                (prev & RBIPC_EVENTFD_COUNT_MASK) > 0U) {
+                uint64_t val = 1;
+                ssize_t ret = write(ring->event_fd, &val, sizeof(val));
+                (void)ret;
+            }
         }
     }
 }

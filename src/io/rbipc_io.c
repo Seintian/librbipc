@@ -162,13 +162,39 @@ static bool rbipc_io_pred_slot_ready(void *arg) {
 }
 
 /**
- * @brief Executes adaptive user-space spin-wait loop.
+ * @brief Executes an inline adaptive user-space spin-wait loop for slot
+ *        vacancy without indirect predicate-call overhead.
  */
-RBIPC_INLINE bool rbipc_io_spin_wait(rbipc_spin_pred_t pred, void *ctx) {
+RBIPC_INLINE bool rbipc_io_spin_wait_vacant(const rbipc_shm_header_t *hdr,
+                                            const RBIPC_ATOMIC(uint64_t) *
+                                                seq_ptr,
+                                            uint64_t ticket, bool is_packed) {
     uint32_t budget = rbipc_sync_spin_count();
     for (uint32_t spin = 0; spin < budget; ++spin) {
         rbipc_cpu_pause();
-        if (pred(ctx)) {
+        uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
+        if (rbipc_slot_is_vacant_any(seq, ticket, is_packed) ||
+            rbipc_ring_is_shutdown(hdr)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Executes an inline adaptive user-space spin-wait loop for slot
+ *        readiness without indirect predicate-call overhead.
+ */
+RBIPC_INLINE bool rbipc_io_spin_wait_ready(const rbipc_shm_header_t *hdr,
+                                           const RBIPC_ATOMIC(uint64_t) *
+                                               seq_ptr,
+                                           uint64_t ticket, bool is_packed) {
+    uint32_t budget = rbipc_sync_spin_count();
+    for (uint32_t spin = 0; spin < budget; ++spin) {
+        rbipc_cpu_pause();
+        uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
+        if (rbipc_slot_is_ready_any(seq, ticket, is_packed) ||
+            rbipc_ring_is_shutdown(hdr)) {
             return true;
         }
     }
@@ -230,7 +256,8 @@ static int rbipc_io_handle_write_backoff(
 
     /* Phase 1: Micro-spin if adaptive wait policy is configured */
     if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-        if (rbipc_io_spin_wait(rbipc_io_pred_slot_vacant, &ctx)) {
+        if (rbipc_io_spin_wait_vacant(hdr, seq_ptr, t_ticket,
+                                      ring->is_packed)) {
             *t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
             return RBIPC_OK;
         }
@@ -310,7 +337,7 @@ static int rbipc_io_handle_read_backoff(
 
     /* Phase 1: Micro-spin if adaptive wait policy is configured */
     if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-        if (rbipc_io_spin_wait(rbipc_io_pred_slot_ready, &ctx)) {
+        if (rbipc_io_spin_wait_ready(hdr, seq_ptr, t, ring->is_packed)) {
             *out_next_t =
                 atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
             return RBIPC_OK;

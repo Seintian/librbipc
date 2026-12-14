@@ -58,8 +58,13 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
         return;
     }
     if (ring->hdr) {
-        atomic_fetch_sub_explicit(&ring->hdr->eventfd_waiters, 1,
-                                  memory_order_release);
+        uint32_t prev = atomic_fetch_sub_explicit(&ring->hdr->eventfd_waiters,
+                                                  1, memory_order_acq_rel);
+        if ((prev & RBIPC_EVENTFD_COUNT_MASK) == 1U) {
+            atomic_fetch_and_explicit(&ring->hdr->eventfd_waiters,
+                                      ~RBIPC_EVENTFD_SIGNALED_BIT,
+                                      memory_order_release);
+        }
     }
     if (ring->owns_eventfd) {
         close(ring->event_fd);
@@ -111,13 +116,22 @@ int rbipc_reactor_drain(const rbipc_ring_t *RBIPC_RESTRICT ring) {
     }
     uint64_t val = 0;
     ssize_t n = read(ring->event_fd, &val, sizeof(val));
+    int rc = RBIPC_OK;
     if (n < 0) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            return RBIPC_OK;
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            rc = RBIPC_ERR_SYS;
         }
-        return RBIPC_ERR_SYS;
+    } else if (n != (ssize_t)sizeof(val)) {
+        rc = RBIPC_ERR_SYS;
     }
-    return (n == sizeof(val)) ? RBIPC_OK : RBIPC_ERR_SYS;
+    /* Re-arm the NAPI edge-coalescing latch with seq_cst ordering so any
+     * subsequent commit/release after draining emits a fresh wakeup. */
+    if (rc == RBIPC_OK && ring->hdr) {
+        atomic_fetch_and_explicit(&ring->hdr->eventfd_waiters,
+                                  ~RBIPC_EVENTFD_SIGNALED_BIT,
+                                  memory_order_seq_cst);
+    }
+    return rc;
 }
 
 RBIPC_LEAF
