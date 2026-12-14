@@ -170,6 +170,11 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
     if (diff == 0) {
         uint32_t len =
             atomic_load_explicit(&help->payload_len, memory_order_relaxed);
+        if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
+            atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
+                                  memory_order_release);
+            return;
+        }
         char *slot_payload = (char *)ring->data_map +
                              ((size_t)slot_idx * ring->cached_slot_size);
         if (len > 0 && len <= sizeof(help->inline_staging)) {

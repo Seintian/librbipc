@@ -241,6 +241,56 @@ static void test_concurrent_geometry_stress(uint32_t flags) {
     assert(rbipc_detach(ring) == RBIPC_OK);
 }
 
+/**
+ * @brief Security hardening checks (SEC-01, SEC-03, SEC-04, SEC-06):
+ *        untrusted slot->len OOB guard, forged capacity_mask rejection,
+ *        immutable cached_slot_size enforcement, and shm_name traversal guard.
+ */
+static void test_shm_security_hardening(void) {
+    /* SEC-06: Reject "/." and "/.." SHM names */
+    assert(!rbipc_is_valid_shm_name("/."));
+    assert(!rbipc_is_valid_shm_name("/.."));
+    rbipc_ring_t *bad_ring = nullptr;
+    assert(rbipc_create("/..", 16, 64, &bad_ring) == RBIPC_ERR_INVAL);
+
+    /* SEC-01 & SEC-04: Forged slot->len and mutated hdr->slot_size */
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create_ex(nullptr, 16, 64, RBIPC_SHM_ANON, 0, &ring) ==
+           RBIPC_OK);
+    uint64_t msg = 0xCAFEBABEULL;
+    assert(rbipc_write(ring, &msg, sizeof(msg)) == RBIPC_OK);
+    /* Forge an out-of-bounds slot->len in SHM */
+    atomic_store_explicit(&ring->slots[0].len, ring->cached_slot_size + 4096U,
+                          memory_order_release);
+    char big_buf[4096];
+    uint32_t out_len = 0;
+    assert(rbipc_read_nonblock(ring, big_buf, sizeof(big_buf), &out_len) ==
+           RBIPC_ERR_POISONED);
+
+    /* Mutate hdr->slot_size in SHM: reserve_write must still enforce cached */
+    uint32_t orig_slot_size = ring->hdr->slot_size;
+    ring->hdr->slot_size = htole32(orig_slot_size + 4096U);
+    void *wbuf = nullptr;
+    uint64_t wticket = 0;
+    assert(rbipc_reserve_write_nonblock(ring, ring->cached_slot_size + 1U,
+                                        &wbuf, &wticket) == RBIPC_ERR_INVAL);
+    ring->hdr->slot_size = orig_slot_size;
+
+    /* SEC-03: Forged capacity_mask with valid CRC must be rejected on attach */
+    uint32_t orig_mask = ring->hdr->capacity_mask;
+    uint32_t orig_crc = ring->hdr->header_crc;
+    ring->hdr->capacity_mask = htole32(0xFFFFFFFFU);
+    ring->hdr->header_crc = htole32(rbipc_header_calc_crc(ring->hdr));
+    rbipc_ring_t *attached = nullptr;
+    assert(rbipc_attach_fd_ex(ring->fd, RBIPC_ROLE_CONSUMER, &attached) ==
+           RBIPC_ERR_INVAL);
+    assert(attached == nullptr);
+    ring->hdr->capacity_mask = orig_mask;
+    ring->hdr->header_crc = orig_crc;
+
+    assert(rbipc_detach(ring) == RBIPC_OK);
+}
+
 int main(void) {
     printf("[test_unit_abi_geometry] Testing ABI v2 geometry & false-sharing "
            "invariants (RBIPC_CACHE_LINE=%u B)...\n",
@@ -248,6 +298,7 @@ int main(void) {
 
     test_region_and_handle_isolation();
     test_cross_geometry_mismatch_rejected();
+    test_shm_security_hardening();
     test_concurrent_geometry_stress(0U);
     test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
     test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |

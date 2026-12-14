@@ -66,6 +66,9 @@ RBIPC_INLINE void rbipc_io_finish_read(const rbipc_ring_t *ring,
                                        uint64_t ticket, uint32_t len,
                                        const void **out_buf,
                                        uint32_t *out_len) {
+    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+        rbipc_mpk_allow_read(ring);
+    }
     *out_buf = rbipc_io_calc_slot_ptr(ring, ticket);
     *out_len = len;
     rbipc_io_prefetch_read_next(ring, ticket + 1);
@@ -94,24 +97,31 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
                            ? rbipc_slot_unpack_len(seq)
                            : atomic_load_explicit(rbipc_ring_len_ptr(ring, idx),
                                                   memory_order_acquire);
+        if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
+            *out_buf = nullptr;
+            *out_len = 0;
+            return RBIPC_ERR_POISONED;
+        }
         rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
 
     if (ring->is_packed) {
-        if (RBIPC_UNLIKELY(rbipc_slot_unpack_state(seq) ==
-                           RBIPC_SLOT_POISONED)) {
-            *out_buf = nullptr;
-            *out_len = 0;
-            return RBIPC_ERR_POISONED;
-        }
         uint64_t lease_timeout = atomic_load_explicit(
             &ring->hdr->lease_timeout_ns, memory_order_relaxed);
         uint64_t acq_ts =
             RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
+        uint32_t len = rbipc_slot_unpack_len(seq);
+        if (RBIPC_UNLIKELY(rbipc_slot_unpack_state(seq) ==
+                               RBIPC_SLOT_POISONED ||
+                           len > ring->cached_slot_size)) {
+            rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
+            *out_buf = nullptr;
+            *out_len = 0;
+            return RBIPC_ERR_POISONED;
+        }
         rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-        rbipc_io_finish_read(ring, ticket, rbipc_slot_unpack_len(seq), out_buf,
-                             out_len);
+        rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
 
@@ -122,11 +132,14 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
         RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
 
     if (RBIPC_LIKELY(rbipc_slot_state_is_committed(state))) {
+        uint32_t len = atomic_load_explicit(&slot->len, memory_order_acquire);
         rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
-        rbipc_io_finish_read(
-            ring, ticket,
-            atomic_load_explicit(&slot->len, memory_order_acquire), out_buf,
-            out_len);
+        if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
+            *out_buf = nullptr;
+            *out_len = 0;
+            return RBIPC_ERR_POISONED;
+        }
+        rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
     /* Release-acquire ordering on slot->sequence guarantees slot->state is
@@ -395,14 +408,14 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                                 void **RBIPC_RESTRICT out_buf,
                                 uint64_t *RBIPC_RESTRICT ticket) {
     if (RBIPC_UNLIKELY(!ring || !ring->hdr || !out_buf || !ticket ||
-                       len > ring->hdr->slot_size ||
+                       len > ring->cached_slot_size ||
                        (ring->is_packed && len > RBIPC_PACKED_MAX_LEN))) {
         return RBIPC_ERR_INVAL;
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
     const uint32_t mask = ring->cached_capacity_mask;
-    const uint32_t cap = hdr->capacity;
+    const uint32_t cap = ring->cached_capacity;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
 
     rbipc_sync_state_t sync_state;
@@ -820,7 +833,7 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     rbipc_shm_header_t *hdr = ring->hdr;
     const uint32_t mask = ring->cached_capacity_mask;
-    const uint32_t cap = hdr->capacity;
+    const uint32_t cap = ring->cached_capacity;
     uint32_t idx = (uint32_t)(ticket & mask);
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);

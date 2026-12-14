@@ -420,6 +420,14 @@ int rbipc_sub_poll(rbipc_sub_t *sub, const void **out_buf, uint32_t *out_len,
             sub->cursor++;
             return RBIPC_ERR_POISONED;
         }
+        if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
+            *out_seq = sub->cursor;
+            sub->cursor++;
+            return RBIPC_ERR_OVERFLOW;
+        }
+        if (RBIPC_UNLIKELY(ring->is_isolated)) {
+            rbipc_mpk_allow_read(ring);
+        }
         *out_buf = rbipc_io_calc_slot_ptr(ring, sub->cursor);
         *out_len = len;
         *out_seq = sub->cursor;
@@ -479,6 +487,18 @@ int rbipc_sub_poll_batch(rbipc_sub_t *sub, uint32_t max_count,
             sub->cursor++;
             *out_polled = 0;
             return RBIPC_ERR_POISONED;
+        }
+        if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
+            if (count > 0) {
+                break;
+            }
+            *out_seqs = cur;
+            sub->cursor++;
+            *out_polled = 0;
+            return RBIPC_ERR_OVERFLOW;
+        }
+        if (RBIPC_UNLIKELY(ring->is_isolated && count == 0)) {
+            rbipc_mpk_allow_read(ring);
         }
 
         out_bufs[count] = rbipc_io_calc_slot_ptr(ring, cur);

@@ -80,6 +80,19 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_mpk_init(rbipc_ring_t *ring);
 RBIPC_INTERNAL void rbipc_mpk_destroy(rbipc_ring_t *ring);
 
 /**
+ * @brief Ensures read access to the data ring is enabled in the calling
+ *        thread's PKRU register (keeping write-disable intact).
+ *
+ * @details On Linux x86-64, sibling threads created before @c pkey_alloc()
+ *          start with both AD=1 and WD=1 for the newly allocated protection
+ *          key. Clearing AD on isolated reads prevents spurious @c SEGV_PKUERR
+ *          faults in pre-existing worker/consumer threads.
+ *
+ * @param[in] ring Attached ring buffer handle.
+ */
+RBIPC_INTERNAL void rbipc_mpk_allow_read(const rbipc_ring_t *ring);
+
+/**
  * @brief Temporarily enables write permissions to the data ring via WRPKRU (~20
  * cycles).
  *

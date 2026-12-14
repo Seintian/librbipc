@@ -74,6 +74,10 @@ RBIPC_INLINE RBIPC_PURE bool rbipc_is_valid_shm_name(const char *name) {
     if (!name || name[0] != '/' || name[1] == '\0') {
         return false;
     }
+    if (name[1] == '.' &&
+        (name[2] == '\0' || (name[2] == '.' && name[3] == '\0'))) {
+        return false;
+    }
     size_t len = 0;
     while (name[++len] != '\0') {
         if (name[len] == '/') {
@@ -411,11 +415,16 @@ RBIPC_INLINE bool rbipc_header_is_valid(const rbipc_shm_header_t *hdr) {
         return false;
     if (le32toh(hdr->header_crc) != rbipc_header_calc_crc(hdr))
         return false;
-    if (!rbipc_is_valid_capacity(hdr->capacity))
+    uint32_t cap = le32toh(hdr->capacity);
+    if (!rbipc_is_valid_capacity(cap))
         return false;
-    if (!rbipc_is_valid_slot_size(hdr->slot_size) || hdr->data_size == 0)
+    if (le32toh(hdr->capacity_mask) != (cap - 1U))
         return false;
-    if (hdr->data_offset == 0 || hdr->total_shm_size <= hdr->data_offset)
+    if (!rbipc_is_valid_slot_size(le32toh(hdr->slot_size)) ||
+        le64toh(hdr->data_size) == 0)
+        return false;
+    uint64_t data_offset = le64toh(hdr->data_offset);
+    if (data_offset == 0 || le64toh(hdr->total_shm_size) <= data_offset)
         return false;
     return true;
 }

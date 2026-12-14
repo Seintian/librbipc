@@ -77,8 +77,13 @@ static void rbipc_batch_populate_acquired(
     const rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t t, uint32_t count,
     rbipc_rovec_t *RBIPC_RESTRICT rovecs) {
     const uint32_t mask = ring->cached_capacity_mask;
+    const uint32_t max_slot_size = ring->cached_slot_size;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
     pid_t my_pid = ring->cached_pid;
+
+    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+        rbipc_mpk_allow_read(ring);
+    }
 
     /* Microarchitectural Optimization: Loop Unswitching over descriptor format
      */
@@ -93,12 +98,14 @@ static void rbipc_batch_populate_acquired(
                 uint64_t packed =
                     atomic_load_explicit(&soa[idx], memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
-                if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
+                uint32_t len = rbipc_slot_unpack_len(packed);
+                if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED ||
+                                   len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
                 } else {
                     rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
-                    rovecs[i].len = rbipc_slot_unpack_len(packed);
+                    rovecs[i].len = len;
                     RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
                                    RBIPC_PREFETCH_LOCALITY_HIGH);
                 }
@@ -113,12 +120,14 @@ static void rbipc_batch_populate_acquired(
                 uint64_t packed =
                     atomic_load_explicit(&slot->sequence, memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
-                if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
+                uint32_t len = rbipc_slot_unpack_len(packed);
+                if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED ||
+                                   len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
                 } else {
                     rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
-                    rovecs[i].len = rbipc_slot_unpack_len(packed);
+                    rovecs[i].len = len;
                     RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
                                    RBIPC_PREFETCH_LOCALITY_HIGH);
                 }
@@ -130,24 +139,36 @@ static void rbipc_batch_populate_acquired(
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket_i = t + (uint64_t)i;
                 uint32_t idx = (uint32_t)(ticket_i & mask);
-                rovecs[i].ticket = ticket_i;
-                rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
-                rovecs[i].len =
+                uint32_t len =
                     atomic_load_explicit(&soa_lens[idx], memory_order_acquire);
-                RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
-                               RBIPC_PREFETCH_LOCALITY_HIGH);
+                rovecs[i].ticket = ticket_i;
+                if (RBIPC_UNLIKELY(len > max_slot_size)) {
+                    rovecs[i].buf = nullptr;
+                    rovecs[i].len = 0;
+                } else {
+                    rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
+                    rovecs[i].len = len;
+                    RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
+                                   RBIPC_PREFETCH_LOCALITY_HIGH);
+                }
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket_i = t + (uint64_t)i;
                 uint32_t idx = (uint32_t)(ticket_i & mask);
                 rbipc_slot_t *slot = &slots[idx];
-                rovecs[i].ticket = ticket_i;
-                rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
-                rovecs[i].len =
+                uint32_t len =
                     atomic_load_explicit(&slot->len, memory_order_acquire);
-                RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
-                               RBIPC_PREFETCH_LOCALITY_HIGH);
+                rovecs[i].ticket = ticket_i;
+                if (RBIPC_UNLIKELY(len > max_slot_size)) {
+                    rovecs[i].buf = nullptr;
+                    rovecs[i].len = 0;
+                } else {
+                    rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
+                    rovecs[i].len = len;
+                    RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
+                                   RBIPC_PREFETCH_LOCALITY_HIGH);
+                }
             }
         }
     } else {
@@ -165,11 +186,17 @@ static void rbipc_batch_populate_acquired(
                 atomic_load_explicit(&slot->state, memory_order_acquire);
             rbipc_slot_mark_acquired(slot, my_pid, now_ts);
             if (RBIPC_LIKELY(rbipc_slot_state_is_committed(state))) {
-                rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
-                rovecs[i].len =
+                uint32_t len =
                     atomic_load_explicit(&slot->len, memory_order_acquire);
-                RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
-                               RBIPC_PREFETCH_LOCALITY_HIGH);
+                if (RBIPC_UNLIKELY(len > max_slot_size)) {
+                    rovecs[i].buf = nullptr;
+                    rovecs[i].len = 0;
+                } else {
+                    rovecs[i].buf = rbipc_io_calc_slot_ptr(ring, ticket_i);
+                    rovecs[i].len = len;
+                    RBIPC_PREFETCH(rovecs[i].buf, RBIPC_PREFETCH_READ,
+                                   RBIPC_PREFETCH_LOCALITY_HIGH);
+                }
             } else {
                 rovecs[i].buf = nullptr;
                 rovecs[i].len = 0;
@@ -497,8 +524,8 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    if (count > hdr->capacity) {
-        count = hdr->capacity;
+    if (count > ring->cached_capacity) {
+        count = ring->cached_capacity;
     }
 
     uint64_t t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
@@ -648,11 +675,11 @@ int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    uint32_t max_len =
-        ring->is_packed
-            ? ((hdr->slot_size < RBIPC_PACKED_MAX_LEN) ? hdr->slot_size
-                                                       : RBIPC_PACKED_MAX_LEN)
-            : hdr->slot_size;
+    uint32_t cached_slot = ring->cached_slot_size;
+    uint32_t max_len = ring->is_packed ? ((cached_slot < RBIPC_PACKED_MAX_LEN)
+                                              ? cached_slot
+                                              : RBIPC_PACKED_MAX_LEN)
+                                       : cached_slot;
     if (RBIPC_UNLIKELY(
             !rbipc_batch_validate_lengths(max_len, count, written_lens))) {
         return RBIPC_ERR_INVAL;
@@ -687,8 +714,8 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    if (count > hdr->capacity) {
-        count = hdr->capacity;
+    if (count > ring->cached_capacity) {
+        count = ring->cached_capacity;
     }
 
     uint64_t t = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);

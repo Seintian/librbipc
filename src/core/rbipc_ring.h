@@ -79,6 +79,8 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_alloc_handle(
  * @param[in]  page_size  System virtual page size in bytes.
  * @param[out] out_layout Pointer to receive the verified memory geometry
  * layout.
+ * @param[out] out_flags  Optional pointer to receive the validated header flags
+ *                        snapshot (used to prevent attach-time TOCTOU).
  *
  * @return Status code indicating the outcome of the header inspection.
  * @retval RBIPC_OK        Header is valid and structural layout is consistent.
@@ -87,7 +89,8 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_alloc_handle(
  * @retval RBIPC_ERR_SYS   Failed to map the probe page.
  */
 RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_probe_and_validate_header(
-    int fd, size_t page_size, rbipc_layout_t *RBIPC_RESTRICT out_layout);
+    int fd, size_t page_size, rbipc_layout_t *RBIPC_RESTRICT out_layout,
+    uint32_t *RBIPC_RESTRICT out_flags);
 
 /**
  * @brief Safely unmaps all virtual memory regions associated with a ring

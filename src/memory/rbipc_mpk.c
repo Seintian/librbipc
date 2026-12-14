@@ -195,6 +195,23 @@ static RBIPC_THREAD_LOCAL uint32_t s_mpk_key_depth[RBIPC_MPK_MAX_KEYS] =
 static RBIPC_THREAD_LOCAL uint32_t s_mpk_saved_wd_mask = 0U;
 
 /**
+ * @brief Ensures read access to the data ring is enabled in the calling
+ *        thread's PKRU register while keeping write-disable intact.
+ */
+void rbipc_mpk_allow_read(const rbipc_ring_t *ring) {
+    if (!ring || ring->data_pkey <= 0 ||
+        (uint32_t)ring->data_pkey >= RBIPC_MPK_MAX_KEYS) {
+        return;
+    }
+
+    uint32_t k = (uint32_t)ring->data_pkey;
+    uint32_t cur = rbipc_rdpkru();
+    if (RBIPC_UNLIKELY((cur & RBIPC_PKRU_ACCESS_BIT(k)) != 0U)) {
+        rbipc_wrpkru(cur & ~RBIPC_PKRU_ACCESS_BIT(k));
+    }
+}
+
+/**
  * @brief Temporarily enables write permissions to the data ring via WRPKRU.
  */
 void rbipc_mpk_allow_write(const rbipc_ring_t *ring) {

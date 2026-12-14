@@ -37,6 +37,7 @@
 #include "rbipc_waitfree.h"
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 /* ============================================================================
@@ -205,8 +206,8 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->is_creator = is_creator;
     ring->cached_pid = getpid();
     if (hdr) {
-        ring->cached_capacity_mask = le32toh(hdr->capacity_mask);
         ring->cached_capacity = le32toh(hdr->capacity);
+        ring->cached_capacity_mask = ring->cached_capacity - 1U;
         ring->cached_slot_size = le32toh(hdr->slot_size);
     }
     ring->event_fd = -1;
@@ -488,7 +489,8 @@ int rbipc_create_anon(size_t capacity, uint32_t slot_size,
 }
 
 int rbipc_ring_probe_and_validate_header(
-    int fd, size_t page_size, rbipc_layout_t *RBIPC_RESTRICT out_layout) {
+    int fd, size_t page_size, rbipc_layout_t *RBIPC_RESTRICT out_layout,
+    uint32_t *RBIPC_RESTRICT out_flags) {
     void *probe_map = nullptr;
     size_t probe_size = page_size;
     int rc = rbipc_vmem_map_ctrl(fd, probe_size, &probe_map);
@@ -508,6 +510,7 @@ int rbipc_ring_probe_and_validate_header(
 
     size_t data_offset = (size_t)le64toh(hdr_check->data_offset);
     size_t data_size = (size_t)le64toh(hdr_check->data_size);
+    size_t total_shm_size = (size_t)le64toh(hdr_check->total_shm_size);
     uint32_t cap = le32toh(hdr_check->capacity);
     uint32_t slot_size = le32toh(hdr_check->slot_size);
     uint32_t hdr_flags = le32toh(hdr_check->flags);
@@ -520,10 +523,22 @@ int rbipc_ring_probe_and_validate_header(
                                   hdr_flags, out_layout);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK ||
                        out_layout->data_offset != data_offset ||
-                       out_layout->data_size != data_size)) {
+                       out_layout->data_size != data_size ||
+                       out_layout->total_shm_size != total_shm_size)) {
         return RBIPC_ERR_INVAL;
     }
 
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (RBIPC_UNLIKELY(st.st_size < 0 ||
+                           (size_t)st.st_size < out_layout->total_shm_size)) {
+            return RBIPC_ERR_INVAL;
+        }
+    }
+
+    if (out_flags) {
+        *out_flags = hdr_flags;
+    }
     return RBIPC_OK;
 }
 
@@ -542,7 +557,9 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
     size_t page_size = rbipc_page_size();
 
     rbipc_layout_t layout;
-    int rc = rbipc_ring_probe_and_validate_header(fd, page_size, &layout);
+    uint32_t probed_flags = 0;
+    int rc = rbipc_ring_probe_and_validate_header(fd, page_size, &layout,
+                                                  &probed_flags);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         return rc;
     }
@@ -555,6 +572,19 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
     }
 
     rbipc_shm_header_t *hdr = (rbipc_shm_header_t *)ctrl_map;
+    /* Close probe-to-map TOCTOU: re-verify immutable header geometry and flags
+     * on the live mapping before allocating the handle or computing SoA/help
+     * offsets. */
+    if (RBIPC_UNLIKELY(!rbipc_header_is_valid(hdr) ||
+                       le32toh(hdr->capacity) != layout.capacity ||
+                       le32toh(hdr->slot_size) != layout.aligned_slot_size ||
+                       le64toh(hdr->data_offset) != layout.data_offset ||
+                       le64toh(hdr->data_size) != layout.data_size ||
+                       le32toh(hdr->flags) != probed_flags)) {
+        rbipc_vmem_unmap_data(data_map, layout.data_size);
+        rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
+        return RBIPC_ERR_INVAL;
+    }
     rbipc_slot_t *slots =
         (rbipc_slot_t *)((char *)ctrl_map + sizeof(rbipc_shm_header_t));
 
