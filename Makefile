@@ -90,7 +90,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -163,6 +163,13 @@ test-cstd-matrix:
 	for s in $$STDS; do \
 		echo "=== Testing $(CC) $$s ==="; \
 		$(MAKE) CC="$(CC)" CSTD="$$s" clean all test || exit 1; \
+	done
+
+test-abi-geometry:
+	@for cl in 64U 128U; do \
+		echo "=== Testing ABI v2 Geometry & False-Sharing (RBIPC_CACHE_LINE=$$cl) ==="; \
+		$(MAKE) CC="$(CC)" EXTRA_CFLAGS="-DRBIPC_CACHE_LINE=$$cl" clean lib/librbipc.a bin/core/test_unit_abi_geometry || exit 1; \
+		$(RUN_TEST) ./bin/core/test_unit_abi_geometry || exit 1; \
 	done
 
 bench: $(STATIC_LIB) $(BENCH_BINS)

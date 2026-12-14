@@ -182,10 +182,14 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     }
     *out_ring = nullptr;
 
-    rbipc_ring_t *ring = (rbipc_ring_t *)calloc(1, sizeof(rbipc_ring_t));
-    if (RBIPC_UNLIKELY(!ring)) {
+    void *raw = nullptr;
+    if (RBIPC_UNLIKELY(posix_memalign(&raw, (size_t)RBIPC_CACHE_LINE,
+                                      sizeof(rbipc_ring_t)) != 0 ||
+                       !raw)) {
         return RBIPC_ERR_NOMEM;
     }
+    rbipc_ring_t *ring = (rbipc_ring_t *)raw;
+    memset(ring, 0, sizeof(rbipc_ring_t));
 
     ring->fd = fd;
     if (name) {

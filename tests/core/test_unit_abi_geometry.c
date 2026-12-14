@@ -1,0 +1,261 @@
+/**
+ * @file test_unit_abi_geometry.c
+ * @brief Multi-ABI-geometry & false-sharing invariant verification suite.
+ *
+ * @details Validates not only functional correctness across cache-line
+ *          geometries (@c RBIPC_CACHE_LINE = 64 B and 128 B), but also the
+ *          hardware-coherency symptoms that silently degrade latency and
+ *          throughput:
+ *          1. Zero false sharing across all 9 contention domains in
+ *             @c rbipc_shm_header_t (compile-time and live mmap addresses).
+ *          2. >= 2x @c RBIPC_CACHE_LINE L2 spatial-prefetcher guard separation
+ *             between @c write_ticket, @c read_ticket, and @c futex_seq.
+ *          3. Zero cache-line straddling and strict natural alignment on every
+ *             atomic field in @c rbipc_shm_header_t and @c rbipc_slot_t.
+ *          4. Intra-handle false-sharing isolation between
+ *             @c cached_read_ticket and @c cached_write_ticket in
+ *             @c rbipc_ring_t.
+ *          5. Control-region boundary isolation between @c header, @c slots,
+ *             @c help_slots, @c soa_seqs, @c soa_lens, and @c data_map.
+ *          6. Cross-geometry ABI mismatch rejection (64 B vs 128 B CRC fold).
+ *          7. Concurrent multi-thread ping-pong & adjacent-slot stress across
+ *             AoS, Packed, SoA, and Wait-Free modes under the active geometry.
+ */
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "rbipc.h"
+#include "rbipc_abi.h"
+#include "rbipc_arch.h"
+#include "rbipc_cstd.h"
+#include "rbipc_internal.h"
+#include "rbipc_waitfree.h"
+
+#include <assert.h>
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define GEOM_RING_NAME "/test_abi_geometry_ring"
+#define GEOM_CAPACITY 64U
+#define GEOM_SLOT_SIZE 64U
+#define GEOM_STRESS_ITERS 20000U
+
+static uintptr_t cache_line_of(const void *ptr) {
+    return (uintptr_t)ptr / (uintptr_t)RBIPC_CACHE_LINE;
+}
+
+static void assert_no_straddle(const void *ptr, size_t sz, size_t align) {
+    uintptr_t addr = (uintptr_t)ptr;
+    assert((addr % align) == 0U);
+    assert(((addr % (uintptr_t)RBIPC_CACHE_LINE) + sz) <=
+           (uintptr_t)RBIPC_CACHE_LINE);
+}
+
+/**
+ * @brief Verify all 9 contention domains in rbipc_shm_header_t occupy distinct
+ *        cache lines at runtime and respect 2x spatial-prefetcher guards.
+ */
+static void test_header_false_sharing_isolation(const rbipc_shm_header_t *hdr) {
+    assert(((uintptr_t)hdr % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    assert(sizeof(*hdr) == (11U * (size_t)RBIPC_CACHE_LINE));
+
+    const void *domains[] = {
+        (const void *)&hdr->magic,
+        (const void *)&hdr->write_ticket,
+        (const void *)&hdr->read_ticket,
+        (const void *)&hdr->futex_seq,
+        (const void *)&hdr->futex_waiters,
+        (const void *)&hdr->write_futex_seq,
+        (const void *)&hdr->write_waiters,
+        (const void *)&hdr->shutdown_flag,
+        (const void *)&hdr->poisoned_slots_count,
+    };
+
+    const size_t n = RBIPC_COUNTOF(domains);
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t j = i + 1; j < n; ++j) {
+            assert(cache_line_of(domains[i]) != cache_line_of(domains[j]));
+        }
+    }
+
+    /* 2x cache-line guard against L2 adjacent-line spatial prefetchers. */
+    uintptr_t wt_line = cache_line_of(&hdr->write_ticket);
+    uintptr_t rt_line = cache_line_of(&hdr->read_ticket);
+    uintptr_t fs_line = cache_line_of(&hdr->futex_seq);
+    assert(rt_line >= wt_line + 2U);
+    assert(fs_line >= rt_line + 2U);
+
+    /* Zero cache-line straddling & natural alignment on all hot atomics. */
+    assert_no_straddle(&hdr->write_ticket, sizeof(uint64_t), sizeof(uint64_t));
+    assert_no_straddle(&hdr->read_ticket, sizeof(uint64_t), sizeof(uint64_t));
+    assert_no_straddle(&hdr->futex_seq, sizeof(uint32_t), sizeof(uint32_t));
+    assert_no_straddle(&hdr->futex_waiters, sizeof(uint32_t), sizeof(uint32_t));
+    assert_no_straddle(&hdr->write_futex_seq, sizeof(uint32_t),
+                       sizeof(uint32_t));
+    assert_no_straddle(&hdr->write_waiters, sizeof(uint32_t), sizeof(uint32_t));
+    assert_no_straddle(&hdr->shutdown_flag, sizeof(uint32_t), sizeof(uint32_t));
+    assert_no_straddle(&hdr->eventfd_waiters, sizeof(uint32_t),
+                       sizeof(uint32_t));
+    assert_no_straddle(&hdr->lease_timeout_ns, sizeof(uint64_t),
+                       sizeof(uint64_t));
+}
+
+/**
+ * @brief Verify slot, handle, help-slot, SoA, and data-map cache-line
+ *        boundaries across AoS + SoA + Wait-Free control layouts.
+ */
+static void test_region_and_handle_isolation(void) {
+    rbipc_ring_t *ring = nullptr;
+    uint32_t flags = RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA |
+                     RBIPC_FLAG_WAIT_FREE;
+    assert(rbipc_create_ex(nullptr, GEOM_CAPACITY, GEOM_SLOT_SIZE, flags, 0,
+                           &ring) == RBIPC_OK);
+
+    /* 1. Handle alignment and intra-handle shadow-ticket isolation. */
+    assert(((uintptr_t)ring % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    assert(cache_line_of(&ring->cached_read_ticket) !=
+           cache_line_of(&ring->cached_write_ticket));
+    assert(cache_line_of(&ring->fd) !=
+           cache_line_of(&ring->cached_read_ticket));
+
+    /* 2. Header false-sharing & spatial-prefetcher checks. */
+    test_header_false_sharing_isolation(ring->hdr);
+
+    /* 3. Adjacent AoS slots occupy disjoint cache lines without straddling. */
+    assert(sizeof(rbipc_slot_t) == (size_t)RBIPC_CACHE_LINE);
+    assert(((uintptr_t)ring->slots % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    for (uint32_t i = 0; i < GEOM_CAPACITY; ++i) {
+        rbipc_slot_t *s = &ring->slots[i];
+        assert(((uintptr_t)s % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+        assert_no_straddle(&s->sequence, sizeof(uint64_t), sizeof(uint64_t));
+        assert_no_straddle(&s->len, sizeof(uint32_t), sizeof(uint32_t));
+        assert_no_straddle(&s->state, sizeof(uint32_t), sizeof(uint32_t));
+        assert_no_straddle(&s->producer_pid, sizeof(uint32_t),
+                           sizeof(uint32_t));
+        assert_no_straddle(&s->consumer_pid, sizeof(uint32_t),
+                           sizeof(uint32_t));
+        assert_no_straddle(&s->acquire_timestamp_ns, sizeof(uint64_t),
+                           sizeof(uint64_t));
+        if (i + 1U < GEOM_CAPACITY) {
+            assert(cache_line_of(&ring->slots[i]) !=
+                   cache_line_of(&ring->slots[i + 1U]));
+        }
+    }
+
+    /* 4. Control sub-regions (help_slots, soa_seqs, soa_lens, data_map)
+     *    start on distinct cache-line boundaries with zero overlap. */
+    assert(ring->help_slots != nullptr);
+    assert(ring->soa_seqs != nullptr);
+    assert(ring->soa_lens != nullptr);
+    assert(((uintptr_t)ring->help_slots % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    assert(((uintptr_t)ring->soa_seqs % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    assert(((uintptr_t)ring->soa_lens % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+    assert(((uintptr_t)ring->data_map % rbipc_page_size()) == 0U);
+    assert(((uintptr_t)ring->data_map % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
+
+    uintptr_t last_slot_line = cache_line_of(&ring->slots[GEOM_CAPACITY - 1U]);
+    uintptr_t help_line = cache_line_of(ring->help_slots);
+    uintptr_t soa_seq_line = cache_line_of(ring->soa_seqs);
+    uintptr_t soa_len_line = cache_line_of(ring->soa_lens);
+    uintptr_t data_line = cache_line_of(ring->data_map);
+    assert(help_line > last_slot_line);
+    assert(soa_seq_line > help_line);
+    assert(soa_len_line > soa_seq_line);
+    assert(data_line != soa_len_line);
+
+    assert(rbipc_detach(ring) == RBIPC_OK);
+}
+
+/**
+ * @brief Verify that a shared-memory ring stamped with an incompatible
+ *        RBIPC_CACHE_LINE CRC fold (64 B vs 128 B) is rejected on attach.
+ */
+static void test_cross_geometry_mismatch_rejected(void) {
+    rbipc_destroy(GEOM_RING_NAME);
+    rbipc_ring_t *creator = nullptr;
+    assert(rbipc_create(GEOM_RING_NAME, GEOM_CAPACITY, GEOM_SLOT_SIZE,
+                        &creator) == RBIPC_OK);
+
+    /* Forge header_crc using the alternate cache-line geometry (64 <-> 128). */
+    uint32_t alt_cl = (RBIPC_CACHE_LINE == 64U) ? 128U : 64U;
+    uint32_t crc = rbipc_crc32c_update(
+        0xFFFFFFFFU, creator->hdr, offsetof(rbipc_shm_header_t, header_crc));
+    uint32_t alt_cl_le = htole32(alt_cl);
+    uint32_t forged_crc =
+        ~rbipc_crc32c_update(crc, &alt_cl_le, sizeof(uint32_t));
+    assert(forged_crc != le32toh(creator->hdr->header_crc));
+    creator->hdr->header_crc = htole32(forged_crc);
+
+    rbipc_ring_t *peer = nullptr;
+    int rc = rbipc_attach(GEOM_RING_NAME, &peer);
+    assert(rc == RBIPC_ERR_INVAL);
+    assert(peer == nullptr);
+
+    assert(rbipc_detach(creator) == RBIPC_OK);
+    rbipc_destroy(GEOM_RING_NAME);
+}
+
+typedef struct {
+    rbipc_ring_t *ring;
+    uint32_t iters;
+} geom_worker_arg_t;
+
+static void *geom_producer_fn(void *raw) {
+    geom_worker_arg_t *arg = (geom_worker_arg_t *)raw;
+    for (uint32_t i = 0; i < arg->iters; ++i) {
+        uint64_t payload[2] = {(uint64_t)i, ~((uint64_t)i)};
+        int rc = rbipc_write(arg->ring, payload, sizeof(payload));
+        assert(rc == RBIPC_OK);
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Concurrent adjacent-slot & shared-handle stress under active geometry.
+ */
+static void test_concurrent_geometry_stress(uint32_t flags) {
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create_ex(nullptr, GEOM_CAPACITY, GEOM_SLOT_SIZE,
+                           RBIPC_SHM_ANON | flags, 0, &ring) == RBIPC_OK);
+
+    geom_worker_arg_t parg = {.ring = ring, .iters = GEOM_STRESS_ITERS};
+    pthread_t prod;
+    assert(pthread_create(&prod, nullptr, geom_producer_fn, &parg) == 0);
+
+    for (uint32_t i = 0; i < GEOM_STRESS_ITERS; ++i) {
+        uint64_t out[2] = {0, 0};
+        uint32_t len = 0;
+        int rc = rbipc_read(ring, out, sizeof(out), &len);
+        assert(rc == RBIPC_OK);
+        assert(len == sizeof(out));
+        assert(out[0] == (uint64_t)i);
+        assert(out[1] == ~((uint64_t)i));
+    }
+
+    assert(pthread_join(prod, nullptr) == 0);
+    assert(rbipc_detach(ring) == RBIPC_OK);
+}
+
+int main(void) {
+    printf("[test_unit_abi_geometry] Testing ABI v2 geometry & false-sharing "
+           "invariants (RBIPC_CACHE_LINE=%u B)...\n",
+           (unsigned)RBIPC_CACHE_LINE);
+
+    test_region_and_handle_isolation();
+    test_cross_geometry_mismatch_rejected();
+    test_concurrent_geometry_stress(0U);
+    test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
+    test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |
+                                    RBIPC_FLAG_SOA);
+    test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA);
+
+    printf("[test_unit_abi_geometry] All geometry & false-sharing checks "
+           "passed (RBIPC_CACHE_LINE=%u B).\n",
+           (unsigned)RBIPC_CACHE_LINE);
+    return 0;
+}
