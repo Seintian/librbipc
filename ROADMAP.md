@@ -420,5 +420,18 @@
 - [x] **11.3** `refactor(arch,abi,platform): organize codebase into layered cstd, arch, hw, and abi directories` — Commit: `66bdb05`
 - [x] **11.4** `feat(platform,memory,audit): add early-exit-safe RAII scope guards and upgrade formatter config to LLVM 23` — Commits: `b711672`, `b5b3a86`
 - [x] **11.5** `docs(doxygen): resolve all 19 Doxygen 1.18 warnings across headers and internals` — Commit: `d03a64b`
-- [x] **11.6** `docs: record Phase 11 ADRs, workflow updates, and SLURM benchmark handoff` — Commit: `_final_`
-  - **Note**: Heavy multi-core benchmarks and QEMU emulation deferred to SLURM cluster per hardware policy (do not run on 2-core laptop).
+- [x] **11.6** `docs: record Phase 11 ADRs, workflow updates, and SLURM i9-14900 hardware verification` — Commits: `c9cb88e`, `b08603a`
+  - **SLURM Compute-Node Verification (Intel Core i9-14900 24C, Linux 6.17, GCC 11.5.0 `-flto=auto`, real hardware `mseal(2)` + `PKU/OSPKE` + `WAITPKG` + `CLWB`)**:
+    - Full test suite PASS in both `-std=c2x` (default) and `-std=c99` (`test_unit_mpk_mseal` real PKU/mseal PASS, `test_unit_sync` `waitpkg=1` PASS, `test_unit_scope` PASS, `test_unit_reactor` NAPI coalescing PASS).
+    - `bench_librbipc_isolated` (500k iters):
+      - Batch-32 `[TRUSTED][SOA]` 1P-1C: **200.90 Mops/s** (**4.98 ns/op**)
+      - Batch-32 `[TRUSTED][PACKED][SOA]` 1P-1C: **191.87 Mops/s** (**5.21 ns/op**, **+40.5%** vs AoS)
+      - Batch-32 `[TRUSTED][PACKED]` (AoS) 1P-1C: **136.55 Mops/s** (**7.32 ns/op**)
+      - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **14.20 Mops/s** (70.44 ns/op)
+      - Ptr-8B `[TRUSTED][PACKED]` 2P-2C: **9.96 Mops/s** (100.36 ns/op)
+      - Batch-32 `[TRUSTED][PACKED]` 2P-2C: **10.36 Mops/s** (96.50 ns/op)
+      - Batch-32 `[TRUSTED][PACKED][SOA]` 2P-2C: **8.92 Mops/s** (112.06 ns/op)
+      - Batch-32 `[TRUSTED][PACKED][SOA]` 4P-4C: **9.49 Mops/s** (105.41 ns/op)
+      - Ptr-8B `[TRUSTED][PACKED]` 4P-4C: **12.50 Mops/s** (79.99 ns/op)
+      - Batch-32 `[TRUSTED][PACKED][SOA]` 8P-8C: **1.91 Mops/s** (524.87 ns/op)
+    - Note: QEMU/Docker were unavailable on the compute nodes (no Docker permission / no `qemu-*` binaries installed).
