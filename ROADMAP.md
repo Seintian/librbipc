@@ -434,4 +434,4 @@
       - Batch-32 `[TRUSTED][PACKED][SOA]` 4P-4C: **9.49 Mops/s** (105.41 ns/op)
       - Ptr-8B `[TRUSTED][PACKED]` 4P-4C: **12.50 Mops/s** (79.99 ns/op)
       - Batch-32 `[TRUSTED][PACKED][SOA]` 8P-8C: **1.91 Mops/s** (524.87 ns/op)
-    - Note: QEMU/Docker were unavailable on the compute nodes (no Docker permission / no `qemu-*` binaries installed).
+    - **QEMU Cross-Arch / ISA Emulation (Docker `librbipc-qemu`, Ubuntu 24.04)**: `make qemu-x86-avx512` (`qemu-x86_64 -cpu max`), `make qemu-arm64` (`aarch64-linux-gnu-gcc` + `qemu-aarch64`, 64 B), and `make qemu-arm64-128b` (`-DRBIPC_CACHE_LINE=128U`, 128 B) — **all 3 targets 100% PASS**.
