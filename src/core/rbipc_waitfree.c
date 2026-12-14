@@ -146,9 +146,14 @@ void rbipc_waitfree_unregister_peer(rbipc_ring_t *ring) {
 RBIPC_INLINE int64_t rbipc_waitfree_turn_diff(uint64_t a, uint64_t b,
                                               bool is_packed) {
     uint64_t diff = a - b;
-    return is_packed ? ((int64_t)(diff << RBIPC_PACKED_SEQ_SHIFT) >>
-                        RBIPC_PACKED_SEQ_SHIFT)
-                     : (int64_t)diff;
+    if (!is_packed) {
+        return (int64_t)diff;
+    }
+    uint64_t masked = diff & RBIPC_PACKED_SEQ_TURN_MASK;
+    const uint64_t sign_bit = 1ULL << (64U - RBIPC_PACKED_SEQ_SHIFT - 1U);
+    return ((masked & sign_bit) != 0ULL)
+               ? (int64_t)(masked | ~RBIPC_PACKED_SEQ_TURN_MASK)
+               : (int64_t)masked;
 }
 
 /**

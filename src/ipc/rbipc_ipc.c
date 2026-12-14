@@ -246,7 +246,8 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
         }
     }
 
-    if (RBIPC_UNLIKELY((msg.msg_flags & MSG_CTRUNC) != 0)) {
+    if (RBIPC_UNLIKELY(
+            ((unsigned int)msg.msg_flags & (unsigned int)MSG_CTRUNC) != 0U)) {
         for (size_t i = 0; i < copy_count; ++i) {
             if (rbipc_is_valid_fd(out_fds[i])) {
                 close(out_fds[i]);

@@ -28,13 +28,14 @@
 
 RBIPC_STATIC_ASSERT(
     sizeof(rbipc_shm_header_t) ==
-        (RBIPC_ABI_V2_HEADER_LINES * RBIPC_CACHE_LINE),
+        ((size_t)RBIPC_ABI_V2_HEADER_LINES * (size_t)RBIPC_CACHE_LINE),
     "ABI v2: rbipc_shm_header_t must span exactly 11 cache lines");
-RBIPC_STATIC_ASSERT(sizeof(rbipc_slot_t) == RBIPC_CACHE_LINE,
+RBIPC_STATIC_ASSERT(sizeof(rbipc_slot_t) == (size_t)RBIPC_CACHE_LINE,
                     "ABI v2: rbipc_slot_t must span exactly 1 cache line");
 RBIPC_STATIC_ASSERT(
     (offsetof(rbipc_shm_header_t, read_ticket) -
-     offsetof(rbipc_shm_header_t, write_ticket)) >= (2U * RBIPC_CACHE_LINE),
+     offsetof(rbipc_shm_header_t, write_ticket)) >=
+        ((size_t)2U * (size_t)RBIPC_CACHE_LINE),
     "ABI v2: hot tickets must be separated by at least 2 cache lines");
 
 /**

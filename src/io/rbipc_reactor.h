@@ -81,7 +81,7 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_drain(
  *          until the reactor calls @ref rbipc_reactor_drain() to re-arm it.
  *          Preserves ABI v2 header geometry (zero extra header bytes).
  */
-#define RBIPC_EVENTFD_SIGNALED_BIT (1U << 31)
+#define RBIPC_EVENTFD_SIGNALED_BIT (1U << 30U)
 #define RBIPC_EVENTFD_COUNT_MASK (RBIPC_EVENTFD_SIGNALED_BIT - 1U)
 
 /**
@@ -92,18 +92,18 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_drain(
  */
 RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
     if (RBIPC_UNLIKELY(ring && ring->event_fd >= 0 && ring->hdr)) {
-        uint32_t state = atomic_load_explicit(&ring->hdr->eventfd_waiters,
-                                              memory_order_relaxed);
-        if ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U &&
-            (state & RBIPC_EVENTFD_SIGNALED_BIT) == 0U) {
-            uint32_t prev = atomic_fetch_or_explicit(
-                &ring->hdr->eventfd_waiters, RBIPC_EVENTFD_SIGNALED_BIT,
-                memory_order_acq_rel);
-            if ((prev & RBIPC_EVENTFD_SIGNALED_BIT) == 0U &&
-                (prev & RBIPC_EVENTFD_COUNT_MASK) > 0U) {
+        uint32_t state = (uint32_t)atomic_load_explicit(
+            &ring->hdr->eventfd_waiters, memory_order_relaxed);
+        while ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U &&
+               (state & RBIPC_EVENTFD_SIGNALED_BIT) == 0U) {
+            uint32_t next = state | RBIPC_EVENTFD_SIGNALED_BIT;
+            if (atomic_compare_exchange_weak_explicit(
+                    &ring->hdr->eventfd_waiters, &state, next,
+                    memory_order_acq_rel, memory_order_relaxed)) {
                 uint64_t val = 1;
                 ssize_t ret = write(ring->event_fd, &val, sizeof(val));
                 (void)ret;
+                break;
             }
         }
     }

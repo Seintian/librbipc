@@ -58,12 +58,18 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
         return;
     }
     if (ring->hdr) {
-        uint32_t prev = atomic_fetch_sub_explicit(&ring->hdr->eventfd_waiters,
-                                                  1, memory_order_acq_rel);
-        if ((prev & RBIPC_EVENTFD_COUNT_MASK) == 1U) {
-            atomic_fetch_and_explicit(&ring->hdr->eventfd_waiters,
-                                      ~RBIPC_EVENTFD_SIGNALED_BIT,
-                                      memory_order_release);
+        uint32_t state = (uint32_t)atomic_load_explicit(
+            &ring->hdr->eventfd_waiters, memory_order_relaxed);
+        while ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U) {
+            uint32_t next = state - 1U;
+            if ((next & RBIPC_EVENTFD_COUNT_MASK) == 0U) {
+                next = 0U;
+            }
+            if (atomic_compare_exchange_weak_explicit(
+                    &ring->hdr->eventfd_waiters, &state, next,
+                    memory_order_acq_rel, memory_order_relaxed)) {
+                break;
+            }
         }
     }
     if (ring->owns_eventfd) {
@@ -127,9 +133,16 @@ int rbipc_reactor_drain(const rbipc_ring_t *RBIPC_RESTRICT ring) {
     /* Re-arm the NAPI edge-coalescing latch with seq_cst ordering so any
      * subsequent commit/release after draining emits a fresh wakeup. */
     if (rc == RBIPC_OK && ring->hdr) {
-        atomic_fetch_and_explicit(&ring->hdr->eventfd_waiters,
-                                  ~RBIPC_EVENTFD_SIGNALED_BIT,
-                                  memory_order_seq_cst);
+        uint32_t state = (uint32_t)atomic_load_explicit(
+            &ring->hdr->eventfd_waiters, memory_order_relaxed);
+        while ((state & RBIPC_EVENTFD_SIGNALED_BIT) != 0U) {
+            uint32_t next = state & ~RBIPC_EVENTFD_SIGNALED_BIT;
+            if (atomic_compare_exchange_weak_explicit(
+                    &ring->hdr->eventfd_waiters, &state, next,
+                    memory_order_seq_cst, memory_order_relaxed)) {
+                break;
+            }
+        }
     }
     return rc;
 }

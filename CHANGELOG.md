@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased] - Added
 
-- **NAPI-style edge-coalesced `eventfd` reactor signaling** (`08376d9`): bit 31
-  of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT`, zero ABI v2 geometry
+- **NAPI-style edge-coalesced `eventfd` reactor signaling** (`08376d9`): bit 30
+  of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT = 1U << 30U`, zero ABI v2 geometry
   change) coalesces burst commits/releases to a single `write(eventfd)` syscall
   until `rbipc_eventfd_drain()` re-arms the latch with `memory_order_seq_cst`;
   direct inline spin-wait loops in `src/io/rbipc_io.c` eliminate indirect
