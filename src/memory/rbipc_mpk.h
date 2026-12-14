@@ -18,6 +18,8 @@
 
 #include "rbipc.h"
 #include "rbipc_attr.h"
+#include "rbipc_internal.h"
+#include "rbipc_scope.h"
 
 #include <stdint.h>
 
@@ -92,6 +94,37 @@ RBIPC_INTERNAL void rbipc_mpk_allow_write(const rbipc_ring_t *ring);
  * @param[in] ring Attached ring buffer handle.
  */
 RBIPC_INTERNAL void rbipc_mpk_deny_write(const rbipc_ring_t *ring);
+
+/**
+ * @brief Enter an MPK write-enabled window if @p ring is isolated.
+ * @return @p ring when write access was enabled, or @c nullptr otherwise.
+ */
+RBIPC_INLINE const rbipc_ring_t *rbipc_mpk_scope_enter(
+    const rbipc_ring_t *ring) {
+    if (RBIPC_UNLIKELY(ring && ring->is_isolated)) {
+        rbipc_mpk_allow_write(ring);
+        return ring;
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Cleanup callback paired with @ref rbipc_mpk_scope_enter().
+ */
+RBIPC_INLINE void rbipc_mpk_scope_exit(const rbipc_ring_t *const *ring_ptr) {
+    if (RBIPC_UNLIKELY(ring_ptr && *ring_ptr)) {
+        rbipc_mpk_deny_write(*ring_ptr);
+    }
+}
+
+/**
+ * @brief Lexical RAII block that enables MPK write access for @p ring on entry
+ *        and guarantees @ref rbipc_mpk_deny_write() on every exit path.
+ */
+#define RBIPC_MPK_WRITE_SCOPE(ring)                                            \
+    RBIPC_SCOPE_GUARD (const rbipc_ring_t *,                                   \
+                       RBIPC_SCOPE_CAT(rbipc_mpk_guard_, __LINE__),            \
+                       rbipc_mpk_scope_enter(ring), rbipc_mpk_scope_exit)
 
 #ifdef __cplusplus
 }

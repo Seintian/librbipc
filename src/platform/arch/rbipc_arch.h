@@ -19,6 +19,7 @@
 
 #include "rbipc.h"
 #include "rbipc_attr.h"
+#include "rbipc_scope.h"
 
 #include <errno.h>
 #include <stddef.h>
@@ -105,36 +106,38 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
     if (RBIPC_LIKELY(hps != 0)) {
         return hps;
     }
-    int saved_errno = errno;
-    FILE *fp = fopen("/proc/meminfo", "r");
-    if (fp) {
-        char line[128];
-        while (fgets(line, sizeof(line), fp)) {
-            if (strncmp(line, RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX,
-                        RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN) == 0) {
-                errno = 0;
-                char *end = nullptr;
-                unsigned long kb = strtoul(
-                    line + RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN, &end, 10);
+    RBIPC_ERRNO_SCOPE () {
+        FILE *fp = fopen("/proc/meminfo", "r");
+        if (fp) {
+            char line[128];
+            while (fgets(line, sizeof(line), fp)) {
+                if (strncmp(line, RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX,
+                            RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN) == 0) {
+                    errno = 0;
+                    char *end = nullptr;
+                    unsigned long kb = strtoul(
+                        line + RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN, &end, 10);
 
-                if (errno != ERANGE &&
-                    end != (line + RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN) &&
-                    *end != '\0') {
-                    char *unit = end;
-                    while (*unit == ' ' || *unit == '\t') {
-                        ++unit;
-                    }
-                    if ((unit[0] == 'k' || unit[0] == 'K') && unit[1] == 'B' &&
-                        (unit[2] == '\0' || unit[2] == '\n' ||
-                         unit[2] == '\r') &&
-                        kb > 0UL && kb <= (SIZE_MAX >> 10UL)) {
-                        hps = (size_t)kb * RBIPC_KB;
-                        break;
+                    if (errno != ERANGE &&
+                        end != (line + RBIPC_MEMINFO_HUGEPAGESIZE_PREFIX_LEN) &&
+                        *end != '\0') {
+                        char *unit = end;
+                        while (*unit == ' ' || *unit == '\t') {
+                            ++unit;
+                        }
+                        if ((unit[0] == 'k' || unit[0] == 'K') &&
+                            unit[1] == 'B' &&
+                            (unit[2] == '\0' || unit[2] == '\n' ||
+                             unit[2] == '\r') &&
+                            kb > 0UL && kb <= (SIZE_MAX >> 10UL)) {
+                            hps = (size_t)kb * RBIPC_KB;
+                            break;
+                        }
                     }
                 }
             }
+            fclose(fp);
         }
-        fclose(fp);
     }
     if (hps == 0) {
         size_t base_ps = rbipc_page_size();
@@ -147,7 +150,6 @@ RBIPC_NODISCARD RBIPC_INLINE size_t rbipc_huge_page_size(void) {
         }
     }
     atomic_store_explicit(&s_huge_page_size, hps, memory_order_release);
-    errno = saved_errno;
     return hps;
 }
 

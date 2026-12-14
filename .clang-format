@@ -33,3 +33,8 @@ SpaceBeforeParens: ControlStatements
 SpacesBeforeTrailingComments: 1
 SpacesInContainerLiterals: false
 SpacesInSquareBrackets: false
+MaxEmptyLinesToKeep: 1
+ForEachMacros:
+  - RBIPC_MPK_WRITE_SCOPE
+  - RBIPC_ERRNO_SCOPE
+  - RBIPC_SCOPE_GUARD

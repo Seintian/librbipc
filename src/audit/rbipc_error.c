@@ -7,6 +7,7 @@
 
 #include "rbipc.h"
 #include "rbipc_error.h"
+#include "rbipc_scope.h"
 
 #include <errno.h>
 #include <string.h>
@@ -73,16 +74,15 @@ static void rbipc_strerror_sys(int sys_errno, char *out, size_t out_size) {
         out[n] = '\0';
     }
 #else
-    const int saved = errno;
-    if (strerror_r(sys_errno, out, out_size) != 0) {
-        int n = snprintf(out, out_size, "Unknown error %d", sys_errno);
-        (void)n;
-    } else if (out[0] == '\0') {
-        /* Empty string is not useful; substitute a minimal fallback. */
-        int n = snprintf(out, out_size, "Unknown error %d", sys_errno);
-        (void)n;
+    RBIPC_ERRNO_SCOPE () {
+        if (strerror_r(sys_errno, out, out_size) != 0) {
+            int n = snprintf(out, out_size, "Unknown error %d", sys_errno);
+            (void)n;
+        } else if (out[0] == '\0') {
+            int n = snprintf(out, out_size, "Unknown error %d", sys_errno);
+            (void)n;
+        }
     }
-    errno = saved;
 #endif
 }
 

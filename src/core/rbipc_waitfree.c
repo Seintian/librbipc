@@ -169,12 +169,8 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
         char *slot_payload = (char *)ring->data_map +
                              ((size_t)slot_idx * ring->cached_slot_size);
         if (len > 0 && len <= sizeof(help->inline_staging)) {
-            if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                rbipc_mpk_allow_write(ring);
-            }
-            memcpy(slot_payload, help->inline_staging, len);
-            if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                rbipc_mpk_deny_write(ring);
+            RBIPC_MPK_WRITE_SCOPE (ring) {
+                memcpy(slot_payload, help->inline_staging, len);
             }
         }
         int c_rc = rbipc_commit_write(ring, ticket, len);
@@ -363,12 +359,8 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
             memcpy(help->inline_staging, buf, len);
         } else {
             /* Verified vacant above; safe to stage directly in slot buffer. */
-            if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                rbipc_mpk_allow_write(ring);
-            }
-            memcpy(slot_payload, buf, len);
-            if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                rbipc_mpk_deny_write(ring);
+            RBIPC_MPK_WRITE_SCOPE (ring) {
+                memcpy(slot_payload, buf, len);
             }
         }
     }
@@ -425,12 +417,8 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                 rbipc_waitfree_turn_diff(seq, tmasked, ring->is_packed);
             if (diff == 0) {
                 if (buf && len > 0) {
-                    if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                        rbipc_mpk_allow_write(ring);
-                    }
-                    memcpy(slot_payload, buf, len);
-                    if (RBIPC_UNLIKELY(ring->is_isolated)) {
-                        rbipc_mpk_deny_write(ring);
+                    RBIPC_MPK_WRITE_SCOPE (ring) {
+                        memcpy(slot_payload, buf, len);
                     }
                 }
                 rc = rbipc_commit_write(ring, ticket, (uint32_t)len);

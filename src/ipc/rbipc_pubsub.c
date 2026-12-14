@@ -312,30 +312,26 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
     uint64_t base_ticket = atomic_fetch_add_explicit(
         &hdr->write_ticket, (uint64_t)count, memory_order_relaxed);
 
-    if (RBIPC_UNLIKELY(ring->is_isolated)) {
-        rbipc_mpk_allow_write(ring);
-    }
-    for (uint32_t i = 0; i < count; ++i) {
-        rbipc_pubsub_commit_slot_payload(ring, base_ticket + (uint64_t)i,
-                                         bufs[i], lens[i]);
-    }
-    if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        const uint32_t mask = ring->cached_capacity_mask;
+    RBIPC_MPK_WRITE_SCOPE (ring) {
         for (uint32_t i = 0; i < count; ++i) {
-            uint32_t idx = (uint32_t)((base_ticket + (uint64_t)i) & mask);
-            if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
-                rbipc_clwb(&ring->soa_lens[idx]);
-            }
-            rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
-            if (ring->is_soa && !ring->is_trusted) {
-                rbipc_clwb(&ring->soa_seqs[idx]);
-            }
+            rbipc_pubsub_commit_slot_payload(ring, base_ticket + (uint64_t)i,
+                                             bufs[i], lens[i]);
         }
-        rbipc_clwb(&hdr->write_ticket);
-        rbipc_clwb_fence();
-    }
-    if (RBIPC_UNLIKELY(ring->is_isolated)) {
-        rbipc_mpk_deny_write(ring);
+        if (RBIPC_UNLIKELY(ring->is_cxl)) {
+            const uint32_t mask = ring->cached_capacity_mask;
+            for (uint32_t i = 0; i < count; ++i) {
+                uint32_t idx = (uint32_t)((base_ticket + (uint64_t)i) & mask);
+                if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
+                    rbipc_clwb(&ring->soa_lens[idx]);
+                }
+                rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
+                if (ring->is_soa && !ring->is_trusted) {
+                    rbipc_clwb(&ring->soa_seqs[idx]);
+                }
+            }
+            rbipc_clwb(&hdr->write_ticket);
+            rbipc_clwb_fence();
+        }
     }
 
     rbipc_pubsub_signal_waiters(hdr, ring);
