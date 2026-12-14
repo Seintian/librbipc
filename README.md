@@ -4,7 +4,7 @@
 [![Platform: Linux](https://img.shields.io/badge/Platform-Linux-FCC624.svg)](https://www.kernel.org/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-`librbipc` is a zero-dependency, production-grade Inter-Process Communication (IPC) library written in ISO C23 for Linux. It implements a lock-free Multi-Producer / Multi-Consumer (MPMC) shared-memory ring buffer engineered for **sub-microsecond user-space fast paths**, **green idle CPU efficiency (0.2% CPU)** via Dekker-synchronized Linux `sys_futex_waitv` suspension, **deterministic crash recovery** (`pidfd_open(2)`), **B-Queue scatter-gather vector batching** (**55.54M msgs/s** on reference Skylake Mobile; **107.76M msgs/s** with ABI v2 SoA on i5-10400F WSL2), **non-temporal cache-bypassing streaming stores** (**19.87 GB/s**), **asynchronous `eventfd`/`epoll` reactor signaling**, and **1-to-N lock-free multicast publish-subscribe**.
+`librbipc` is a zero-dependency, production-grade Inter-Process Communication (IPC) library written in layered ISO C (C99 through C23/C2y) for Linux. It implements a lock-free Multi-Producer / Multi-Consumer (MPMC) shared-memory ring buffer engineered for **sub-microsecond user-space fast paths**, **green idle CPU efficiency (0.2% CPU)** via Dekker-synchronized Linux `sys_futex_waitv` suspension, **deterministic crash recovery** (`pidfd_open(2)`), **B-Queue scatter-gather vector batching** (**43.30 Mops/s** Batch-32 / **55.35 Mops/s** Batch-64 on Skylake Mobile `i5-6300U` AC; **200.90 Mops/s** with ABI v2 SoA on 24-core `i9-14900`), **non-temporal cache-bypassing streaming stores**, **NAPI edge-coalesced `eventfd`/`epoll` reactor signaling**, and **1-to-N lock-free multicast publish-subscribe**.
 
 For the detailed architectural specification, memory layout geometry, execution modes, and synchronization engine, see **[`ARCHITECTURE.md`](ARCHITECTURE.md)**. For the empirical benchmark profiling analysis, apples-to-apples comparisons against **DPDK `rte_ring`**, **LMAX Disruptor**, **POSIX `mqueue`**, and **`AF_UNIX`**, low-level `perf` hardware counters, and cache contention analysis, see **[`BENCHMARKS.md`](BENCHMARKS.md)**. For the in-depth microarchitectural profiling and interactive flamegraphs comparing normal and stressed execution regimes, see **[`PROFILING_ANALYSIS.md`](PROFILING_ANALYSIS.md)**.
 
@@ -15,7 +15,7 @@ For the detailed architectural specification, memory layout geometry, execution 
 - **Lock-Free Vyukov 64-Bit Sequence Turn Engine**: Eliminates global `head`/`tail` CAS bottlenecks using 64-bit monotonic ticket allocation paired with per-slot sequence turn verification. Decouples producer ticket claims from slot writes, eliminating live-lock under contention.
 - **Unified 4-Tier Hybrid Synchronization**: Under sustained load, 100% of operations execute in user space with zero system calls and zero hardware memory fences on the commit/release fast path:
   - **Tier 0 (Micro-Turnaround)**: Dynamically calibrated user-space micro-pause (`[8, 64]` `pause`/`yield` cycles targeting ~700 ns) catching in-flight commits.
-  - **Tier 1 (Hardware-Assisted Wait)**: User-level monitor-wait using **Intel WAITPKG** (`UMONITOR` + `UMWAIT` in low-latency C0.1 sub-state) and **ARM64 FEAT_WFxT** (`WFET`), delivering 40–70 ns hardware wakeups with zero syscall overhead.
+  - **Tier 1 (Hardware-Assisted Wait)**: User-level monitor-wait using **Intel WAITPKG** (`UMONITOR` + `UMWAIT` in low-latency C0.1 sub-state) and **ARM64 FEAT_WFxT** (`WFET`), resuming in user space without kernel syscall overhead.
   - **Tier 2 (Asymmetric Dekker & Linux 5.16+ `futex2`)**: Eliminates CPU store buffer stalls (`MFENCE`) on fast paths via **Asymmetric Dekker Synchronization** (`sys_membarrier(2)` on waiter registration). Implements native **Linux 5.16+ `futex2` (`sys_futex_waitv`)** vectorized multi-wait directly on sequence words and cooperative shutdown flags.
   - **Tier 3 (Deep Passive Suspension)**: Deterministic passive `SYS_futex` sleep with overflow-immune monotonic sequence increments, dropping idle CPU consumption to **0.2%**.
 - **Configurable Multi-Tier Trust Hierarchy**:
@@ -23,7 +23,7 @@ For the detailed architectural specification, memory layout geometry, execution 
   - **Tier 2 (Trusted Mode, `RBIPC_FLAG_TRUSTED`)**: Bypasses PID tracking, achieving pure Vyukov turn sequence parity with DPDK `rte_ring` (**9.58–9.66 Mops/s**, +40.3% over DPDK).
   - **Tier 3 (Packed Mode, `RBIPC_FLAG_PACKED`)**: Compresses sequence turn, payload length, and slot state into a single 64-bit atomic integer for single-instruction commit and release.
   - **Combined Mode (`RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED`)**: Optimal small-message configuration delivering **66–68 ns min** and **92–93 ns p50** half-RTT latency.
-- **B-Queue Vector Batching & SIMD Scanning**: Amortizes atomic ticket claims and memory fences across batches of contiguous slots (`rbipc_reserve_write_batch`, `rbipc_read_acquire_batch`), accelerated by 512-bit AVX-512, 256-bit AVX2, SSE4.1, and 128-bit ARM64 NEON sequence scanners (**73.5M+ msgs/s**).
+- **B-Queue Vector Batching & SIMD Scanning**: Amortizes atomic ticket claims and memory fences across batches of contiguous slots (`rbipc_reserve_write_batch`, `rbipc_read_acquire_batch`), accelerated by 512-bit AVX-512, 256-bit AVX2, SSE4.1, and 128-bit ARM64 NEON sequence scanners (up to **200.90 Mops/s** with `RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA` on 24-core `i9-14900`, GCC 11.5.0).
 - **Non-Temporal Streaming Stores**: Transfers bulk payloads directly through CPU Write-Combining buffers via AVX-512 (`_mm512_stream_si512`), AVX2 (`_mm256_stream_si256`), SSE2, and ARM64 (`stnp`) + `_mm_sfence()`, activating dynamically above 3/4 L3 cache size (minimum 256 KiB floor) to prevent cache thrashing and Read-For-Ownership (RFO) bus transactions.
 - **Race-Free Crash Resilience & Time-Bounded Consumer Leases**: Uses Linux 5.3+ `pidfd_open(2)` to audit slot-holding peers without PID-recycling races. Automatically poisons abandoned slots (`RBIPC_SLOT_POISONED`), heals orphaned ticket holes, and enforces nanosecond consumer leases (`rbipc_set_lease_timeout`).
 - **Memory Integrity & Sealing**: Seals shared memory descriptors via `fcntl(F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW)` and Linux 6.10+ `sys_mseal` to eliminate `SIGBUS` hazards.
@@ -43,6 +43,9 @@ librbipc/
 │   ├── rbipc_ipc.h          # Public ABI: UNIX domain socket SCM_RIGHTS descriptor passing
 │   └── rbipc_pubsub.h       # Public ABI: 1-to-N lock-free multicast publish-subscribe engine
 ├── src/                     # Modularized Internal Implementation Units
+│   ├── abi/                 # Layer 1: Shared-memory wire ABI & geometry versioning
+│   │   ├── rbipc_abi.h      # Wire ABI version validation and SoA offset dispatch
+│   │   └── rbipc_abi_v2.h   # ABI v2 exact geometry invariants (11*CL header, 2x ticket guard)
 │   ├── audit/               # Fault tolerance, liveness auditing, and error handling
 │   │   ├── rbipc_audit.c/.h # pidfd_open(2) process auditing, slot poisoning, ticket-hole healing
 │   │   └── rbipc_error.c/.h # Error status formatting and system errno translation
@@ -68,29 +71,37 @@ librbipc/
 │   │   ├── rbipc_shm.c/.h   # POSIX shm / Linux memfd_create, layout geometry, F_ADD_SEALS
 │   │   ├── rbipc_stream.c/.h# AVX-512, AVX2, and SSE2 non-temporal streaming store engines
 │   │   └── rbipc_vmem.c/.h  # Dual-mapped mirroring and Linux 6.10+ mseal virtual memory sealing
-│   ├── platform/            # Architecture abstractions and hardware builtins
-│   │   ├── rbipc_arch.h     # vDSO monotonic clock, CPU pause/yield, hardware CRC32C
-│   │   ├── rbipc_attr.h     # Compiler optimization macros (RBIPC_INLINE, PREFETCH)
-│   │   ├── rbipc_crc32c_tables.h # Precomputed Slicing-by-8 CRC32C lookup tables
-│   │   ├── rbipc_hardware.c/.h   # Dynamic topology discovery & PAUSE spin calibration
-│   │   └── rbipc_math.h     # Hardware-accelerated bitwise math (CTZ, popcount, power-of-two)
+│   ├── platform/            # Layer 0: C-standard, CPU architecture & hardware abstraction
+│   │   ├── cstd/            # ISO C99–C2y polyfills, attributes, checked math, RAII scope guards
+│   │   │   ├── rbipc_attr.h
+│   │   │   ├── rbipc_cstd.h
+│   │   │   ├── rbipc_math.h
+│   │   │   └── rbipc_scope.h
+│   │   ├── arch/            # CPU architecture backends (x86, ARM64, RISC-V/generic, CRC32C)
+│   │   │   ├── rbipc_arch.h
+│   │   │   ├── rbipc_arch_arm64.h
+│   │   │   ├── rbipc_arch_generic.h
+│   │   │   ├── rbipc_arch_x86.h
+│   │   │   └── rbipc_crc32c_tables.h
+│   │   └── hw/              # Dynamic runtime topology discovery & PAUSE spin calibration
+│   │       └── rbipc_hardware.c/.h
 │   └── sync/                # Low-latency hybrid synchronization hierarchy
 │       ├── rbipc_futex.c/.h # Linux sys_futex (FUTEX_WAIT/WAKE) and Linux 5.16+ sys_futex_waitv
 │       ├── rbipc_sync.c/.h  # Asymmetric Dekker barriers, bounded micro-pause, and adaptive backoff
-│       └── rbipc_uintr.c/.h # Intel User Interrupts (UINTR / SENDUIPI) direct core-to-core signaling
+│       └── rbipc_uintr.c/.h # Intel User Interrupts (UINTR) safe probe/stub (returns false until kernel UITT support)
 ├── benchmarks/              # Comprehensive benchmark suites and datasets
 │   ├── architecture/        # Architectural evaluation modules (hugepages, pubsub, latency)
-│   ├── competitors/         # Cross-system benchmarks (librbipc vs DPDK, Disruptor, mqueue, AF_UNIX)
+│   ├── competitors/         # Cross-system benchmarks (librbipc vs in-repo C rte_ring/Disruptor models, mqueue, AF_UNIX)
 │   ├── deep_dive/           # Deep dive feature benchmarks (SIMD, leases, reactor, streaming)
 │   ├── idle/                # Idle strategy benchmarks (passive futex vs busy-spin polling)
 │   └── suite/               # Streaming throughput, payload scaling, and MPMC contention suites
-├── tests/                   # 38 automated verification suites across 7 subsystems (100% pass)
+├── tests/                   # 39 automated verification suites across 7 subsystems (100% pass)
 ├── tools/                   # Diagnostic and monitoring utilities (rbipc_stat, rbipc_telemetry_stress)
 ├── scripts/                 # Benchmarking harnesses, documentation bundlers, and symbol maps
 ├── ARCHITECTURE.md          # Comprehensive architectural specification and subsystem blueprints
 ├── BENCHMARKS.md            # Deep empirical benchmark analysis, perf profiling, and motivations
 ├── Doxyfile                 # Doxygen documentation configuration
-├── Makefile                 # Modular build system with strict C23 flags (-std=c23 -Werror)
+├── Makefile                 # Modular build system (auto-selects -std=c2y → c23 → c2x → c17 → c11 → c99, -Werror)
 ├── librbipc.pc.in           # pkg-config package specification template
 └── LICENSE                  # Apache 2.0 open-source software license
 ```
@@ -192,22 +203,22 @@ int main(void) {
 
 ## Performance Summary
 
-Measured empirically on reference hardware (**Intel Core i5-6300U @ 2.40 GHz**, 2C/4T Skylake Mobile, Linux `7.2.9-2-cachyos` x86_64, AC Mode). See **[`BENCHMARKS.md`](BENCHMARKS.md)** for latency distributions and competitor comparisons, and **[`PROFILING_ANALYSIS.md`](PROFILING_ANALYSIS.md)** for interactive flamegraphs and hardware counter analyses:
+Measured empirically on the reference laptop (**Intel Core i5-6300U @ 2.40 GHz**, 2C/4T Skylake Mobile, Linux `7.2.9-2-cachyos` x86_64, AC Mode; datasets: `benchmarks/results/laptop/{competitors_benchmark,zero_spin_optimized,comprehensive_profiling_telemetry}.json`). **Context**: `librbipc` uses `RBIPC_WAIT_ADAPTIVE` with the explicit flags shown per row; `DPDK rte_ring` (`comp_dpdk.c`) and `LMAX Disruptor` (`comp_disruptor.c`) are in-repo C single-process busy-spin algorithmic reference implementations; `POSIX mqueue` and `AF_UNIX` invoke Linux kernel IPC syscalls. See **[`BENCHMARKS.md`](BENCHMARKS.md)** for full multi-host tables (including `home_pc` `i5-10400F` and 24-core `i9-14900`) and **[`PROFILING_ANALYSIS.md`](PROFILING_ANALYSIS.md)** for flamegraphs and hardware counters:
 
-| Evaluation Dimension | `librbipc` Result | DPDK `rte_ring` | LMAX Disruptor | POSIX `mqueue` | `AF_UNIX` SOCK_DGRAM |
+| Evaluation Dimension | `librbipc` Result | DPDK `rte_ring` (C model) | LMAX Disruptor (C model) | POSIX `mqueue` | `AF_UNIX` SOCK_DGRAM |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1P-1C 64B Streaming (Zero-Trust)** | **10.07 Mops/s** (614.4 MB/s) | N/A (No isolation) | N/A (No isolation) | 0.38 Mops/s | 0.50 Mops/s |
-| **1P-1C 64B Streaming (Trusted)** | **9.58–9.66 Mops/s** (589.5 MB/s) | 6.83 Mops/s | 5.47 Mops/s | 0.38 Mops/s | 0.50 Mops/s |
-| **B-Queue Vector Batch (Batch 32)** | **55.54 Mops/s** (7,627.0 MB/s) | N/A | N/A | N/A | N/A |
-| **E2E Fork Multi-Process (Batch 32)** | **48.15 Mops/s** (20.77 ns/msg) | N/A | N/A | N/A | N/A |
-| **Half-RTT Ping-Pong Latency ($p50$)** | **92 ns** (Trusted) / **93 ns** (ZT) | 201 ns | 123 ns | 4,217 ns (45× slower) | 4,934 ns (53× slower) |
+| **1P-1C 64B Streaming (Zero-Trust, `flags=0`)** | **10.07 Mops/s** (614.4 MB/s) | N/A (No isolation) | N/A (No isolation) | 0.38 Mops/s | 0.50 Mops/s |
+| **1P-1C 64B Streaming (Trusted)** | **9.58 Mops/s** (64B) / **9.66 Mops/s** (8B ptr) | 6.83 Mops/s | 5.47 Mops/s | 0.38 Mops/s | 0.50 Mops/s |
+| **B-Queue Vector Batch (64B)** | **43.30 Mops/s** (B32) / **55.35 Mops/s** (B64) | 436.8 Mops/s (B32, 8B ptr in-proc) | 427.5 Mops/s (B32, 8B ptr in-proc) | N/A | N/A |
+| **E2E Fork Multi-Process (Batch 32, Combined)** | **48.15 Mops/s** (20.77 ns/msg, 144 B) | N/A | N/A | N/A | N/A |
+| **Half-RTT Ping-Pong Latency ($p50$)** | **92 ns** (Trusted) / **93 ns** (ZT) / 196 ns (Comb) | 201 ns | 123 ns | 4,217 ns | 4,934 ns |
 | **Half-RTT Ping-Pong Latency (Min)** | **66 ns** (ZT) / **68 ns** (Trusted) | 127 ns | 111 ns | 3,485 ns | 3,748 ns |
 | **Tail Latency ($p99.9$ / Max)** | **5.67 µs / 59.8 µs** (Combined) | 1.02 µs / 325 µs | 3.51 µs / 43.8 µs | 52.2 µs / 584 µs | 28.7 µs / 456 µs |
-| **Contention Robustness (4P-4C)** | **0.98 Mops/s** (Sustained) | **0.02 Mops/s (Collapsed)** | **0.07 Mops/s (Collapsed)** | < 0.2 Mops/s | < 0.2 Mops/s |
-| **Idle CPU Utilization** | **0.2% CPU** (Green Compute) | 97.6% (Busy-Spin) | 97.4% (Busy-Spin) | VFS Dependent | VFS Dependent |
-| **Hardware perf IPC** | **1.59 IPC** (Batch 32) | ~0.70 IPC | ~1.10 IPC | < 0.30 IPC | < 0.30 IPC |
-| **Branch Misprediction Rate** | **0.03%** | ~0.5% | ~0.4% | > 2.0% | > 2.5% |
-| **Cache Miss Rate** | **0.62%** (Batch 32) | ~2.5% | ~2.0% | > 8.0% | > 9.0% |
+| **Contention Robustness (4P-4C, 8 threads on 4T)** | **0.98 Mops/s** (Combined) | 0.02 Mops/s (Collapsed) | 0.07 Mops/s (Collapsed) | Not measured | Not measured |
+| **Idle CPU Utilization** | **0.2% CPU** (Adaptive Futex) | 97.6% (Busy-Spin) | 97.4% (Busy-Spin) | 94.9% (test loop) | 98.5% (test loop) |
+| **Hardware `perf` IPC** | **1.59 IPC** (Isolated Batch 32) | Not measured | Not measured | Not measured | Not measured |
+| **Branch Misprediction Rate** | **0.03%** (Isolated 8B/64B) / **0.11%** (Batch 32) | Not measured | Not measured | Not measured | Not measured |
+| **Cache Miss Rate** | **0.62%** (Isolated Batch 32) | Not measured | Not measured | Not measured | Not measured |
 
 ---
 
@@ -223,8 +234,11 @@ A Linux distribution with any ISO C99-through-C2y/C26 C compiler (verified in CI
 # Build static library, shared library, and all test suites (auto-selects latest C standard)
 make -j$(nproc)
 
-# Run complete test suite (37/37 unit, E2E, chaos, and concurrency tests)
+# Run complete test suite (39/39 unit, E2E, chaos, geometry, and concurrency tests)
 make test
+
+# Verify ABI v2 geometry & false-sharing invariants across 64 B and 128 B cache lines
+make test-abi-geometry
 
 # Verify all supported ISO C standards (C99, C11, C17, C23, C2y) with $(CC)
 make test-cstd-matrix

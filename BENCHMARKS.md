@@ -29,7 +29,9 @@ This report provides a comprehensive empirical performance and hardware profilin
 
 A frequent pitfall in systems benchmarking is comparing systems with mismatched security, concurrency, and trust assumptions. To ensure rigorous, scientifically sound evaluation:
 
-### 2.1 The Trust Boundary Mismatch
+### 2.1 The Trust Boundary & Competitor Implementation Context
+
+> **Competitor Implementation Disclosure:** In `benchmarks/competitors/`, the **DPDK `rte_ring`** (`comp_dpdk.c`) and **LMAX Disruptor** (`comp_disruptor.c`) entries are **in-repo C algorithmic reference implementations** (single-process `pthread` rings modeling the upstream head/tail CAS and sequencer algorithms with busy-spin loops), rather than externally linked upstream DPDK or Java Disruptor binaries. **POSIX `mqueue`** and **`AF_UNIX` `SOCK_DGRAM`** (`comp_kernel_ipc.c`) invoke the real Linux kernel IPC syscalls.
 
 Reference high-performance in-memory queues—specifically **DPDK `rte_ring`** and **LMAX Disruptor**—were architected under the strict assumption of single-tenant, cooperative, in-process execution:
 
@@ -159,22 +161,26 @@ The MPMC scalability matrix exposes a profound structural failure in DPDK `rte_r
 
 B-Queue scatter-gather vector batching amortizes atomic ticket claims, memory fences, and futex notifications across up to $K$ contiguous slots in a single operation.
 
-### 6.1 Scaling Profile on Laptop Architecture
+### 6.1 Scaling Profile on Laptop Architecture (Verified Against JSON)
 
-| Batch Size | Throughput (Mops/s) | Bandwidth (MB/s) | Speedup vs Batch Size 1 |
-| :--- | :--- | :--- | :--- |
-| **Batch Size 1** | 14.34 | 875.24 | Baseline (1.00×) |
-| **Batch Size 4** | 28.58 | 1,744.38 | 1.99× |
-| **Batch Size 8** | 37.40 | 2,282.70 | 2.61× |
-| **Batch Size 16** | 36.68 | 2,238.75 | 2.56× |
-| **Batch Size 32** | **54.59** | **3,331.91** | **3.81×** |
-| **Batch Size 64** | 41.36 | 2,524.41 | 2.88× |
-| **Batch Size 128** | 32.85 | 2,005.00 | 2.29× |
+Measured on **Intel Core i5-6300U (2C/4T, Linux `7.2.9-2-cachyos`, AC Mode, 64-byte payloads)**:
 
-In isolated multi-process fork benchmarks:
+| Batch Size | `bench_suite` (`zero_spin_optimized.json`, Tier 1) Mops/s (MB/s) | `bench_architecture_suite` (`architecture_benchmark.json`, Tier 1) Mops/s | `bench_architecture_suite` (`architecture_benchmark.json`, Tier 2+3 Combined) Mops/s | `bench_competitors` (`competitors_benchmark.json`, `librbipc` 64B) Mops/s |
+| :--- | :--- | :--- | :--- | :--- |
+| **Batch Size 1** | 11.04 (673.86 MB/s) | 11.78 | 10.26 | 8.85 |
+| **Batch Size 4** | 21.32 (1,301.46 MB/s) | 21.60 | 16.94 | 18.63 |
+| **Batch Size 8** | 30.78 (1,878.48 MB/s) | N/A | N/A | 22.97 |
+| **Batch Size 16** | 19.99 (1,219.99 MB/s) | 30.29 | 43.96 | 20.26 |
+| **Batch Size 32** | 43.30 (2,642.70 MB/s) | 43.30 | 42.18 | 40.23 |
+| **Batch Size 64** | **55.35 (3,378.16 MB/s)** | 44.99 | 51.25 | **45.38** |
+| **Batch Size 128** | 45.32 (2,765.94 MB/s) | **50.27** | **51.59** | N/A |
 
-- **Combined Tier 2+3 (Batch Size 32)**: Reaches **48.15 Mops/s (6,611.75 MB/s)** with an average latency of **20.77 ns/message**.
-- **Tier 1 Zero-Trust (Batch Size 32)**: Reaches **38.02 Mops/s (5,220.64 MB/s)** with an average latency of **26.31 ns/message**.
+> **Competitor Bulk-Batch Context (`benchmarks/results/laptop/competitors_benchmark.json`):** In `comp_batch.c`, the in-process C reference models for `rte_ring` and `Disruptor` pass 8-byte pointers in a flat single-process bulk array (`436.8 Mops/s` and `427.5 Mops/s` at Batch 32; `484.8 Mops/s` and `554.1 Mops/s` at Batch 64), whereas `librbipc` operates on cross-process shared-memory 64-byte slot descriptors with per-slot sequence turns.
+
+In isolated multi-process `fork()` benchmarks (`benchmarks/results/laptop/comprehensive_profiling_telemetry.json`, 500k messages, 144 B payload):
+
+- **Combined Tier 2+3 (`RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED`, Batch Size 32)**: Reaches **48.15 Mops/s (6,611.75 MB/s)** with an average latency of **20.77 ns/message**.
+- **Tier 1 Zero-Trust (`0`, Batch Size 32)**: Reaches **38.02 Mops/s (5,220.64 MB/s)** with an average latency of **26.31 ns/message**.
 
 ### 6.2 Vector Amortization Mechanism
 
@@ -259,18 +265,52 @@ For the complete microarchitectural flamegraph breakdown, function-level on-CPU 
 
 ---
 
-## 9. Comprehensive Synthesis
+## 9. Multi-Host Synthesis & Full-Context Comparison
 
-| Evaluation Dimension | DPDK `rte_ring` | LMAX Disruptor | POSIX `mqueue` / `AF_UNIX` | `librbipc` |
+### 9.1 Reference Laptop (`i5-6300U`, 2C/4T, Linux `7.2.9-2-cachyos`, AC Mode)
+
+Backing datasets: `benchmarks/results/laptop/competitors_benchmark.json`, `benchmarks/results/laptop/zero_spin_optimized.json`, `benchmarks/results/laptop/comprehensive_profiling_telemetry.json`.
+
+| Evaluation Dimension | DPDK `rte_ring` (in-repo C model) | LMAX Disruptor (in-repo C model) | POSIX `mqueue` / `AF_UNIX` | `librbipc` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Trust Model** | Single Address Space (Trusted) | Single Address Space (Trusted) | Multi-Process (Zero-Trust) | **Configurable: Zero-Trust or Trusted** |
-| **Crash Resilience** | None (Corrupts Ring) | None (Deadlocks Threads) | OS Managed (Safe) | **`pidfd_open` Auditing + Slot Poisoning** |
-| **1P-1C 64B Throughput** | 6.83 Mops/s | 5.47 Mops/s | ~0.38–0.50 Mops/s | **10.07 Mops/s (Zero-Trust) / 9.58–9.66 Mops/s (Trusted)** |
-| **Vector Batch Throughput** | N/A (Manual Loop) | N/A (Manual Loop) | N/A | **55.54 Mops/s (Batch 32) / 48.15 Mops/s (E2E)** |
-| **Median Latency ($p50$)** | 201 ns | 123 ns | 4,217–4,934 ns | **92 ns (Trusted) / 93 ns (Zero-Trust)** |
-| **4P-4C Contention Scaling** | 0.02 Mops/s (COLLAPSED) | 0.07 Mops/s (COLLAPSED) | < 0.2 Mops/s | **0.98 Mops/s (42× DPDK, 14× Disruptor)** |
-| **Idle CPU Consumption** | 97.6% (Busy-Spin) | 97.4% (Busy-Spin) | VFS Dependent | **0.2% (Green Compute / Passive Futex)** |
-| **Hardware perf IPC** | ~0.70 | ~1.10 | < 0.30 | **1.59 (B-Queue Batch 32)** |
+| **Trust Model** | Single Address Space (Trusted) | Single Address Space (Trusted) | Multi-Process (Zero-Trust) | **Configurable: Zero-Trust (`0`) or Trusted (`RBIPC_FLAG_TRUSTED`)** |
+| **Crash Resilience** | None (Corrupts Ring) | None (Deadlocks Threads) | OS Managed (Safe) | **`pidfd_open(2)` Auditing + Slot Poisoning** |
+| **1P-1C 64B Throughput** | 6.83 Mops/s | 5.47 Mops/s | 0.38–0.50 Mops/s | **10.07 Mops/s (Zero-Trust) / 9.58–9.66 Mops/s (Trusted)** |
+| **Vector Batch Throughput** | 436.8 Mops/s (Batch 32, 8B ptr in-process) | 427.5 Mops/s (Batch 32, 8B ptr in-process) | N/A | **43.30 Mops/s (Batch 32, 64B) / 55.35 Mops/s (Batch 64) / 48.15 Mops/s (E2E fork)** |
+| **Median Latency ($p50$)** | 201 ns | 123 ns | 4,217–4,934 ns | **92 ns (Trusted) / 93 ns (Zero-Trust) / 196 ns (Combined)** |
+| **4P-4C Contention Scaling** | 0.02 Mops/s (COLLAPSED) | 0.07 Mops/s (COLLAPSED) | Not measured | **0.98 Mops/s Combined (42× `rte_ring`, 14× Disruptor)** |
+| **Idle CPU Consumption** | 97.6% (Busy-Spin) | 97.4% (Busy-Spin) | 94.9% / 98.5% (in test loop) | **0.2% (Adaptive Futex)** |
+| **Hardware `perf` IPC** | Not measured | Not measured | Not measured | **1.59 (Isolated B-Queue Batch 32)** |
+
+### 9.2 Desktop WSL2 (`home_pc`: Intel Core i5-10400F, 5C/10T, Linux `6.18.33.2-microsoft-standard-WSL2`)
+
+Backing dataset: `benchmarks/results/home_pc/competitors_benchmark.json` (1P-1C 64B streaming & Half-RTT ping-pong):
+
+| Transport / Mode | Enabled Features / Implementation | 1P-1C 64B Throughput | Half-RTT $p50$ / Min | Idle CPU |
+| :--- | :--- | ---: | ---: | ---: |
+| **`librbipc` (Zero-Trust)** | `flags=0`, `RBIPC_WAIT_ADAPTIVE` | 16.18 Mops/s (987.3 MB/s) | 150 ns / 100 ns | **0.2%** |
+| **`librbipc` (Trusted 8B Ptr)** | `RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED` | 16.15 Mops/s (985.5 MB/s) | 150 ns / 50 ns | **0.2%** |
+| **`librbipc` (Trusted 64B)** | `RBIPC_FLAG_TRUSTED` | 14.13 Mops/s (862.3 MB/s) | 150 ns / 50 ns | **0.2%** |
+| **`rte_ring` (in-repo C model)** | Single-process busy-spin CAS ring | **19.27 Mops/s** (1,176.4 MB/s) | 150 ns / 100 ns | 99.8% |
+| **LMAX Disruptor (in-repo C model)** | Single-process busy-spin sequencer | 16.12 Mops/s (983.8 MB/s) | **100 ns / 50 ns** | 100.0% |
+| **POSIX `mqueue`** | Linux kernel VFS queue | 0.48 Mops/s (29.4 MB/s) | 25,501 ns / 9,550 ns | 100.0% |
+| **`AF_UNIX` `SOCK_DGRAM`** | Linux kernel UNIX socket | 1.58 Mops/s (96.6 MB/s) | 27,501 ns / 15,251 ns | 98.6% |
+
+### 9.3 High-Core Server-Class Node (Intel Core i9-14900, 24C, Linux 6.17, GCC 11.5.0 `-std=c2x -O3 -march=native -flto=auto`)
+
+Captured with `bin/bench_librbipc_isolated` (500,000 iterations, real hardware `PKU/OSPKE`, `WAITPKG`, `CLWB`, `AVX2`, `SSE4.2`, `RBIPC_WAIT_ADAPTIVE`):
+
+| Workload & Enabled `librbipc` Flags | Topology | Throughput | Avg Latency |
+| :--- | :--- | ---: | ---: |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_SOA`) | 1P-1C | **200.90 Mops/s** | **4.98 ns/op** |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED \| RBIPC_FLAG_SOA`) | 1P-1C | **191.87 Mops/s** | **5.21 ns/op** |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED`, AoS) | 1P-1C | 136.55 Mops/s | 7.32 ns/op |
+| Single-Slot 8B Ptr (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED`) | 1P-1C | 14.20 Mops/s | 70.44 ns/op |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED`) | 2P-2C | 10.36 Mops/s | 96.50 ns/op |
+| Single-Slot 8B Ptr (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED`) | 2P-2C | 9.96 Mops/s | 100.36 ns/op |
+| Single-Slot 8B Ptr (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED`) | 4P-4C | 12.50 Mops/s | 79.99 ns/op |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED \| RBIPC_FLAG_SOA`) | 4P-4C | 9.49 Mops/s | 105.41 ns/op |
+| B-Queue Batch-32 (`RBIPC_FLAG_TRUSTED \| RBIPC_FLAG_PACKED \| RBIPC_FLAG_SOA`) | 8P-8C | 1.91 Mops/s | 524.87 ns/op |
 
 ---
 
@@ -297,7 +337,7 @@ The baseline software CRC32C engine implemented the Sarwate lookup algorithm, re
 $$\text{crc}_{i+1} = T[(\text{crc}_i \oplus b_i) \ \& \ \text{0xFF}] \oplus (\text{crc}_i \gg 8)$$
 On modern superscalar pipelines (such as Intel Skylake), this loop incurred an unavoidable latency chain across load and ALU ports.
 
-Replacing this loop with Kounavis & Berry's 8-table decomposition (`src/platform/rbipc_crc32c_tables.h`) allows the CPU's out-of-order execution engine to calculate memory addresses for all 8 lookups simultaneously. Because the total table footprint is exactly 8 KiB (8 tables $\times$ 256 entries $\times$ 4 bytes), the entire working set resides continuously in the 32 KiB L1 Data Cache. As measured by `bin/bench_crc32c`, software processing bandwidth rose from 320.1 MB/s to **1,821.5–2,262.0 MB/s**, reducing verification latency for 4 KiB frames from 12.72 µs to **2.25 µs**.
+Replacing this loop with Kounavis & Berry's 8-table decomposition (`src/platform/arch/rbipc_crc32c_tables.h`) allows the CPU's out-of-order execution engine to calculate memory addresses for all 8 lookups simultaneously. Because the total table footprint is exactly 8 KiB (8 tables $\times$ 256 entries $\times$ 4 bytes), the entire working set resides continuously in the 32 KiB L1 Data Cache. As measured by `bin/bench_crc32c`, software processing bandwidth rose from 320.1 MB/s to **1,821.5–2,262.0 MB/s**, reducing verification latency for 4 KiB frames from 12.72 µs to **2.25 µs**.
 
 ### 10.3 Analysis of Branchless Core Fast Paths
 

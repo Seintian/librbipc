@@ -71,21 +71,21 @@ To thoroughly evaluate `librbipc`, four distinct operational workloads were prof
 
 The table below summarizes the microarchitectural hardware performance counters captured via Linux `perf stat` across all four execution regimes:
 
-| Telemetry Dimension | Normal 64B Streaming | Normal B-Queue Batch 32 | Stressed 4P-4C MPMC | Stressed Telemetry & Audits |
+| Telemetry Dimension | Normal 64B Streaming (`flags=0`, `RBIPC_WAIT_ADAPTIVE`) | Normal B-Queue Batch 32 (`flags=0`, `RBIPC_WAIT_ADAPTIVE`) | Stressed 4P-4C MPMC (`flags=0`, 2048 slots) | Stressed Telemetry & Audits (`flags=0`, 50 ms lease) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Throughput** | **11.93 Mops/s** (614.4 MB/s) | **41.50–51.37 Mops/s** | **1.18 Mops/s** | Dynamic (1.4K msgs + audits) |
+| **Throughput** | **11.93 Mops/s** (728.1 MB/s at 64 B) | **41.50–51.37 Mops/s** | **1.18 Mops/s** | Dynamic (1.4K msgs + audits) |
 | **Average Latency / Op** | **83.83 ns/op** | **19.47–24.09 ns/op** | 847.19 ns/op | N/A (Stress harness) |
-| **Total CPU Cycles (`cycles:u`)** | 5,650,002,060 | 2,817,833,015 | 4,998,415,545 | 37,168,829,635 |
-| **Instructions Executed (`instructions:u`)** | 3,676,924,371 | 3,495,598,178 | 1,058,765,055 | ~12,200,000,000 |
-| **Instructions Per Cycle (IPC)** | 0.65 | **1.24 (HIGH ILP)** | 0.21 (Pause Bound) | 0.33 |
-| **Total Branches (`branches:u`)** | 785,566,777 | 376,938,912 | 228,753,191 | ~2,800,000,000 |
-| **Branch Mispredictions (`branch-misses:u`)** | 229,983 | 1,253,902 | 1,379,573 | ~9,500,000 |
-| **Branch Misprediction Rate (%)** | **0.029% (EXTRAORDINARY)** | **0.33%** | **0.60%** | 0.34% |
-| **Cache References (`cache-references:u`)** | 431,218,444 | 228,079,277 | 81,768,403 | ~850,000,000 |
-| **Cache Misses (`cache-misses:u`)** | 5,795,337 | 2,373,627 | 1,883,684 | ~14,200,000 |
-| **Cache Miss Rate (%)** | **1.34%** | **1.04%** | **2.30%** | 1.67% |
-| **L1 Data Cache Loads** | 1,242,793,880 | 690,635,626 | 294,235,488 | ~3,100,000,000 |
-| **L1D Load Miss Rate (%)** | 9.72% | 15.40% | 7.77% | 8.92% |
+| **Total CPU Cycles (`cycles:u`)** | 5,650,002,060 | 2,817,833,015 | 4,998,415,545 | 37,168,829,635 (SVG sample total) |
+| **Instructions Executed (`instructions:u`)** | 3,676,924,371 | 3,495,598,178 | 1,058,765,055 | Not measured |
+| **Instructions Per Cycle (IPC)** | 0.65 | **1.24 (HIGH ILP)** | 0.21 (Pause Bound) | Not measured |
+| **Total Branches (`branches:u`)** | 785,566,777 | 376,938,912 | 228,753,191 | Not measured |
+| **Branch Mispredictions (`branch-misses:u`)** | 229,983 | 1,253,902 | 1,379,573 | Not measured |
+| **Branch Misprediction Rate (%)** | **0.029%** | **0.33%** | **0.60%** | Not measured |
+| **Cache References (`cache-references:u`)** | 431,218,444 | 228,079,277 | 81,768,403 | Not measured |
+| **Cache Misses (`cache-misses:u`)** | 5,795,337 | 2,373,627 | 1,883,684 | Not measured |
+| **Cache Miss Rate (%)** | **1.34%** | **1.04%** | **2.30%** | Not measured |
+| **L1 Data Cache Loads** | 1,242,793,880 | 690,635,626 | 294,235,488 | Not measured |
+| **L1D Load Miss Rate (%)** | 9.72% | 15.40% | 7.77% | Not measured |
 | **Context Switches (Involuntary / Vol)** | **0.0 / 0.0 (Pure User)** | **0.0 / 0.0 (Pure User)** | 42 / 18 | 120 / 35 (Audit sleeping) |
 
 ---
@@ -187,7 +187,7 @@ Interactive flamegraphs provide an immediate, visual decomposition of on-CPU exe
 |                                                                                       |
 |   +----------------------------------------------------+  +-----------------------+   |
 |   |   rbipc_io_handle_write_backoff [54.22%]           |  | rbipc_io_handle_read  |   |
-|   |   - Progressive exponential pause backoff          |  | backoff [23.72%]      |   |
+|   |   - Calibrated bounded linear pause backoff        |  | backoff [23.72%]      |   |
 |   |   - Prevents cacheline bouncing on write_ticket    |  | - Consumer pause loop |   |
 |   +----------------------------------------------------+  +-----------------------+   |
 |   +--------------------------+  +--------------------------+  +-------------------+   |
@@ -199,7 +199,7 @@ Interactive flamegraphs provide an immediate, visual decomposition of on-CPU exe
 
 | Function / Symbol | On-CPU Samples | Percentage | Primary Architectural Activity |
 | :--- | :--- | :--- | :--- |
-| **`rbipc_io_handle_write_backoff`** | 3,681,841,811 | **54.22%** | Adaptive exponential micro-pause backoff dampening write ticket contention |
+| **`rbipc_io_handle_write_backoff`** | 3,681,841,811 | **54.22%** | Calibrated bounded linear micro-pause backoff dampening write ticket contention |
 | **`rbipc_io_handle_read_backoff`** | 1,610,939,289 | **23.72%** | Adaptive consumer backoff dampening read ticket contention on uncommitted turns |
 | **`rbipc_read_acquire_timeout`** | 342,850,043 | **5.05%** | Multi-consumer ticket acquisition and slot turn verification |
 | **`rbipc_reserve_write_timeout`** | 307,310,583 | **4.53%** | Multi-producer atomic ticket reservation (`atomic_fetch_add`) |
@@ -211,7 +211,7 @@ Interactive flamegraphs provide an immediate, visual decomposition of on-CPU exe
 1. **The Absorption Mechanism of Adaptive Backoff**:
    In stark contrast to normal streaming where backoff is 0.0%, under 4P-4C contention **77.94%** of total CPU cycles (54.22% write + 23.72% read) are spent inside `rbipc_io_handle_write_backoff` and `rbipc_io_handle_read_backoff`.
    - **Why this is beneficial**: In naïve spin-locks or DPDK `rte_ring`, contending threads spin aggressively with tight CAS loops. Under 8 contending threads on 4 logical CPUs, tight CAS loops invalidate the shared cacheline on every iteration, causing catastrophic cacheline bouncing across the L3 interconnect and collapsing throughput to 0.02 Mops/s.
-   - In `librbipc`, when a thread detects that the ring is full or its turn sequence is not yet published, it enters exponential `pause` backoff (`_mm_pause()`). The `pause` instruction introduces a pipeline delay (typically 140 cycles on Skylake), de-pipelining memory reads, conserving core power, and yielding CPU store buffer bandwidth to the thread currently committing work.
+   - In `librbipc`, when a thread detects that the ring is full or its turn sequence is not yet published, it enters a calibrated bounded linear `pause` spin (`rbipc_sync_spin_count()`, `[8, 64]` iterations of `_mm_pause()`, targeting ~700 ns) before escalating to hardware monitor-wait or passive `sys_futex_waitv`. The `pause` instruction introduces a pipeline delay (typically ~140 cycles on Skylake), de-pipelining memory reads, conserving core power, and yielding CPU store buffer bandwidth to the thread currently committing work.
 2. **Lock-Free Ticket Scaling**:
    Notice that `rbipc_reserve_write_timeout` occupies only **4.53%** of cycles. Because ticket claims execute a single hardware `atomic_fetch_add` instruction rather than a CAS retry loop, ticket allocation remains $\mathcal{O}(1)$ without live-lock or starvation.
 3. **Sustained Throughput**: Despite severe oversubscription (8 threads on 4 SMT pipelines), `librbipc` sustains **1.18 Mops/s**, whereas competing architectures collapse by >99%.
@@ -284,7 +284,7 @@ flowchart TD
 1. **Clean Decoupling of Hot Path vs. Contention Management**:
    In normal execution, `librbipc` operates with zero backoff overhead: 100% of CPU cycles are dedicated to payload transfers, achieving sub-20 ns batch latency and sub-100 ns streaming latency. The backoff engine remains dormant.
 2. **Graceful Contention Degradation without Live-Lock**:
-   When oversubscribed (4P-4C on 4 logical hyperthreads), competing algorithms (DPDK, Disruptor) collapse by >99% due to global CAS invalidation storms. `librbipc` gracefully transitions into exponential `pause` dampening: 77.9% of cycles are safely absorbed in progressive micro-pauses, preserving store buffer availability and allowing forward progress at **1.18 Mops/s (~50× faster than DPDK)**.
+   When oversubscribed (4P-4C on 4 logical hyperthreads), competing algorithms (DPDK, Disruptor) collapse by >99% due to global CAS invalidation storms. `librbipc` gracefully transitions into calibrated bounded `pause` dampening + passive futex suspension: 77.9% of cycles are safely absorbed in backoff, preserving store buffer availability and allowing forward progress at **1.18 Mops/s** (vs 0.02 Mops/s for the in-repo `rte_ring` model).
 3. **Zero-Kernel Steady State**:
    During normal streaming and batch execution, context switches remain **0.0** (rising only to 42 / 18 involuntary/voluntary switches under extreme 4P-4C oversubscription when threads yield or enter passive futex suspension), verifying that ticket allocation, turn synchronization, and backoff dampening execute in user space. System calls occur strictly when threads enter passive futex suspension or perform `pidfd` peer verification.
 
