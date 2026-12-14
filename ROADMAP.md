@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 12 complete (`bb18d9a`, `4f39500`, `7bbed6e`, `583559b`, `a4d8a87`, `163d130`, `81a74ee`, + `12.6` docs)
-- **Active Phase**: Phase 12 — Deep Audit Remediation (Complete)
-- **Next Uncompleted Iteration**: None
+- **Last Landed Commit**: Phase 12 complete (`bb18d9a`, `4f39500`, `7bbed6e`, `583559b`, `a4d8a87`, `163d130`, `81a74ee`, `9a388b4`)
+- **Active Phase**: Phase 13 — SLURM Hardware & Benchmark Harness Performance Remediation
+- **Next Uncompleted Iteration**: `13.1` Thread-local FastForward shadow bounds
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -466,3 +466,12 @@
     - Batch-32 `[TRUSTED][PACKED]` (AoS) 4P-4C: **11.21 Mops/s**
     - Batch-32 `[TRUSTED][PACKED][SOA]` 8P-8C: **1.34 Mops/s**
     - Ptr-8B `[TRUSTED][PACKED]` 4P-4C: **12.13 Mops/s**
+
+---
+
+### Phase 13 — SLURM Hardware & Benchmark Harness Performance Remediation
+
+- [/] **13.1** `perf(core,io,batch): move FastForward shadow bounds to thread-local cache to eliminate shared-handle false sharing`
+- [ ] **13.2** `perf(hw,sync,io,batch): warm up spin calibration (floor 32, target 1000 ns) and tune ADAPTIVE UMWAIT window to 2 us`
+- [ ] **13.3** `fix(bench): implement true Batch-32 MPMC, per-thread handles, warmup, and --pin affinity in bench_librbipc_isolated`
+- [ ] **13.4** `docs: record Phase 13 verification (local, QEMU, SLURM i9-14900) and update ROADMAP/CHANGELOG`
