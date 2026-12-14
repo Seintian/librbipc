@@ -44,7 +44,8 @@ ifeq ($(strip $(CSTD)),)
 endif
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
-COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+INCLUDE_FLAGS = -Iinclude -Isrc -Isrc/abi -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -Isrc/platform/cstd -Isrc/platform/arch -Isrc/platform/hw
+COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
@@ -72,7 +73,8 @@ BUILDDIR = build
 BINDIR = bin
 LIBDIR = lib
 
-SRCS = $(wildcard $(SRCDIR)/*/*.c)
+SRCS = $(wildcard $(SRCDIR)/*/*.c $(SRCDIR)/*/*/*.c)
+HDRS = $(wildcard $(SRCDIR)/*/*.h $(SRCDIR)/*/*/*.h)
 OBJS = $(patsubst $(SRCDIR)/%.c, $(BUILDDIR)/%.o, $(SRCS))
 
 STATIC_LIB = $(LIBDIR)/librbipc.a
@@ -88,7 +90,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -242,7 +244,7 @@ monitor-live: $(STATIC_LIB) $(TOOL_BINS)
 coverage:
 	$(MAKE) clean
 	$(MAKE) test \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O0 $(ARCH_FLAGS) -g --coverage -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="--coverage -pthread -lm"
 	@echo "=================================================="
 	@echo "           Generating Code Coverage Report        "
@@ -272,7 +274,7 @@ clang-tidy:
 	@echo "=================================================="
 	@echo "           Running Clang-Tidy Static Analysis     "
 	@echo "=================================================="
-	$(CLANG_TIDY) --config-file=.clang-tidy $(SRCS) -- $(CSTD) -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -D_GNU_SOURCE
+	$(CLANG_TIDY) --config-file=.clang-tidy $(SRCS) -- $(CSTD) $(INCLUDE_FLAGS) -D_GNU_SOURCE
 	@echo "Clang-Tidy analysis passed with 0 errors."
 
 compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
@@ -293,13 +295,13 @@ docs: | $(BUILDDIR)
 tsan:
 	$(MAKE) clean
 	$(MAKE) test RUN_TEST="setarch $$(uname -m) -R" \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="-fsanitize=thread -pthread -lm"
 
 asan:
 	$(MAKE) clean
 	$(MAKE) test \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC -Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="-fsanitize=address,undefined -pthread -lm"
 
 # Docker targets: run build/test inside the CI-matching image (ubuntu:24.04,
@@ -417,13 +419,25 @@ uninstall:
 	rm -f $(DESTDIR)$(INCLUDEDIR)/rbipc_pubsub.h
 	rm -f $(DESTDIR)$(PKGCONFIGDIR)/librbipc.pc
 
+CLANG_FORMAT ?= clang-format
+FORMAT_FILES = $(SRCS) $(wildcard $(INCDIR)/*.h) $(HDRS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS)
+
 format:
-	@if command -v clang-format > /dev/null 2>&1; then \
-		echo "Formatting source tree with clang-format..."; \
-		clang-format -i $(SRCS) $(wildcard $(INCDIR)/*.h) $(wildcard $(SRCDIR)/*/*.h) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS); \
+	@if command -v $(CLANG_FORMAT) > /dev/null 2>&1; then \
+		echo "Formatting source tree with $(CLANG_FORMAT)..."; \
+		$(CLANG_FORMAT) -i $(FORMAT_FILES); \
 		echo "Formatting completed successfully."; \
 	else \
-		echo "clang-format not found; install clang-format to run automatic formatting." >&2; \
+		echo "$(CLANG_FORMAT) not found; install clang-format to run automatic formatting." >&2; \
+		exit 1; \
+	fi
+
+format-check:
+	@if command -v $(CLANG_FORMAT) > /dev/null 2>&1; then \
+		$(CLANG_FORMAT) --dry-run --Werror $(FORMAT_FILES) && \
+		echo "Formatting check passed with 0 violations."; \
+	else \
+		echo "$(CLANG_FORMAT) not found; install clang-format to verify formatting." >&2; \
 		exit 1; \
 	fi
 

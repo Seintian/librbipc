@@ -44,7 +44,7 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
 SEARCH_INCLUDES        = YES
-INCLUDE_PATH           = include src src/core src/memory src/sync src/io src/ipc src/audit src/platform
+INCLUDE_PATH           = include src src/abi src/core src/memory src/sync src/io src/ipc src/audit src/platform src/platform/cstd src/platform/arch src/platform/hw
 PREDEFINED             = "RBIPC_API=" \
                          "RBIPC_INTERNAL=" \
                          "RBIPC_NODISCARD=" \

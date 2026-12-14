@@ -16,6 +16,7 @@
 #define RBIPC_INTERNAL_H
 
 #include "rbipc.h"
+#include "rbipc_abi.h"
 #include "rbipc_attr.h"
 #include "rbipc_cstd.h"
 #include "rbipc_predicate.h"
@@ -145,24 +146,6 @@ RBIPC_INLINE void rbipc_str_copy(char *RBIPC_RESTRICT dest, size_t dest_size,
      RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |             \
      RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |             \
      RBIPC_FLAG_SOA)
-
-/**
- * @brief Compute the cache-line-aligned SoA sequence and length array pointers
- *        within the shared memory control region.
- */
-RBIPC_INLINE void rbipc_calc_soa_ptrs(rbipc_slot_t *slots, uint32_t capacity,
-                                      size_t help_bytes,
-                                      RBIPC_ATOMIC(uint64_t) * *out_seqs,
-                                      RBIPC_ATOMIC(uint32_t) * *out_lens) {
-    size_t soa_off = ((size_t)capacity * sizeof(rbipc_slot_t)) + help_bytes;
-    size_t seq_bytes =
-        (((size_t)capacity * sizeof(uint64_t)) + (RBIPC_CACHE_LINE - 1U)) &
-        ~((size_t)RBIPC_CACHE_LINE - 1U);
-    RBIPC_ATOMIC(uint64_t) *seqs =
-        (RBIPC_ATOMIC(uint64_t) *)((char *)slots + soa_off);
-    *out_seqs = seqs;
-    *out_lens = (RBIPC_ATOMIC(uint32_t) *)((char *)seqs + seq_bytes);
-}
 
 RBIPC_INLINE RBIPC_ATOMIC(uint64_t) *
     rbipc_ring_seq_ptr(const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {

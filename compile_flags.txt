@@ -1,5 +1,6 @@
 -Iinclude
 -Isrc
+-Isrc/abi
 -Isrc/core
 -Isrc/memory
 -Isrc/sync
@@ -7,6 +8,9 @@
 -Isrc/ipc
 -Isrc/audit
 -Isrc/platform
+-Isrc/platform/cstd
+-Isrc/platform/arch
+-Isrc/platform/hw
 -Ibenchmarks
 -D_GNU_SOURCE
 -Wall

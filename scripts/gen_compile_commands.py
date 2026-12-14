@@ -11,13 +11,17 @@ def main():
     arch_flag = f"-march={march}" if march else ""
     base_flags = (
         f"{cstd} -Wall -Wextra -Wpedantic -Werror -O3 {arch_flag} -fPIC "
-        "-Iinclude -Isrc -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io "
-        "-Isrc/ipc -Isrc/audit -Isrc/platform -pthread -D_GNU_SOURCE"
+        "-Iinclude -Isrc -Isrc/abi -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io "
+        "-Isrc/ipc -Isrc/audit -Isrc/platform -Isrc/platform/cstd "
+        "-Isrc/platform/arch -Isrc/platform/hw -pthread -D_GNU_SOURCE"
     )
     entries = []
 
-    # Source objects
-    for s in sorted(glob.glob("src/*/*.c")):
+    # Source objects (supports 1- and 2-level nested layer directories)
+    src_files = sorted(
+        set(glob.glob("src/*/*.c") + glob.glob("src/*/*/*.c"))
+    )
+    for s in src_files:
         rel = s[4:-2]  # strip 'src/' and '.c'
         o = f"build/{rel}.o"
         cmd = f"{cc} {base_flags} -c {s} -o {o}"
