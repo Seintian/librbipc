@@ -52,6 +52,7 @@ jobs:
       - name: Build Default (Latest Standard) & Verify Public ABI Parity
         run: |
           make CC=${{ matrix.cc }} clean all
+          make CC=${{ matrix.cc }} test-abi-geometry
           python3 scripts/inspect_codebase.py
 
       - name: Verify Installation & Pkg-Config

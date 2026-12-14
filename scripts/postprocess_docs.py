@@ -43,6 +43,22 @@ def fix_missing_single_letter_anchors():
 
     qindex_link_pattern = re.compile(r'<a class="qindex" href="#(index_[a-zA-Z0-9_]+)">([a-zA-Z0-9_])</a>')
 
+    # Doxygen 1.18 qindex quirk: when struct fields start with '_', Doxygen places
+    # '_' in <prefix>.html (#index__5F) and 'A' in <prefix>_a.html (#index_a),
+    # while emitting broken qindex hrefs (<prefix>.html#index_a and <prefix>__.html#index__).
+    doxy118_rewrites = []
+    for prefix in ("functions", "functions_vars", "globals", "globals_vars", "globals_func"):
+        base_html = os.path.join(DOCS_HTML_DIR, f"{prefix}.html")
+        a_html = os.path.join(DOCS_HTML_DIR, f"{prefix}_a.html")
+        us_html = os.path.join(DOCS_HTML_DIR, f"{prefix}__.html")
+        if os.path.exists(base_html):
+            with open(base_html, "r", encoding="utf-8", errors="ignore") as fp:
+                base_txt = fp.read()
+            if os.path.exists(a_html) and 'id="index_a"' not in base_txt:
+                doxy118_rewrites.append((f'href="{prefix}.html#index_a"', f'href="{prefix}_a.html#index_a"'))
+            if not os.path.exists(us_html) and 'id="index__5F"' in base_txt:
+                doxy118_rewrites.append((f'href="{prefix}__.html#index__"', f'href="{prefix}.html#index__5F"'))
+
     for root, _, files in os.walk(DOCS_HTML_DIR):
         for f in files:
             if not f.endswith(".html"):
@@ -51,11 +67,13 @@ def fix_missing_single_letter_anchors():
             with open(fpath, "r", encoding="utf-8", errors="ignore") as fp:
                 content = fp.read()
 
-            qindex_matches = qindex_link_pattern.findall(content)
-            if not qindex_matches:
-                continue
-
             modified = False
+            for old_href, new_href in doxy118_rewrites:
+                if old_href in content:
+                    content = content.replace(old_href, new_href)
+                    modified = True
+
+            qindex_matches = qindex_link_pattern.findall(content)
             for anchor_id, letter in qindex_matches:
                 # Check if anchor exists as id="..." or name="..."
                 if f'id="{anchor_id}"' not in content and f'name="{anchor_id}"' not in content:
