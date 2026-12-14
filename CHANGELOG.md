@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased] - Added
 
+- **Phase 12 Deep Audit Remediation (`4f39500`, `7bbed6e`, `583559b`, `a4d8a87`, `163d130`, `81a74ee`)**:
+  - **Security Hardening**: Bounds-checked SHM payload lengths against `cached_slot_size` across single-slot, batch, PubSub, and wait-free helper paths; closed `rbipc_attach_fd_ex()` probe-to-map TOCTOU with `capacity_mask == capacity - 1` and `fstat` size validation; replaced hot-path SHM `hdr->slot_size`/`hdr->capacity` reads with cached locals; added `rbipc_mpk_allow_read()` for pre-existing sibling threads on isolated rings; rejected `"/."` and `"/.."` POSIX SHM names.
+  - **Concurrency & Correctness**: Eliminated wait-free mutual recursion & MPK depth corruption via `rbipc_commit_write_nohelp()` + thread-local reentrancy guard; added `seq_cst` Store-Load fence in `rbipc_reactor_signal()`; hardened `rbipc_slot_poison()` and dead-consumer/lease recovery against two-word ABA clobbers; added ARM64 seqlock store-store and Tier 1 packed+SoA release barriers; clamped packed `iovecs[i].max_len` to `RBIPC_PACKED_MAX_LEN`; wired untrusted packed batch PID/lease tracking and trusted unpacked `UINT32_MAX` abort poison sentinel; fixed Doxygen 1.18 `qindex` links in `scripts/postprocess_docs.py` and added `test-abi-geometry` to CI.
+  - **Empirically Justified Optimizations**: Replaced 10-instruction scalar loads in `rbipc_simd_scan_soa_avx2`/`avx512` with single `_mm256_loadu_si256`/`_mm512_loadu_si512` (TSan-guarded); gated ARM64 `dmb ish` acquire fence on `avail > 0`; added bounded FAA fast path for unbounded `rbipc_reserve_write_batch_timeout()` (+10.9% on 4P-4C Batch-32 `[TRUSTED][PACKED][SOA]` on 24-core i9-14900); added 1-load wCQ fast-path skip via `help_slots[0].reserved0`; upgraded WAITPKG TSC deadline to kHz precision (`rbipc_tsc_freq_khz()`).
 - **NAPI-style edge-coalesced `eventfd` reactor signaling** (`08376d9`): bit 30
   of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT = 1U << 30U`, zero ABI v2 geometry
   change) coalesces burst commits/releases to a single `write(eventfd)` syscall

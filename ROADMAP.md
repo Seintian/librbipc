@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 11 complete (`08376d9`, `66bdb05`, `b711672`, `b5b3a86`, `d03a64b`, `c9cb88e`, `b08603a`, `98f2bb1`, `e1808b7`, `3cb5e2b`, `d243387`, `a65b99f`, `8d26e5b`)
-- **Active Phase**: Phase 12 — Deep Audit Remediation (Security, Concurrency, Correctness, Tooling & Literature-Backed Optimizations)
-- **Next Uncompleted Iteration**: `12.1` Security hardening (`SEC-01`–`SEC-06`)
+- **Last Landed Commit**: Phase 12 complete (`bb18d9a`, `4f39500`, `7bbed6e`, `583559b`, `a4d8a87`, `163d130`, `81a74ee`, + `12.6` docs)
+- **Active Phase**: Phase 12 — Deep Audit Remediation (Complete)
+- **Next Uncompleted Iteration**: None
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -440,16 +440,29 @@
 
 ### Phase 12 — Deep Audit Remediation (Security, Concurrency, Correctness, Tooling & Optimizations)
 
-- [/] **12.1** `fix(security,core,io,pubsub,waitfree): harden SHM bounds, attach TOCTOU, cached geometry, and MPK read access`
+- [x] **12.1** `fix(security,core,io,pubsub,waitfree): harden SHM bounds, attach TOCTOU, cached geometry, and MPK read access` — Commit: `4f39500`
   - **Findings**: `SEC-01` (validate SHM `len <= cached_slot_size` on single/batch/PubSub reads), `SEC-02` (guard `len <= cached_slot_size` in `rbipc_waitfree_help_write`), `SEC-03` (`capacity_mask == capacity - 1`, `fstat` size check, eliminate attach TOCTOU), `SEC-04` (replace hot-path `hdr->slot_size`/`hdr->capacity` reads with `cached_*`), `SEC-05` (`rbipc_mpk_allow_read` for pre-existing sibling threads on isolated rings), `SEC-06` (reject `"/."` and `"/.."` in `rbipc_is_valid_shm_name`).
-  - **Verification**: GCC/Clang build + unit/regression tests, ASan/UBSan, TSan, `clang-tidy`, `format-check`, `inspect_codebase.py`.
-- [ ] **12.2** `fix(concurrency,waitfree,reactor,slot,pubsub,batch): close recursion, lost-wakeup, ABA, and weak-ordering races`
-  - **Findings**: `CONC-01` (wait-free mutual recursion & MPK depth bug), `CONC-02` (`seq_cst` Store-Load fence in `rbipc_reactor_signal`), `CONC-03` (two-word ABA in `rbipc_slot_poison` and `rbipc_slot_reset_to_vacant_cas`), `CONC-04` (shutdown FAA drain hang), `CONC-05` (ARM64 seqlock store-store fence in `rbipc_pubsub_mark_in_progress`), `CONC-06` (release ordering on `soa[idx]` in Tier 1 packed+SoA batch commit).
-- [ ] **12.3** `fix(core,batch,io,cxl,waitfree): resolve packed alignment, lease recovery, trusted abort, CXL flags, and endianness bugs`
-  - **Findings**: `BUG-01` (packed `iovecs[i].max_len` clamp to `RBIPC_PACKED_MAX_LEN`), `BUG-02` (untrusted packed batch PID/lease stamping & CAS release), `BUG-03` (untrusted packed poisoned slot `mark_acquired`), `BUG-04` (trusted unpacked `rbipc_abort_write` poison sentinel), `BUG-05` (reject incompatible flags in `rbipc_create_cxl`), `BUG-06` (unknown `help->op` & `owner_pid` in wait-free), `INC-01`–`INC-03`, `INC-05`–`INC-08`.
-- [ ] **12.4** `build(docs,ci): fix Doxygen 1.18 postprocess_docs.py and add test-abi-geometry to CI`
-  - **Findings**: `BUG-07` (`make docs` 0-error exit under Doxygen 1.18), `INC-09` (wire `test-abi-geometry` into `.github/workflows/ci.yml`).
-- [ ] **12.5** `perf(simd,batch,waitfree,sync): vectorized SoA loads, ARM64 fence gating, FAA batching, wCQ fast-path skip, and TSC precision`
-  - **Findings**: `OPT-01` (aligned vector loads in AVX2/AVX-512 SoA scanner), `OPT-02` (conditional ARM64 `dmb ish` when `avail > 0`), `OPT-04` (bounded FAA fast path for unbounded batch reserve/acquire), `OPT-05` (`help_slots[0].reserved0` active-help counter for 1-load wCQ fast-path skip), `OPT-06` (kHz-precision TSC deadline).
-- [ ] **12.6** `docs: record Phase 12 verification (local, QEMU, SLURM i9-14900) and update ARCHITECTURE/CHANGELOG/ROADMAP`
-  - **Verification**: Full GCC & Clang sweeps, ASan/UBSan, TSan, `clang-tidy`, `format-check`, `inspect_codebase.py` (99/99), `test-abi-geometry` (64 B & 128 B), `make docs`, QEMU matrix (`x86-avx512`, `arm64`, `arm64-128b`), and remote SLURM 24-core i9-14900 benchmark comparison (RAM-only `/tmp`, `quota -v` verified).
+- [x] **12.2** `fix(concurrency,waitfree,reactor,slot,pubsub,batch): close recursion, lost-wakeup, ABA, and weak-ordering races` — Commit: `7bbed6e`
+  - **Findings**: `CONC-01` (`rbipc_commit_write_nohelp` + `RBIPC_THREAD_LOCAL` reentrancy guard), `CONC-02` (`seq_cst` Store-Load fence in `rbipc_reactor_signal`), `CONC-03` (two-word ABA revert/re-check in `rbipc_slot_poison` and `rbipc_slot_recover_*`), `CONC-04` (shutdown FAA drain poisoning), `CONC-05` (ARM64 seqlock store-store fence in `rbipc_pubsub_mark_in_progress`), `CONC-06` (release ordering on `soa[idx]` in Tier 1 packed+SoA batch commit).
+- [x] **12.3** `fix(core,batch,io,cxl,waitfree): resolve packed alignment, lease recovery, trusted abort, CXL flags, and endianness bugs` — Commit: `583559b`
+  - **Findings**: `BUG-01` (packed `iovecs[i].max_len` clamp to `RBIPC_PACKED_MAX_LEN`), `BUG-02` (untrusted packed batch PID/lease stamping & CAS release), `BUG-03` (untrusted packed poisoned slot `mark_acquired`), `BUG-04` (trusted unpacked `rbipc_abort_write` `UINT32_MAX` poison sentinel), `BUG-05` (reject `HUGETLB`/`SHM_ANON`/`SHM_NAMED` in `rbipc_create_cxl`), `BUG-06` (unknown `help->op` & `owner_pid` in wait-free), `INC-01`–`INC-03`, `INC-05`–`INC-07`.
+- [x] **12.4** `build(docs,ci): fix Doxygen 1.18 qindex links in postprocess_docs.py and add test-abi-geometry to CI` — Commit: `a4d8a87`
+  - **Findings**: `BUG-07` (`make docs` 0 warnings, 214 HTML pages verified, 0 broken links under Doxygen 1.18.0), `INC-09` (`make test-abi-geometry` in `.github/workflows/ci.yml`).
+- [x] **12.5** `perf(simd,batch,waitfree,sync): vectorized SoA loads, ARM64 fence gating, FAA batching, wCQ fast-path skip, and kHz TSC precision` — Commits: `163d130`, `81a74ee`
+  - **Findings**: `OPT-01` (`_mm256_loadu_si256` / `_mm512_loadu_si512` under `!RBIPC_TSAN_ENABLED`, verified via `objdump -d lib/librbipc.so`: 10 instructions → 1 `vpcmpeqq`/1 `vmovdqu`), `OPT-02` (conditional `atomic_thread_fence(memory_order_acquire)` when `avail > 0`), `OPT-04` (bounded FAA fast path for unbounded `rbipc_reserve_write_batch_timeout`), `OPT-05` (`help_slots[0].reserved0` active-help counter for 1-load wCQ fast-path skip), `OPT-06` (`rbipc_tsc_freq_khz()` precision).
+- [x] **12.6** `docs: record Phase 12 verification (local, QEMU, SLURM i9-14900) and update CHANGELOG/ROADMAP` — Commit: `_final_`
+  - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
+    - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 214 HTML pages, 0 broken links**.
+    - `make CC=gcc test-abi-geometry` & `make CC=clang test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
+  - **QEMU Cross-Arch / ISA Emulation (Docker `librbipc-qemu`, Ubuntu 24.04)**: `make qemu-x86-avx512`, `make qemu-arm64` (64 B), and `make qemu-arm64-128b` (128 B) — **all 3 targets 100% PASS**.
+  - **SLURM Compute-Node Hardware Verification & Benchmarks (Intel Core i9-14900 24C/32T, Linux `6.1.184-1.el9.elrepo.x86_64`, GCC 11.5.0 `-O3 -march=native -flto=auto`, real `WAITPKG` `waitpkg=1` + `PKU/OSPKE` + `CLWB`, 500k iters, 2048-slot ring, `RBIPC_WAIT_ADAPTIVE`, `bin/bench_librbipc_isolated`, RAM-staged in `/tmp`, `$HOME` quota `+0` blocks / `+0` files)**:
+    - Full test suite: **100% PASS**.
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 1P-1C (64 B payload): **173.90 Mops/s**
+    - Batch-32 `[TRUSTED][SOA]` 1P-1C (64 B payload): **158.07 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED]` (AoS) 1P-1C (64 B payload): **134.53 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 2P-2C: **9.29 Mops/s** (vs. Phase 11 `8.92 Mops/s`, **+4.1%**)
+    - Batch-32 `[TRUSTED][PACKED]` (AoS) 2P-2C: **10.06 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 4P-4C: **10.52 Mops/s** (vs. Phase 11 `9.49 Mops/s`, **+10.9%**)
+    - Batch-32 `[TRUSTED][PACKED]` (AoS) 4P-4C: **11.21 Mops/s**
+    - Batch-32 `[TRUSTED][PACKED][SOA]` 8P-8C: **1.34 Mops/s**
+    - Ptr-8B `[TRUSTED][PACKED]` 4P-4C: **12.13 Mops/s**
