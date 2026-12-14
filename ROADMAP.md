@@ -407,5 +407,18 @@
   - **Implementation**: Single-evaluated (`:=`) compiler LTO probing (`-flto=auto` -> `-flto` -> empty) and `CSTD` probing in `Makefile`; mapped `librbipc-musl` and `librbipc-fedora` in `scripts/docker_build.sh`.
 - [x] **10.5** `ci,docker: add Fedora C2y job, C++11-C++23/gnu99 interop, pin ubuntu-24.04 clang-format-19, and fix container/musl edge cases` — Commits: `dcef7db`, `d03e15b`, `6947fb9`, `2f6b854`, `712dd35`, `7bd9947`
   - **Implementation**: Added `Dockerfile.fedora` + `docker-fedora` + CI `fedora-c2y` job (GCC 16 C99–C2y, Clang 23 C11–C2y); pinned CI to `ubuntu-24.04` with `clang-format-19`/`clang-tidy-19`; expanded `cpp-header-compat` & `docker-cpp-compat` with `-std=gnu99` `<stdatomic.h>` namespace cleanliness + C++11–C++23 sweep; fixed root-container `test_unit_cxl.c`, seccomp-blocked `test_unit_mpk_mseal.c`, and musl/Clang `rbipc_cmsg_nxthdr()` in `src/ipc/rbipc_ipc.c`.
-- [x] **10.6** `docs: synchronize ARCHITECTURE, README, CHANGELOG, Doxyfile, and ROADMAP` — Commit: `_final_`
+- [x] **10.6** `docs: synchronize ARCHITECTURE, README, CHANGELOG, Doxyfile, and ROADMAP` — Commit: `35e797e`
   - **Post-Turn Gate**: Full verification matrix — Host GCC (`c99`/`c23`) 37/37, Host Clang (`c2y`) 37/37, ASan/UBSan 37/37, TSan 37/37, `clang-tidy` 0 errors, repo-wide `clang-format` 0 violations, `inspect_codebase.py` 99/99 (0 leaks), Ubuntu 24.04 Docker 6-compiler matrix (`gcc-12/13/14`, `clang-17/18/19`, 222/222 PASS), Fedora 45 (`gcc 16` C99–C2y 185/185 PASS, `clang 23` C23/C2y 74/74 PASS), Alpine/musl (`gcc` C99–C2y 185/185 PASS, `clang` C99–C23 148/148 PASS), `docker-cpp-compat` (`gnu99` + C++11–C++23 PASS), and `bench_librbipc_isolated` (`Batch-32 [TRUSTED][PACKED][SOA]`: **108.45 Mops/s / 9.22 ns/op** in C23, **110.75 Mops/s / 9.03 ns/op** in C99).
+
+---
+
+### Phase 11 — Threading Evaluation, NAPI Reactor Amortization, Layered Architecture & RAII Scope Guards
+
+- [x] **11.1** Threading & concurrency comparison on dedicated branches — Branches: `exp/threads-c11` (`cfe412b`), `exp/threads-clone-futex` (`e197df1`)
+  - Confirmed `src/` has 0 `pthread_*` calls; empirically found glibc `thrd_create` segfaults (exit 66) under both GCC 16 and Clang 23 TSan; documented full Trade-Off Matrix & ADR-1 in `ARCHITECTURE.md`.
+- [x] **11.2** `perf(reactor,io): NAPI-style edge-coalesced eventfd signaling and direct inline spin loops` — Commit: `08376d9`
+- [x] **11.3** `refactor(arch,abi,platform): organize codebase into layered cstd, arch, hw, and abi directories` — Commit: `66bdb05`
+- [x] **11.4** `feat(platform,memory,audit): add early-exit-safe RAII scope guards and upgrade formatter config to LLVM 23` — Commits: `b711672`, `b5b3a86`
+- [x] **11.5** `docs(doxygen): resolve all 19 Doxygen 1.18 warnings across headers and internals` — Commit: `d03a64b`
+- [x] **11.6** `docs: record Phase 11 ADRs, workflow updates, and SLURM benchmark handoff` — Commit: `_final_`
+  - **Note**: Heavy multi-core benchmarks and QEMU emulation deferred to SLURM cluster per hardware policy (do not run on 2-core laptop).

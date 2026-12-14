@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased] - Added
 
+- **NAPI-style edge-coalesced `eventfd` reactor signaling** (`08376d9`): bit 31
+  of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT`, zero ABI v2 geometry
+  change) coalesces burst commits/releases to a single `write(eventfd)` syscall
+  until `rbipc_eventfd_drain()` re-arms the latch with `memory_order_seq_cst`;
+  direct inline spin-wait loops in `src/io/rbipc_io.c` eliminate indirect
+  predicate calls per `PAUSE`.
+- **Layered abstraction directory hierarchy** (`66bdb05`): organized `src/` into
+  `src/platform/cstd/`, `src/platform/arch/` (`x86`, `arm64`, `generic`),
+  `src/platform/hw/`, and `src/abi/` (`rbipc_abi.h`, `rbipc_abi_v2.h`), with
+  unified `INCLUDE_FLAGS` and `make format-check` in `Makefile`.
+- **Early-exit-safe RAII lexical scope guards** (`b711672`): added
+  `src/platform/cstd/rbipc_scope.h` (`RBIPC_SCOPE_GUARD`, `RBIPC_ERRNO_SCOPE`,
+  `RBIPC_FD_GUARD`), `RBIPC_MPK_WRITE_SCOPE(ring)` in `src/memory/rbipc_mpk.h`,
+  unit test `tests/platform/test_unit_scope.c`, and LLVM 23 `.clang-format`
+  (`ForEachMacros`, `MaxEmptyLinesToKeep: 1`) + Fedora LLVM 23 CI `code-quality`.
+- **Threading & Concurrency ADR** (`ARCHITECTURE.md` §7.12): empirically
+  evaluated POSIX `<pthread.h>`, ISO C11/C23 `<threads.h>` (`exp/threads-c11`,
+  documenting GCC 16 & Clang 23 TSan SEGV exit 66 on glibc `thrd_create`), and
+  direct `clone(2)+futex(2)` (`exp/threads-clone-futex`).
+- **Doxygen 1.18 zero-warning parity** (`d03a64b`): resolved all 19 Doxygen
+  warnings across headers and internal modules.
 - Contiguous cache-line-aligned `_Atomic uint32_t soa_lens[capacity]` array
   immediately following `soa_seqs[capacity]` for zero-slot-touch unpacked SoA
   (`RBIPC_FLAG_SOA | RBIPC_FLAG_TRUSTED`).

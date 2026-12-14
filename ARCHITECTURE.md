@@ -507,7 +507,38 @@ Each language and library facility is layered across the namespace-clean public 
 
 Public headers (`include/*.h`) remain strictly namespace-clean (verified with `-std=gnu99` consumers including `<stdatomic.h>` first) and preserve full ISO C++11–C++23 compatibility (`extern "C"`, C++23 `<stdatomic.h>` `_Atomic(T)` → C++11 `std::atomic<T>`, `alignas`, `[[nodiscard]]`), verified inside Docker via `make docker-cpp-compat`. Run `make test-cstd-matrix` locally to verify every standard supported by `$(CC)`.
 
-### 7.12 Academic and Industrial References
+### 7.12 Architectural Decision Records (ADRs)
+
+#### ADR-1: Threading & Concurrency Runtime Evaluation
+
+An empirical evaluation of threading models was conducted across dedicated comparison branches (`main`, `exp/threads-c11`, and `exp/threads-clone-futex`):
+
+| Candidate | Branch / Scope | C99–C2y & libc Portability | CPU Affinity / Naming | ThreadSanitizer (GCC 16 & Clang 23) | Verdict |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Lock-free atomics + direct Linux syscalls** | `main` (`src/`) | Full C99–C2y, glibc & musl; **0 `pthread_*` calls in `src/`** | N/A (caller-controlled) | Clean (38/38 PASS) | **Adopted for `src/`** — zero mutex/runtime coupling |
+| **POSIX `<pthread.h>`** | `main` (`tests/`, `tools/`, `benchmarks/`) | Full C99–C2y, glibc & musl | Native (`pthread_setaffinity_np`, `sched_setaffinity`) | Clean (38/38 PASS) | **Retained for harnesses/tools** |
+| **ISO C11/C23 `<threads.h>`** | `exp/threads-c11` (`cfe412b`) | C11+ only (requires heap-allocating trampoline shim for C99) | None (no affinity or naming API) | **SEGFAULT (`exit 66`) on BOTH GCC 16 and Clang 23** — glibc `thrd_create` calls internal `__pthread_create_2_1`, bypassing TSan's `pthread_create` interceptor | **Rejected for `main`** (preserved on branch for reference) |
+| **Direct `clone(2)` + `futex(2)`** | `exp/threads-clone-futex` (`e197df1`) | Linux-only; bypasses glibc/musl TCB/TLS setup | Full (`sched_setaffinity`, custom stack + `PROT_NONE` guard) | Invisible to TSan; leaves `__libc_single_threaded == 1` in glibc, breaking `errno`/`malloc`/`thread_local` safety | **Rejected for general workers** (preserved on branch for reference) |
+| **Cooperative / M:N fibers & reactors** | `main` (`*_nonblock`, `eventfd`, `io_uring`) | Full C99–C2y | Managed by host runtime | Clean | **Supported natively** via `RBIPC_WAIT_ZERO_SPIN`, non-blocking batch APIs, NAPI-coalesced `eventfd`, and `io_uring` |
+
+#### ADR-2: Driver/NAPI-Inspired Edge-Coalesced `eventfd` Signaling & Inline Spin Loops
+
+Inspired by Linux kernel NAPI and wireless driver (`iwl_pcie`) interrupt amortization:
+1. **Amortized Edge-Coalesced Reactor Signaling (Not Per-Packet)**: Previously, `rbipc_reactor_signal()` issued a `write(event_fd, &1, 8)` syscall on every commit/release whenever an `eventfd` was attached. Now, bit 31 of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT = 1U << 31`, zero ABI v2 geometry change; `rbipc_get_stats()` masks with `RBIPC_EVENTFD_COUNT_MASK`) acts as a lockless edge-coalescing latch. Subsequent commits observe the latched bit via a relaxed load and perform **0 syscalls and 0 atomic RMWs** until the reactor invokes `rbipc_eventfd_drain()`, which drains the descriptor and re-arms the latch with `memory_order_seq_cst` ordering.
+2. **Spinning vs. Sleeping for Tiny Critical Sections**: A thread context switch costs ~1–5 µs plus cache coldness, whereas a calibrated spin pause costs tens of nanoseconds. `rbipc_io_spin_wait_vacant()` and `rbipc_io_spin_wait_ready()` in `src/io/rbipc_io.c` now inline direct atomic sequence checks (eliminating indirect predicate function-pointer calls on every PAUSE iteration), matching `src/io/rbipc_batch.c`.
+
+#### ADR-3: Layered Directory Architecture & Early-Exit-Safe RAII Scope Guards
+
+`src/` is organized into explicit abstraction layers so ABI, architecture, and C-standard boundaries are self-evident from the directory hierarchy:
+- **`src/platform/cstd/`**: ISO C99–C2y polyfills (`rbipc_cstd.h`), compiler/C23 attributes (`rbipc_attr.h`), checked math/bitops (`rbipc_math.h`), and RAII-style lexical scope guards (`rbipc_scope.h`).
+- **`src/platform/arch/`**: Unified architecture facade (`rbipc_arch.h`) dispatching to `rbipc_arch_x86.h`, `rbipc_arch_arm64.h`, `rbipc_arch_generic.h` (RISC-V/portable), and `rbipc_crc32c_tables.h`.
+- **`src/platform/hw/`**: Runtime hardware topology probing (`rbipc_hardware.{c,h}`).
+- **`src/abi/`**: Versioned shared-memory wire ABI invariants (`rbipc_abi.h`, `rbipc_abi_v2.h`).
+- **`src/{memory,sync,core,io,ipc,audit}/`**: Cohesive domain layers above the platform and ABI foundation.
+
+`src/platform/cstd/rbipc_scope.h` implements a `for`-init + `__attribute__((cleanup(...)))` hybrid (`RBIPC_SCOPE_GUARD`, `RBIPC_ERRNO_SCOPE`, `RBIPC_FD_GUARD`, and `RBIPC_MPK_WRITE_SCOPE` in `rbipc_mpk.h`) that guarantees cleanup runs on normal exit, `return`, `break`, `continue`, and `goto`, with `.clang-format` `ForEachMacros` support under LLVM 23.
+
+### 7.13 Academic and Industrial References
 
 1. Fog, Agner (2024). *Optimizing Subroutines in Assembly Language: An Optimization Guide for x86 Platforms*. Copenhagen University College of Engineering.
 2. Granlund, Torbjörn, & Montgomery, Peter L. (1994). *Division by Invariant Integers using Multiplication*. ACM SIGPLAN Notices, 29(6), 61–72.

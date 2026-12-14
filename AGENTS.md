@@ -8,11 +8,14 @@ These rules apply automatically to all agent sessions in `/home/chrst/repos/libr
 - **Atomic Conventional Commits**: Every logical fix, feature, refactor, or optimization MUST be its own atomic conventional commit (`fix(scope): ...`, `perf(scope): ...`, `refactor(scope): ...`, `build(scope): ...`, `docs(scope): ...`, `chore(scope): ...`).
 
 ## 2. Pre- & Post-Iteration Verification Gates
-- Every code iteration MUST be tested and benchmarked **before and after** changes:
+- Every code iteration MUST be tested and validated **before and after** changes:
   - Build & unit/E2E tests: `make CC=gcc clean all test` and `make CC=clang clean all test`
   - Sanitizers: `make asan` and `make tsan`
-  - Static analysis & formatting: `make clang-tidy` and `clang-format --dry-run --Werror <changed-files>`
-  - Benchmarks: run targeted `bin/bench_librbipc_isolated` workloads and restore `benchmarks/results/home_pc/isolated_benchmark.json` unless intentionally updating published results.
+  - Static analysis & formatting: `make clang-tidy` and `make format-check` (LLVM 23 `clang-format --dry-run --Werror`, matching CI `code-quality`)
+  - Public ABI parity: `python3 scripts/inspect_codebase.py` (99/99 symbols, 0 internal leaks)
+  - Documentation: `make docs` / Doxygen (0 warnings)
+  - Heavy benchmarks & QEMU emulation: **DO NOT run on low-core laptops**; run multi-core `bin/bench_librbipc_isolated` and QEMU matrices on the SLURM cluster (restoring `benchmarks/results/home_pc/isolated_benchmark.json` unless intentionally updating published baselines).
+  - Missing local packages: if a required tool/package is absent locally, **stop and ask the user to install it** rather than silently skipping a verification gate.
 
 ## 3. Core Engineering & Hardware Portability Invariants
 - **ABI v2 Geometry**: `rbipc_shm_header_t` is 11 cache lines (`11 * RBIPC_CACHE_LINE`, 704 B on 64 B hosts) with 2x-cache-line separation for hot `write_ticket` / `read_ticket`. Control region layout order is `header -> slots -> [help_slots] -> [soa_seqs -> soa_lens] -> data_map`.

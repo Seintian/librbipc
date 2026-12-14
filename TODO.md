@@ -10,6 +10,15 @@
 
 ---
 
+## Status Summary (Phase 11 Completed)
+
+- [x] **§1 Threading & Concurrency Comparative Evaluation** — Completed across `main`, `exp/threads-c11` (`cfe412b`), and `exp/threads-clone-futex` (`e197df1`); ADR-1 documented in `ARCHITECTURE.md` §7.12. Multi-core empirical throughput/latency numbers can be collected on the SLURM cluster using those preserved branches.
+- [x] **§2A Scoped RAII-Style Macros & Preprocessor Hygiene** — Completed (`b711672`): `src/platform/cstd/rbipc_scope.h`, `RBIPC_MPK_WRITE_SCOPE`, `RBIPC_ERRNO_SCOPE`, `RBIPC_FD_GUARD`, `tests/platform/test_unit_scope.c`.
+- [x] **§2B Formatting, Vertical Rhythm & Layered Directory Structure** — Completed (`66bdb05`, `b5b3a86`): layered `src/platform/{cstd,arch,hw}` + `src/abi/`, LLVM 23 `.clang-format` (`ForEachMacros`, `MaxEmptyLinesToKeep: 1`), `make format-check` 0 violations.
+- [x] **§2C Academic Documentation & Doxygen 0-Warning Parity** — Completed (`d03a64b`): 0 Doxygen 1.18 warnings and synchronized `ARCHITECTURE.md`, `AGENTS.md`, `ROADMAP.md`, and `CHANGELOG.md`.
+
+---
+
 ## 1. Comparative Evaluation of Threading & Concurrency Implementations
 
 ### Objective
