@@ -19,6 +19,7 @@
 #include "rbipc_arch.h"
 #include "rbipc_attr.h"
 #include "rbipc_futex.h"
+#include "rbipc_hardware.h"
 #include "rbipc_math.h"
 #include "rbipc_predicate.h"
 
@@ -327,9 +328,9 @@ int rbipc_sync_backoff(rbipc_sync_state_t *RBIPC_RESTRICT state,
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
     defined(_M_IX86)
-static uint64_t rbipc_get_tsc_ticks_per_ns(void) {
-    const rbipc_hardware_profile_t *prof = rbipc_get_hardware_profile();
-    return (prof && prof->tsc_ticks_per_ns > 0) ? prof->tsc_ticks_per_ns : 1;
+static uint64_t rbipc_ns_to_tsc_ticks(uint64_t timeout_ns) {
+    uint64_t freq_khz = rbipc_tsc_freq_khz();
+    return (timeout_ns * freq_khz) / 1000000ULL;
 }
 #endif
 
@@ -358,12 +359,12 @@ int rbipc_sync_hardware_wait_substate(
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
     defined(_M_IX86)
     if (rbipc_cpu_has_waitpkg()) {
-        uint64_t ticks_per_ns = rbipc_get_tsc_ticks_per_ns();
         rbipc_cpu_umonitor(monitored_addr);
         if (predicate && predicate(arg)) {
             return RBIPC_OK;
         }
-        uint64_t tsc_deadline = rbipc_rdtsc() + (timeout_ns * ticks_per_ns);
+        uint64_t tsc_deadline =
+            rbipc_rdtsc() + rbipc_ns_to_tsc_ticks(timeout_ns);
         /* Substate: 0 = C0.2 deep power save, 1 = C0.1 fast wake */
         rbipc_cpu_umwait(substate != 0 ? 1 : 0, tsc_deadline);
         if (predicate && predicate(arg)) {

@@ -238,6 +238,13 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
     if (RBIPC_UNLIKELY(!ring || !ring->help_slots || !ring->slots)) {
         return;
     }
+    /* Nikolaev & Ravindran (SPAA 2022) wCQ fast-path skip: avoid scanning all
+     * 64 help-slot cache lines when no peer has an active help request. Uses
+     * help_slots[0].reserved0 as the active-help counter (zero ABI change). */
+    if (RBIPC_LIKELY(atomic_load_explicit(&ring->help_slots[0].reserved0,
+                                          memory_order_acquire) == 0U)) {
+        return;
+    }
 
     static RBIPC_THREAD_LOCAL bool s_in_cooperative_help = false;
     if (RBIPC_UNLIKELY(s_in_cooperative_help)) {
@@ -388,6 +395,8 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         }
     }
 
+    atomic_fetch_add_explicit(&ring->help_slots[0].reserved0, 1U,
+                              memory_order_release);
     atomic_store_explicit(&help->state, RBIPC_HELP_POSTED,
                           memory_order_release);
 
@@ -404,6 +413,8 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         if (st == RBIPC_HELP_COMPLETED) {
             atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                                   memory_order_release);
+            atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+                                      memory_order_acq_rel);
             return RBIPC_OK;
         }
 
@@ -419,9 +430,14 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                 if (atomic_compare_exchange_strong_explicit(
                         &help->state, &expected, RBIPC_HELP_IDLE,
                         memory_order_acq_rel, memory_order_acquire)) {
+                    atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0,
+                                              1U, memory_order_acq_rel);
                     return RBIPC_ERR_TIMEOUT;
                 }
-                return rbipc_waitfree_await_helper(help);
+                int await_rc = rbipc_waitfree_await_helper(help);
+                atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+                                          memory_order_acq_rel);
+                return await_rc;
             }
         }
     }
@@ -444,7 +460,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                         memcpy(slot_payload, buf, len);
                     }
                 }
-                rc = rbipc_commit_write(ring, ticket, (uint32_t)len);
+                rc = rbipc_commit_write_nohelp(ring, ticket, (uint32_t)len);
             } else if (diff > 0) {
                 rc = RBIPC_OK;
             }
@@ -460,10 +476,15 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         }
         atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                               memory_order_release);
+        atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+                                  memory_order_acq_rel);
         return rc;
     }
 
     /* A helper claimed the request while we exited the loop; bound-wait for
      * completion */
-    return rbipc_waitfree_await_helper(help);
+    int await_rc = rbipc_waitfree_await_helper(help);
+    atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+                              memory_order_acq_rel);
+    return await_rc;
 }

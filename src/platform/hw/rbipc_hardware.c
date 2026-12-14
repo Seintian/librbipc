@@ -34,10 +34,11 @@
 #endif
 
 static rbipc_hardware_profile_t s_profile;
+static uint64_t s_tsc_freq_khz = 0;
 static RBIPC_ATOMIC(int)
     s_profile_state = 0; /* 0 = uninit, 1 = initializing, 2 = ready */
 
-static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
+static uint64_t rbipc_detect_tsc_freq_khz(void) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
     defined(_M_IX86)
     /* Method 1: CPUID Leaf 0x15 (Crystal Clock Frequency & Ratio) */
@@ -45,23 +46,17 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
     if (__get_cpuid(0x15, &eax, &ebx, &ecx, &edx) && eax > 0 && ebx > 0) {
         uint64_t crystal = ecx;
         if (crystal == 0) {
-            /* Standard nominal crystal: 24 MHz on client Core, 25 MHz on server
-             * Skylake-X */
             crystal = RBIPC_TSC_CRYSTAL_24MHZ;
         }
         uint64_t tsc_hz = (crystal * (uint64_t)ebx) / (uint64_t)eax;
-        if (tsc_hz > 0) {
-            uint64_t computed =
-                (tsc_hz + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
-            return (computed > 0) ? computed : 1ULL;
+        if (tsc_hz >= 1000ULL) {
+            return tsc_hz / 1000ULL;
         }
     }
 
     /* Method 2: CPUID Leaf 0x16 (Processor Base Frequency in MHz) */
     if (__get_cpuid(0x16, &eax, &ebx, &ecx, &edx) && eax > 0) {
-        uint64_t base_mhz = eax;
-        uint64_t computed = (base_mhz + 500ULL) / 1000ULL;
-        return (computed > 0) ? computed : 1ULL;
+        return (uint64_t)eax * 1000ULL;
     }
 
     /* Method 3: Linux sysfs tsc_freq_khz */
@@ -73,9 +68,7 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
             uint64_t khz = strtoull(buf, &endptr, 10);
             fclose(f);
             if (khz > 0) {
-                uint64_t computed = (khz + 500000ULL) / 1000000ULL;
-                if (computed > 0)
-                    return computed;
+                return khz;
             }
         } else {
             fclose(f);
@@ -99,22 +92,19 @@ static uint64_t rbipc_detect_tsc_ticks_per_ns(void) {
 
     if (t2_ns > t1_ns && tsc2 > tsc1) {
         uint64_t elapsed_ns = t2_ns - t1_ns;
-        uint64_t computed = (tsc2 - tsc1) / elapsed_ns;
-        if (computed > 0)
-            return computed;
+        uint64_t khz = ((tsc2 - tsc1) * 1000000ULL) / elapsed_ns;
+        if (khz > 0) {
+            return khz;
+        }
     }
 
     /* Fallback: 3 GHz */
-    return RBIPC_TSC_FALLBACK_GHZ;
+    return (uint64_t)RBIPC_TSC_FALLBACK_GHZ * 1000000ULL;
 #elif defined(__aarch64__)
     uint64_t freq = rbipc_arm_cntfrq();
-    if (freq > 0) {
-        uint64_t ticks = (freq + (RBIPC_NSEC_PER_SEC / 2)) / RBIPC_NSEC_PER_SEC;
-        return (ticks > 0) ? ticks : 1ULL;
-    }
-    return 1;
+    return (freq >= 1000ULL) ? (freq / 1000ULL) : 1000000ULL;
 #else
-    return 1;
+    return 1000000ULL;
 #endif
 }
 
@@ -229,6 +219,7 @@ static void rbipc_profile_apply_env_overrides(void) {
     }
     if (rbipc_env_u64("RBIPC_SIMULATE_TSC_FREQ", &v) && v > 0) {
         s_profile.tsc_ticks_per_ns = v;
+        s_tsc_freq_khz = v * 1000000ULL;
     }
 }
 
@@ -258,11 +249,19 @@ static void rbipc_hardware_profile_init(void) {
     /* Microarchitectural spin budget. */
     s_profile.calibrated_spin_count = rbipc_detect_spin_count();
 
-    /* TSC / timer ticks per nanosecond. */
-    s_profile.tsc_ticks_per_ns = rbipc_detect_tsc_ticks_per_ns();
+    /* TSC / timer frequency in kHz and rounded ticks per nanosecond. */
+    s_tsc_freq_khz = rbipc_detect_tsc_freq_khz();
+    uint64_t rounded_ghz = (s_tsc_freq_khz + 500000ULL) / 1000000ULL;
+    s_profile.tsc_ticks_per_ns = (rounded_ghz > 0) ? rounded_ghz : 1ULL;
 
     /* Optional test / benchmark simulation overrides. */
     rbipc_profile_apply_env_overrides();
+}
+
+RBIPC_LEAF
+uint64_t rbipc_tsc_freq_khz(void) {
+    (void)rbipc_get_hardware_profile();
+    return (s_tsc_freq_khz > 0) ? s_tsc_freq_khz : 1000000ULL;
 }
 
 RBIPC_LEAF

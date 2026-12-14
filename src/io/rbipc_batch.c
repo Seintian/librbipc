@@ -574,16 +574,107 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    if (count > ring->cached_capacity) {
-        count = ring->cached_capacity;
+    const uint32_t cap = ring->cached_capacity;
+    if (count > cap) {
+        count = cap;
     }
-
-    uint64_t t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
 
     rbipc_sync_state_t sync_state;
     rbipc_sync_state_init(&sync_state, timeout_ns);
 
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
+
+    /* Bounded FAA Fast Path for Unbounded Blocking Batch Writes (Nikolaev SCQ
+     * Pattern): when shadow bounds confirm >= count free slots, claim the full
+     * batch via a single FAA (eliminating MPMC CAS retry storms), then confirm
+     * slot vacancy via one SIMD scan. */
+    if (RBIPC_LIKELY(timeout_ns == UINT64_MAX)) {
+        if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+            return RBIPC_ERR_SHUTDOWN;
+        }
+        uint64_t wt =
+            atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
+        uint64_t rt = atomic_load_explicit(&ring->cached_read_ticket,
+                                           memory_order_relaxed);
+        if (RBIPC_UNLIKELY(wt + (uint64_t)count > rt + (uint64_t)cap)) {
+            rt = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
+            atomic_store_explicit(&ring->cached_read_ticket, rt,
+                                  memory_order_relaxed);
+        }
+        if (RBIPC_LIKELY(wt + (uint64_t)count <= rt + (uint64_t)cap)) {
+            uint64_t claimed = atomic_fetch_add_explicit(
+                &hdr->write_ticket, (uint64_t)count, memory_order_acq_rel);
+            uint32_t ready = 0;
+            while (ready < count) {
+                ready += rbipc_batch_scan_vacant(
+                    ring, slots, claimed + (uint64_t)ready, count - ready);
+                if (RBIPC_LIKELY(ready == count)) {
+                    break;
+                }
+                if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                    for (uint32_t j = 0; j < ready; ++j) {
+                        (void)rbipc_abort_write(ring, claimed + (uint64_t)j);
+                    }
+                    return RBIPC_ERR_SHUTDOWN;
+                }
+                uint64_t wait_t = claimed + (uint64_t)ready;
+                if (!ring->is_trusted) {
+                    rbipc_audit_recover_dead_consumer_range_ex(
+                        hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr,
+                        wait_t, count - ready);
+                    uint32_t rec = rbipc_batch_scan_vacant(ring, slots, wait_t,
+                                                           count - ready);
+                    if (rec > 0) {
+                        ready += rec;
+                        continue;
+                    }
+                }
+                if (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) {
+                    uint32_t spin_budget = rbipc_sync_spin_count();
+                    for (uint32_t spin = 0; spin < spin_budget; ++spin) {
+                        rbipc_cpu_pause();
+                        uint32_t rec = rbipc_batch_scan_vacant(
+                            ring, slots, wait_t, count - ready);
+                        if (rec > 0 ||
+                            RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                            ready += rec;
+                            break;
+                        }
+                    }
+                    if (ready == count) {
+                        break;
+                    }
+                    if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                        continue;
+                    }
+                }
+                rbipc_sync_register_waiter(&hdr->write_waiters);
+                uint32_t expected_fseq = atomic_load_explicit(
+                    &hdr->write_futex_seq, memory_order_acquire);
+                uint32_t rec =
+                    rbipc_batch_scan_vacant(ring, slots, wait_t, count - ready);
+                if (rec > 0 || RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                    rbipc_sync_deregister_waiter(&hdr->write_waiters);
+                    ready += rec;
+                    continue;
+                }
+                int wrc = rbipc_sync_wait_registered_val_or_shutdown(
+                    &sync_state, &hdr->write_futex_seq, expected_fseq,
+                    &hdr->write_waiters, &hdr->shutdown_flag);
+                if (RBIPC_UNLIKELY(wrc != 0)) {
+                    for (uint32_t j = 0; j < ready; ++j) {
+                        (void)rbipc_abort_write(ring, claimed + (uint64_t)j);
+                    }
+                    return wrc;
+                }
+            }
+            rbipc_batch_populate_reserved(ring, claimed, count, iovecs);
+            *out_reserved = count;
+            return RBIPC_OK;
+        }
+    }
+
+    uint64_t t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
 
     for (;;) {
         if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {

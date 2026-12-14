@@ -76,6 +76,12 @@ extern "C" {
 RBIPC_NODISCARD RBIPC_API const rbipc_hardware_profile_t *
 rbipc_get_hardware_profile(void);
 
+/**
+ * @brief Internal high-precision TSC frequency in kHz (avoids integer-GHz
+ *        quantization error in WAITPKG UMWAIT deadlines).
+ */
+RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF uint64_t rbipc_tsc_freq_khz(void);
+
 #ifdef __cplusplus
 }
 #endif

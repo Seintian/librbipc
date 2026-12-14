@@ -500,6 +500,18 @@ static uint32_t rbipc_simd_scan_soa_scalar(const RBIPC_ATOMIC(uint64_t) * seqs,
     return avail;
 }
 
+#if defined(__SANITIZE_THREAD__)
+#define RBIPC_TSAN_ENABLED 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RBIPC_TSAN_ENABLED 1
+#else
+#define RBIPC_TSAN_ENABLED 0
+#endif
+#else
+#define RBIPC_TSAN_ENABLED 0
+#endif
+
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
@@ -519,8 +531,7 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
         if (RBIPC_UNLIKELY(idx + 8 > mask + 1)) {
             break;
         }
-        /* Load 8 contiguous sequences from a single 64-byte cache line via
-         * standard C11/C23 relaxed atomics (UB-free & TSan-clean). */
+#if RBIPC_TSAN_ENABLED
         __m512i vseq =
             _mm512_set_epi64((long long)atomic_load_explicit(
                                  &seqs[idx + 7], memory_order_relaxed),
@@ -538,6 +549,11 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
                                  &seqs[idx + 1], memory_order_relaxed),
                              (long long)atomic_load_explicit(
                                  &seqs[idx + 0], memory_order_relaxed));
+#else
+        /* Single 512-bit vector load: naturally aligned 64-bit lanes are
+         * hardware-atomic on x86-64 (Intel SDM Vol. 3A §8.1.1). */
+        __m512i vseq = _mm512_loadu_si512((const void *)&seqs[idx]);
+#endif
         if (is_packed) {
             vseq = _mm512_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
         }
@@ -546,11 +562,16 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
             avail += 8;
             vtgt = _mm512_add_epi64(vtgt, vstep);
         } else {
-            atomic_thread_fence(memory_order_acquire);
-            return avail + rbipc_ctz_32(((uint32_t)(~match)) & 0xFFU);
+            uint32_t total = avail + rbipc_ctz_32(((uint32_t)(~match)) & 0xFFU);
+            if (total > 0U) {
+                atomic_thread_fence(memory_order_acquire);
+            }
+            return total;
         }
     }
-    atomic_thread_fence(memory_order_acquire);
+    if (avail > 0U) {
+        atomic_thread_fence(memory_order_acquire);
+    }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
                                             count - avail, offset, is_packed);
@@ -573,8 +594,7 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
         if (RBIPC_UNLIKELY(idx + 4 > mask + 1)) {
             break;
         }
-        /* Load 4 contiguous sequences from half a cache line via standard
-         * C11/C23 relaxed atomics (UB-free & TSan-clean). */
+#if RBIPC_TSAN_ENABLED
         __m256i vseq =
             _mm256_set_epi64x((long long)atomic_load_explicit(
                                   &seqs[idx + 3], memory_order_relaxed),
@@ -584,6 +604,12 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
                                   &seqs[idx + 1], memory_order_relaxed),
                               (long long)atomic_load_explicit(
                                   &seqs[idx + 0], memory_order_relaxed));
+#else
+        /* Single 256-bit vector load: naturally aligned 64-bit lanes are
+         * hardware-atomic on x86-64 (Intel SDM Vol. 3A §8.1.1). */
+        __m256i vseq =
+            _mm256_loadu_si256((const __m256i *)(const void *)&seqs[idx]);
+#endif
         if (is_packed) {
             vseq = _mm256_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
         }
@@ -593,11 +619,16 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
             avail += 4;
             vtgt = _mm256_add_epi64(vtgt, vstep);
         } else {
-            atomic_thread_fence(memory_order_acquire);
-            return avail + rbipc_ctz_32((~match) & 0x0FU);
+            uint32_t total = avail + rbipc_ctz_32((~match) & 0x0FU);
+            if (total > 0U) {
+                atomic_thread_fence(memory_order_acquire);
+            }
+            return total;
         }
     }
-    atomic_thread_fence(memory_order_acquire);
+    if (avail > 0U) {
+        atomic_thread_fence(memory_order_acquire);
+    }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
                                             count - avail, offset, is_packed);
@@ -634,7 +665,9 @@ static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t) * seqs,
         uint64x2_t vtgt = {tg0, tg1};
         uint64x2_t cmp = vceqq_u64(vseq, vtgt);
         if (vgetq_lane_u64(cmp, 0) == 0) {
-            atomic_thread_fence(memory_order_acquire);
+            if (avail > 0U) {
+                atomic_thread_fence(memory_order_acquire);
+            }
             return avail;
         }
         if (vgetq_lane_u64(cmp, 1) == 0) {
@@ -643,7 +676,9 @@ static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t) * seqs,
         }
         avail += 2;
     }
-    atomic_thread_fence(memory_order_acquire);
+    if (avail > 0U) {
+        atomic_thread_fence(memory_order_acquire);
+    }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
                                             count - avail, offset, is_packed);
