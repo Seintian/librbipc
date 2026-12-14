@@ -79,6 +79,13 @@ extern "C" {
 #define RBIPC_DSA_FLAG_RCR 0x0008U
 
 /**
+ * @def RBIPC_DSA_FLAG_CC
+ * @brief DSA descriptor flag enabling Cache Control steering to LLC
+ * (IDXD_OP_FLAG_CC).
+ */
+#define RBIPC_DSA_FLAG_CC (1U << 8U)
+
+/**
  * @def RBIPC_DMA_COMPLETION_STATUS_SUCCESS
  * @brief DSA completion record status value indicating a successful operation.
  */

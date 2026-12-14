@@ -79,6 +79,10 @@ int rbipc_create_cxl(const char *dax_path, size_t capacity, size_t slot_size,
     if (RBIPC_UNLIKELY((flags & ~RBIPC_KNOWN_CREATE_FLAGS) != 0)) {
         return RBIPC_ERR_INVAL;
     }
+    if (RBIPC_UNLIKELY((flags & (RBIPC_FLAG_HUGETLB | RBIPC_SHM_ANON |
+                                 RBIPC_SHM_NAMED)) != 0U)) {
+        return RBIPC_ERR_INVAL;
+    }
     if (RBIPC_UNLIKELY((flags & RBIPC_FLAG_PACKED) &&
                        slot_size > RBIPC_PACKED_MAX_LEN)) {
         return RBIPC_ERR_INVAL;

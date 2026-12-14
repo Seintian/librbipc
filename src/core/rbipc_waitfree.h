@@ -18,6 +18,7 @@
 
 #include "rbipc.h"
 #include "rbipc_attr.h"
+#include "rbipc_cstd.h"
 
 #include <stddef.h>
 #include <stdint.h>

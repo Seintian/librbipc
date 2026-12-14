@@ -191,6 +191,8 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     }
     rbipc_ring_t *ring = (rbipc_ring_t *)raw;
     memset(ring, 0, sizeof(rbipc_ring_t));
+    atomic_init(&ring->cached_read_ticket, 0ULL);
+    atomic_init(&ring->cached_write_ticket, 0ULL);
 
     ring->fd = fd;
     if (name) {
@@ -803,8 +805,8 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
         (atomic_load_explicit(&hdr->shutdown_flag, memory_order_relaxed) != 0);
 
     uint64_t raw_backlog = (wt > rt) ? (wt - rt) : 0;
-    out_stats->backlog = (raw_backlog > (uint64_t)hdr->capacity)
-                             ? (uint64_t)hdr->capacity
+    out_stats->backlog = (raw_backlog > (uint64_t)out_stats->capacity)
+                             ? (uint64_t)out_stats->capacity
                              : raw_backlog;
 
     return RBIPC_OK;

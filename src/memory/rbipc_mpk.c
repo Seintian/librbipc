@@ -121,10 +121,10 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
      * impossible munmap(), releasing only the ring handle (and MPK keys); the
      * sealed address range remains reserved for the process lifetime by design.
      *
-     * rbipc_vmem_seal() returns RBIPC_OK even when mseal is unavailable (it
-     * becomes a no-op), so is_sealed is only raised when the kernel actually
-     * supports and applied the seal. This keeps teardown munmap() working for
-     * the unsealed (no-mseal) case and avoids leaking real VMAs.
+     * rbipc_vmem_seal() returns RBIPC_ERR_NOTSUP when mseal is unavailable, so
+     * is_sealed is only raised when the kernel actually supports and applied
+     * the seal. This keeps teardown munmap() working for the unsealed
+     * (no-mseal) case and avoids leaking real VMAs.
      */
     ring->is_sealed = false;
     if (ring->ctrl_map && ring->ctrl_map_size > 0 && ring->data_map &&

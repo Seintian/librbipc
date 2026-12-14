@@ -34,9 +34,8 @@
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_init_table(
     rbipc_slot_t *RBIPC_RESTRICT slots, uint32_t capacity);
 
-RBIPC_LEAF
-void rbipc_slot_init_table_ex(rbipc_slot_t *RBIPC_RESTRICT slots,
-                              uint32_t capacity, bool is_packed);
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_init_table_ex(
+    rbipc_slot_t *RBIPC_RESTRICT slots, uint32_t capacity, bool is_packed);
 
 /**
  * @brief Pack sequence, length, and state into a single 64-bit atomic word.
@@ -94,16 +93,16 @@ RBIPC_INLINE uint32_t rbipc_slot_unpack_state(uint64_t packed) {
     return (uint32_t)(packed & RBIPC_PACKED_STATE_MASK);
 }
 
-RBIPC_LEAF
-void rbipc_slot_commit_packed(rbipc_slot_t *slot, uint64_t ticket,
-                              uint32_t len);
+RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_commit_packed(rbipc_slot_t *slot,
+                                                        uint64_t ticket,
+                                                        uint32_t len);
 
-RBIPC_LEAF
-bool rbipc_slot_poison_packed(rbipc_slot_t *slot, uint64_t ticket);
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_poison_packed(rbipc_slot_t *slot,
+                                                        uint64_t ticket);
 
-RBIPC_LEAF
-bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
-                               uint32_t capacity);
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_release_packed(rbipc_slot_t *slot,
+                                                         uint64_t ticket,
+                                                         uint32_t capacity);
 
 /**
  * @brief Audit whether a peer process with the specified PID is currently

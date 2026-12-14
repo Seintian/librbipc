@@ -370,6 +370,8 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         return RBIPC_ERR_BUSY;
     }
 
+    atomic_store_explicit(&help->owner_pid, (uint32_t)ring->cached_pid,
+                          memory_order_relaxed);
     atomic_store_explicit(&help->ticket, ticket, memory_order_relaxed);
     atomic_store_explicit(&help->op, op, memory_order_relaxed);
     atomic_store_explicit(&help->payload_len, (uint32_t)len,

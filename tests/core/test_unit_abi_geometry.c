@@ -291,6 +291,82 @@ static void test_shm_security_hardening(void) {
     assert(rbipc_detach(ring) == RBIPC_OK);
 }
 
+/**
+ * @brief Regression tests for BUG-01..BUG-05 (packed 4095 max_len clamp,
+ *        untrusted packed batch lease/PID tracking, untrusted packed poison
+ *        release under lease timeout, trusted unpacked abort poison sentinel,
+ *        and CXL incompatible-flag rejection).
+ */
+static void test_functional_regressions(void) {
+    /* BUG-01: packed 4095 aligns stride to 4096, but iovecs.max_len <= 4095 */
+    rbipc_ring_t *p4095 = nullptr;
+    assert(rbipc_create_ex(nullptr, 16, RBIPC_PACKED_MAX_LEN,
+                           RBIPC_SHM_ANON | RBIPC_FLAG_PACKED, 0,
+                           &p4095) == RBIPC_OK);
+    rbipc_iovec_t iov[1];
+    uint32_t res = 0;
+    assert(rbipc_reserve_write_batch_nonblock(p4095, 1, iov, &res) ==
+               RBIPC_OK &&
+           res == 1);
+    assert(iov[0].max_len == RBIPC_PACKED_MAX_LEN);
+    uint32_t len_ok = RBIPC_PACKED_MAX_LEN;
+    assert(rbipc_commit_write_batch(p4095, 1, &iov[0].ticket, &len_ok) ==
+           RBIPC_OK);
+    assert(rbipc_detach(p4095) == RBIPC_OK);
+
+    /* BUG-02 & BUG-03: untrusted packed lease tracking (batch & poisoned) */
+    rbipc_ring_t *upack = nullptr;
+    assert(rbipc_create_ex(nullptr, 16, 64, RBIPC_SHM_ANON | RBIPC_FLAG_PACKED,
+                           0, &upack) == RBIPC_OK);
+    assert(rbipc_set_lease_timeout(upack, 1000000000ULL) == RBIPC_OK);
+    /* Poisoned slot under lease_timeout_ns > 0 must release cleanly */
+    void *wbuf = nullptr;
+    uint64_t wt = 0;
+    assert(rbipc_reserve_write_nonblock(upack, 16, &wbuf, &wt) == RBIPC_OK);
+    assert(rbipc_abort_write(upack, wt) == RBIPC_OK);
+    char rbuf[64];
+    uint32_t rlen = 0;
+    assert(rbipc_read_nonblock(upack, rbuf, sizeof(rbuf), &rlen) ==
+           RBIPC_ERR_POISONED);
+    /* Batch acquire must stamp consumer_pid & release cleanly */
+    uint64_t v = 42;
+    assert(rbipc_write(upack, &v, sizeof(v)) == RBIPC_OK);
+    rbipc_rovec_t rov[1];
+    uint32_t acq = 0;
+    assert(rbipc_read_acquire_batch_nonblock(upack, 1, rov, &acq) == RBIPC_OK &&
+           acq == 1);
+    uint32_t idx = (uint32_t)(rov[0].ticket & upack->cached_capacity_mask);
+    assert(atomic_load_explicit(&upack->slots[idx].consumer_pid,
+                                memory_order_acquire) ==
+           (uint32_t)upack->cached_pid);
+    assert(rbipc_read_release_batch(upack, 1, &rov[0].ticket) == RBIPC_OK);
+    assert(rbipc_detach(upack) == RBIPC_OK);
+
+    /* BUG-04: trusted unpacked rbipc_abort_write delivers RBIPC_ERR_POISONED */
+    uint32_t trusted_modes[2] = {RBIPC_FLAG_TRUSTED,
+                                 RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA};
+    for (size_t m = 0; m < 2; ++m) {
+        rbipc_ring_t *tr = nullptr;
+        assert(rbipc_create_ex(nullptr, 16, 64,
+                               RBIPC_SHM_ANON | trusted_modes[m], 0,
+                               &tr) == RBIPC_OK);
+        void *tb = nullptr;
+        uint64_t tt = 0;
+        assert(rbipc_reserve_write_nonblock(tr, 16, &tb, &tt) == RBIPC_OK);
+        assert(rbipc_abort_write(tr, tt) == RBIPC_OK);
+        assert(rbipc_read_nonblock(tr, rbuf, sizeof(rbuf), &rlen) ==
+               RBIPC_ERR_POISONED);
+        assert(rbipc_detach(tr) == RBIPC_OK);
+    }
+
+    /* BUG-05: rbipc_create_cxl rejects RBIPC_FLAG_HUGETLB / SHM_ANON */
+    rbipc_ring_t *cxl_bad = nullptr;
+    assert(rbipc_create_cxl("/tmp/rbipc_cxl_bad_flag", 16, 64,
+                            RBIPC_FLAG_HUGETLB, &cxl_bad) == RBIPC_ERR_INVAL);
+    assert(rbipc_create_cxl("/tmp/rbipc_cxl_bad_flag", 16, 64, RBIPC_SHM_ANON,
+                            &cxl_bad) == RBIPC_ERR_INVAL);
+}
+
 int main(void) {
     printf("[test_unit_abi_geometry] Testing ABI v2 geometry & false-sharing "
            "invariants (RBIPC_CACHE_LINE=%u B)...\n",
@@ -299,6 +375,7 @@ int main(void) {
     test_region_and_handle_isolation();
     test_cross_geometry_mismatch_rejected();
     test_shm_security_hardening();
+    test_functional_regressions();
     test_concurrent_geometry_stress(0U);
     test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED);
     test_concurrent_geometry_stress(RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |

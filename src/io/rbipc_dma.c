@@ -179,8 +179,8 @@ static int rbipc_dma_dispatch(rbipc_dsa_wq_t *wq, void *dst, const void *src,
 
     /* MEMMOVE opcode with CRAV (Completion Record Address Valid), RCR (Request
      * Completion Record), and CC (Cache Control — steer destination to LLC). */
-    desc.flags_lo =
-        (uint16_t)(RBIPC_DSA_FLAG_CRAV | RBIPC_DSA_FLAG_RCR | (1U << 8U));
+    desc.flags_lo = (uint16_t)(RBIPC_DSA_FLAG_CRAV | RBIPC_DSA_FLAG_RCR |
+                               RBIPC_DSA_FLAG_CC);
     desc.op = RBIPC_DSA_OP_MEMMOVE;
     desc.completion_addr = (uint64_t)(uintptr_t)&comp;
     desc.src_addr = (uint64_t)(uintptr_t)src;

@@ -402,8 +402,8 @@ static void test_batch_soa_all_tiers_and_stats(void) {
         }
         assert(rbipc_read_release_batch(ring, 8, tickets) == RBIPC_OK);
 
-        /* Verify single-slot abort_write + read returns RBIPC_ERR_POISONED on
-         * packed trusted & zero-trust modes */
+        /* Verify single-slot abort_write + read returns RBIPC_ERR_POISONED
+         * uniformly across all modes (packed, unpacked, trusted, zero-trust) */
         void *wbuf = nullptr;
         uint64_t wt = 0;
         assert(rbipc_reserve_write(ring, 16, &wbuf, &wt) == RBIPC_OK);
@@ -412,12 +412,7 @@ static void test_batch_soa_all_tiers_and_stats(void) {
         uint32_t rlen = 0;
         uint64_t rt = 0;
         int rrc = rbipc_read_acquire(ring, &rbuf, &rlen, &rt);
-        if ((flag_sets[f] & RBIPC_FLAG_PACKED) ||
-            !(flag_sets[f] & RBIPC_FLAG_TRUSTED)) {
-            assert(rrc == RBIPC_ERR_POISONED);
-        } else {
-            assert(rrc == RBIPC_OK && rlen == 0);
-        }
+        assert(rrc == RBIPC_ERR_POISONED);
         assert(rbipc_read_release(ring, rt) == RBIPC_OK);
 
         assert(rbipc_detach(ring) == RBIPC_OK);

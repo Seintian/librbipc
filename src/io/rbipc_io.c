@@ -644,29 +644,29 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                                                               RBIPC_CACHE_LINE);
 
     bool aborted = false;
-    if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
-        RBIPC_ATOMIC(uint64_t) *seq_ptr = &ring->soa_seqs[idx];
-        uint64_t expected = ring->is_packed
-                                ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY)
-                                : ticket;
-        uint64_t poisoned =
-            ring->is_packed
-                ? rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED)
-                : (ticket + 1);
-        /* Verify sequence still matches expected before mutating soa_lens or
-         * slot->state, so aborting an already-committed ticket never clobbers
-         * its length. */
+    if (RBIPC_UNLIKELY(ring->is_trusted && !ring->is_packed)) {
+        /* Trusted unpacked mode (AoS or SoA) does not inspect slot->state on
+         * the reader hot path; encode poison via sentinel length UINT32_MAX
+         * (> cached_slot_size), which rbipc_io_complete_read_acquisition() and
+         * rbipc_batch_populate_acquired() detect with zero extra branches. */
+        RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+        uint64_t expected = ticket;
         if (atomic_load_explicit(seq_ptr, memory_order_acquire) == expected) {
-            if (!ring->is_packed) {
-                atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), 0,
-                                      memory_order_relaxed);
-                atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
-                                      memory_order_relaxed);
-            }
+            atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), UINT32_MAX,
+                                  memory_order_relaxed);
+            atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
+                                  memory_order_relaxed);
             aborted = atomic_compare_exchange_strong_explicit(
-                seq_ptr, &expected, poisoned, memory_order_release,
+                seq_ptr, &expected, ticket + 1, memory_order_release,
                 memory_order_relaxed);
         }
+    } else if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
+        RBIPC_ATOMIC(uint64_t) *seq_ptr = &ring->soa_seqs[idx];
+        uint64_t expected = rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY);
+        uint64_t poisoned = rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED);
+        aborted = atomic_compare_exchange_strong_explicit(
+            seq_ptr, &expected, poisoned, memory_order_release,
+            memory_order_relaxed);
     } else if (RBIPC_UNLIKELY(ring->is_packed)) {
         aborted = rbipc_slot_poison_packed(slot, ticket);
         if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
