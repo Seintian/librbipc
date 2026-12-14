@@ -166,6 +166,7 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_registered(
  * deadline.
  * @param[in]     futex_word    Pointer to atomic futex sequence word in shared
  * memory.
+ * @param[in]     expected_val  Expected value of @p futex_word prior to wait.
  * @param[in,out] futex_waiters Pointer to atomic waiter count in shared memory.
  * @param[in]     shutdown_flag Pointer to cooperative shutdown flag (or NULL).
  *

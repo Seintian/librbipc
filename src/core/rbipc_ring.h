@@ -55,11 +55,11 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_init_and_format_fd(
  * @param[in] data_size     Size in bytes of a single circular data buffer.
  * @param[in] roles         Bitmask of active participant role flags (@ref
  * RBIPC_ROLE_PRODUCER).
- * @param[in] is_creator    @c true if this process initialized the shared
+ * @param[in]  is_creator    @c true if this process initialized the shared
  * memory region; @c false otherwise.
+ * @param[out] out_ring      Pointer to receive the allocated ring handle.
  *
- * @return Pointer to the allocated and initialized ring handle, or @c NULL if
- * heap allocation fails.
+ * @return @ref RBIPC_OK on success, or an error code on allocation failure.
  */
 RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_alloc_handle(
     int fd, const char *RBIPC_RESTRICT name, rbipc_shm_header_t *hdr,

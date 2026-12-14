@@ -78,11 +78,8 @@ bool rbipc_audit_is_peer_alive(pid_t pid) {
 }
 
 /**
- * @brief Poison a slot and publish the recovery to waiting consumers.
- * @details Poisons the slot (honoring the packed layout), bumps the poisoned
- *          counter and the given recovery counter, then issues a seq-cst fence
- *          and wakes all futex waiters.
- * @return true if the slot was poisoned, false otherwise.
+ * @brief Mirror a recovered slot sequence into @p soa_seq and flush CXL cache
+ *        lines when @c RBIPC_FLAG_CXL is active.
  */
 RBIPC_INLINE void rbipc_audit_sync_soa_and_cxl(rbipc_shm_header_t *hdr,
                                                rbipc_slot_t *slot,

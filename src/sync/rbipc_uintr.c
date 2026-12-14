@@ -23,9 +23,9 @@
  * @brief Checks if host CPU AND OS kernel support Intel User Interrupts (UINTR
  * / SENDUIPI).
  * @details CPUID.(EAX=7,ECX=0):EDX[5] alone is insufficient: executing SENDUIPI
- *          without kernel CR4.UINTR enablement and UITT registration raises #UD
- *          or #GP (SIGILL/SIGSEGV). Probe kernel syscall availability before
- *          reporting support.
+ *          without kernel CR4.UINTR enablement and UITT registration raises
+ *          \#UD or \#GP (SIGILL/SIGSEGV). Probe kernel syscall availability
+ *          before reporting support.
  */
 bool rbipc_uintr_available(void) {
     /* Mainline Linux does not yet merge UINTR UITT registration syscalls;
@@ -37,7 +37,7 @@ bool rbipc_uintr_available(void) {
  * @brief Sends a direct hardware core-to-core interrupt signal to the target
  * peer.
  * @details Executing SENDUIPI without a kernel-registered UITT entry raises
- *          #GP(0) (SIGSEGV). Until full UITT sender/receiver registration is
+ *          \#GP(0) (SIGSEGV). Until full UITT sender/receiver registration is
  *          wired, this function safely refuses to emit SENDUIPI.
  */
 bool rbipc_uintr_signal_peer(RBIPC_UNUSED_PARAM(uint64_t, target_vector)) {

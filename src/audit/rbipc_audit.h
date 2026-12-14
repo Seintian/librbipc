@@ -51,9 +51,10 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_is_peer_alive(
  * @brief Inspect slot for dead producer crash and poison if producer
  * terminated.
  *
- * @param[in,out] hdr    Shared memory control header.
- * @param[in,out] slot   Slot descriptor to inspect.
- * @param[in]     ticket Reserving ticket number.
+ * @param[in,out] hdr     Shared memory control header.
+ * @param[in,out] slot    Slot descriptor to inspect.
+ * @param[in]     ticket  Reserving ticket number.
+ * @param[in,out] soa_seq Optional SoA sequence entry to synchronize (or NULL).
  *
  * @return true if slot was recovered and poisoned; false otherwise.
  */
@@ -72,9 +73,10 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range_ex(
  * @brief Inspect slot for dead consumer crash or expired lease and recycle
  * slot.
  *
- * @param[in,out] hdr    Shared memory control header.
- * @param[in,out] slot   Slot descriptor to inspect.
- * @param[in]     ticket Target vacant ticket.
+ * @param[in,out] hdr     Shared memory control header.
+ * @param[in,out] slot    Slot descriptor to inspect.
+ * @param[in]     ticket  Target vacant ticket.
+ * @param[in,out] soa_seq Optional SoA sequence entry to synchronize (or NULL).
  *
  * @return true if slot was recovered; false otherwise.
  */
@@ -95,6 +97,8 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range_ex(
  *
  * @param[in,out] hdr        Shared memory control header.
  * @param[in,out] slot       Slot descriptor at the observed ticket.
+ * @param[in,out] soa_seq    Optional SoA sequence entry to synchronize (or
+ * NULL).
  * @param[in]     ticket     Observed ticket number.
  * @param[in,out] sync_state Thread-local synchronization state tracking
  * observation timestamp.

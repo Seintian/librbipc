@@ -783,8 +783,9 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
  * sequence word; otherwise it is stored in the dedicated @c state field. This
  * isolates the layout-dependent read so callers can iterate slots uniformly.
  *
- * @param[in] slot      Slot descriptor to inspect.
- * @param[in] is_packed True if the ring uses 64-bit packed descriptors.
+ * @param[in] ring Ring handle providing descriptor layout flags.
+ * @param[in] idx  Slot index within the ring.
+ * @param[in] cap  Ring slot capacity.
  * @return The slot lifecycle state (@ref RBIPC_SLOT_EMPTY, ...).
  */
 static uint32_t rbipc_slot_state_word(const rbipc_ring_t *ring, uint32_t idx,

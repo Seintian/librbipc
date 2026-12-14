@@ -114,6 +114,7 @@ void rbipc_vmem_unmap_data(void *data_map, size_t data_size) {
  *
  * @param[in]  total_size Size in bytes of the address space span to reserve (2
  * * data_size).
+ * @param[in]  align      Required base address alignment in bytes.
  * @param[out] out_anon   Pointer to receive the allocated base address.
  *
  * @return Status code indicating the result of the virtual address reservation.

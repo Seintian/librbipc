@@ -213,8 +213,9 @@ void rbipc_slot_mark_acquired(rbipc_slot_t *slot, pid_t pid,
  * and advances its sequence to @p next_seq so the slot becomes claimable again.
  * Caller must have already cleared @c consumer_pid via a successful CAS.
  *
- * @param[in,out] slot     Slot descriptor to reset.
- * @param[in]     next_seq Sequence value to publish (packed or plain).
+ * @param[in,out] slot         Slot descriptor to reset.
+ * @param[in]     expected_seq Expected sequence word for CAS validation.
+ * @param[in]     next_seq     Sequence value to publish (packed or plain).
  */
 RBIPC_INLINE bool rbipc_slot_reset_to_vacant_cas(rbipc_slot_t *slot,
                                                  uint64_t expected_seq,

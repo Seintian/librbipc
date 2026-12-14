@@ -58,7 +58,6 @@ void rbipc_waitfree_init_table(rbipc_help_slot_t *table, uint32_t count) {
  * and direct-resolution paths.
  *
  * @param[in]  ring      Ring handle providing the packed-mode flag.
- * @param[in]  slot      Slot descriptor to inspect.
  * @param[in]  ticket    Ticket number to mask.
  * @param[out] out_seq   Receives the slot's current sequence turn.
  * @param[out] out_tmask Receives the ticket masked to the stored turn width.
