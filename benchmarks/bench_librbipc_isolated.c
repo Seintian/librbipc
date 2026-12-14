@@ -20,6 +20,7 @@
 #include <string.h>
 #include <limits.h>
 #include <pthread.h>
+#include <sched.h>
 #include <unistd.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -82,11 +83,38 @@ typedef struct {
     uint64_t iters;
     bench_mode_t mode;
     uint32_t batch_size;
+    int pin_cpu; /**< >= 0 to pin worker thread to this logical CPU */
 } bench_ctx_t;
 
-/* --- Consumer Worker --- */
+static void bench_apply_pin(int cpu_id) {
+    if (cpu_id < 0) {
+        return;
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu_id, &set);
+    (void)sched_setaffinity(0, sizeof(set), &set);
+}
+
+static int bench_collect_allowed_cpus(int *out_cpus, int max_cpus) {
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) {
+        return 0;
+    }
+    int n = 0;
+    for (int c = 0; c < CPU_SETSIZE && n < max_cpus; ++c) {
+        if (CPU_ISSET(c, &allowed)) {
+            out_cpus[n++] = c;
+        }
+    }
+    return n;
+}
+
+/* --- Consumer Worker (Unified 1P-1C & MPMC) --- */
 static void *consumer_fn(void *arg) {
     bench_ctx_t *ctx = (bench_ctx_t *)arg;
+    bench_apply_pin(ctx->pin_cpu);
     rbipc_ring_t *r = ctx->ring;
     uint64_t iters = ctx->iters;
 
@@ -115,14 +143,17 @@ static void *consumer_fn(void *arg) {
         const void *buf;
         uint32_t len;
         uint64_t ticket;
+        char sink[64];
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_read_acquire(r, &buf, &len, &ticket) != RBIPC_OK) {
                 bench_cpu_pause();
             }
-            if (ctx->mode == BENCH_MODE_PTR) {
+            if (ctx->mode == BENCH_MODE_PTR && buf) {
                 uintptr_t val = *(const uintptr_t *)buf;
                 (void)val;
+            } else if (ctx->mode == BENCH_MODE_COPY && buf) {
+                memcpy(sink, buf, len > sizeof(sink) ? sizeof(sink) : len);
             }
             rbipc_read_release(r, ticket);
         }
@@ -130,9 +161,10 @@ static void *consumer_fn(void *arg) {
     return nullptr;
 }
 
-/* --- Producer Worker --- */
+/* --- Producer Worker (Unified 1P-1C & MPMC) --- */
 static void *producer_fn(void *arg) {
     bench_ctx_t *ctx = (bench_ctx_t *)arg;
+    bench_apply_pin(ctx->pin_cpu);
     rbipc_ring_t *r = ctx->ring;
     uint64_t iters = ctx->iters;
 
@@ -188,64 +220,6 @@ static void *producer_fn(void *arg) {
     return nullptr;
 }
 
-/* --- MPMC Consumer Worker --- */
-static void *consumer_mpmc_fn(void *arg) {
-    bench_ctx_t *ctx = (bench_ctx_t *)arg;
-    rbipc_ring_t *r = ctx->ring;
-    uint64_t iters = ctx->iters;
-    char sink[64];
-
-    for (uint64_t n = 0; n < iters; n++) {
-        const void *buf = nullptr;
-        uint32_t len = 0;
-        uint64_t ticket = 0;
-
-        while (rbipc_read_acquire(r, &buf, &len, &ticket) != RBIPC_OK) {
-            bench_cpu_pause();
-        }
-        if (ctx->mode == BENCH_MODE_COPY && buf) {
-            memcpy(sink, buf, len > sizeof(sink) ? sizeof(sink) : len);
-        } else if (ctx->mode == BENCH_MODE_PTR && buf) {
-            uintptr_t val = *(const uintptr_t *)buf;
-            (void)val;
-        }
-        rbipc_read_release(r, ticket);
-    }
-    return nullptr;
-}
-
-/* --- MPMC Producer Worker --- */
-static void *producer_mpmc_fn(void *arg) {
-    bench_ctx_t *ctx = (bench_ctx_t *)arg;
-    rbipc_ring_t *r = ctx->ring;
-    uint64_t iters = ctx->iters;
-
-    if (ctx->mode == BENCH_MODE_PTR) {
-        for (uint64_t i = 0; i < iters; i++) {
-            void *buf = nullptr;
-            uint64_t ticket = 0;
-            while (rbipc_reserve_write(r, 8, &buf, &ticket) != RBIPC_OK) {
-                bench_cpu_pause();
-            }
-            *(uintptr_t *)buf = (uintptr_t)i;
-            rbipc_commit_write(r, ticket, 8);
-        }
-    } else {
-        char payload[64];
-        memset(payload, 0x5A, sizeof(payload));
-        for (uint64_t i = 0; i < iters; i++) {
-            void *buf = nullptr;
-            uint64_t ticket = 0;
-            while (rbipc_reserve_write(r, 64, &buf, &ticket) != RBIPC_OK) {
-                bench_cpu_pause();
-            }
-            memcpy(buf, payload, 64);
-            rbipc_commit_write(r, ticket, 64);
-        }
-    }
-    return nullptr;
-}
-
 int main(int argc, char **argv) {
     bench_mode_t mode = BENCH_MODE_PTR;
     uint64_t iters = 1000000ULL;
@@ -254,6 +228,8 @@ int main(int argc, char **argv) {
     bool trusted = false;
     bool packed = false;
     bool soa = false;
+    bool pin_threads = false;
+    uint64_t warmup_iters = UINT64_MAX; /* auto: 10k when iters >= 100k */
     int num_prods = 1;
     int num_cons = 1;
 
@@ -268,6 +244,8 @@ int main(int argc, char **argv) {
             policy = RBIPC_WAIT_ZERO_SPIN;
         } else if (strcmp(argv[i], "--adaptive") == 0) {
             policy = RBIPC_WAIT_ADAPTIVE;
+        } else if (strcmp(argv[i], "--hw-monitor") == 0) {
+            policy = RBIPC_WAIT_HW_MONITOR;
         } else if (strcmp(argv[i], "--fork") == 0) {
             use_fork = true;
         } else if (strcmp(argv[i], "--trusted") == 0) {
@@ -276,6 +254,10 @@ int main(int argc, char **argv) {
             packed = true;
         } else if (strcmp(argv[i], "--soa") == 0) {
             soa = true;
+        } else if (strcmp(argv[i], "--pin") == 0) {
+            pin_threads = true;
+        } else if (strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) {
+            warmup_iters = strtoull(argv[++i], nullptr, 10);
         } else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
             iters = strtoull(argv[++i], nullptr, 10);
         } else if (strcmp(argv[i], "--mpmc") == 0 && i + 2 < argc) {
@@ -300,16 +282,25 @@ int main(int argc, char **argv) {
         (mode == BENCH_MODE_PTR)    ? "8-Byte Pointer / Scalar Exchange"
         : (mode == BENCH_MODE_COPY) ? "64-Byte Payload memcpy"
                                     : "B-Queue Vector Batch (32 items)";
-    const char *pol_str =
-        (policy == RBIPC_WAIT_ADAPTIVE) ? "ADAPTIVE" : "ZERO_SPIN";
+    const char *pol_str = (policy == RBIPC_WAIT_ADAPTIVE)     ? "ADAPTIVE"
+                          : (policy == RBIPC_WAIT_HW_MONITOR) ? "HW_MONITOR"
+                                                              : "ZERO_SPIN";
+    if (warmup_iters == UINT64_MAX) {
+        warmup_iters = (iters >= 100000ULL) ? 10000ULL : 0ULL;
+    }
+
+    int allowed_cpus[256];
+    int num_allowed =
+        pin_threads ? bench_collect_allowed_cpus(allowed_cpus, 256) : 0;
 
     printf("==================================================================="
            "===\n");
     printf("   librbipc Isolated Profiling Harness\n");
     printf("   Mode       : %s%s%s%s\n", mode_str, trusted ? " [TRUSTED]" : "",
            packed ? " [PACKED]" : "", soa ? " [SOA]" : "");
-    printf("   Policy     : %s\n", pol_str);
-    printf("   Iterations : %lu\n", (unsigned long)iters);
+    printf("   Policy     : %s%s\n", pol_str, pin_threads ? " [PINNED]" : "");
+    printf("   Iterations : %lu (warmup: %lu)\n", (unsigned long)iters,
+           (unsigned long)warmup_iters);
     if (num_prods > 1 || num_cons > 1) {
         printf("   Topology   : MPMC (%dP - %dC)\n", num_prods, num_cons);
     }
@@ -336,9 +327,37 @@ int main(int argc, char **argv) {
     rbipc_set_wait_policy(rc, policy);
 
     bench_ctx_t prod_ctx = {
-        .ring = rp, .iters = iters, .mode = mode, .batch_size = 32};
+        .ring = rp,
+        .iters = iters,
+        .mode = mode,
+        .batch_size = 32,
+        .pin_cpu = (num_allowed > 0) ? allowed_cpus[0] : -1};
     bench_ctx_t cons_ctx = {
-        .ring = rc, .iters = iters, .mode = mode, .batch_size = 32};
+        .ring = rc,
+        .iters = iters,
+        .mode = mode,
+        .batch_size = 32,
+        .pin_cpu = (num_allowed > 1)
+                       ? allowed_cpus[1]
+                       : ((num_allowed > 0) ? allowed_cpus[0] : -1)};
+
+    /* Warmup phase before timing to ramp CPU Turbo/P-states and fault pages */
+    if (!use_fork && warmup_iters > 0) {
+        bench_ctx_t wp = {.ring = rp,
+                          .iters = warmup_iters,
+                          .mode = mode,
+                          .batch_size = 32,
+                          .pin_cpu = prod_ctx.pin_cpu};
+        bench_ctx_t wc = {.ring = rc,
+                          .iters = warmup_iters,
+                          .mode = mode,
+                          .batch_size = 32,
+                          .pin_cpu = cons_ctx.pin_cpu};
+        pthread_t wth;
+        pthread_create(&wth, nullptr, consumer_fn, &wc);
+        producer_fn(&wp);
+        pthread_join(wth, nullptr);
+    }
 
     uint64_t t0 = get_ns();
 
@@ -381,20 +400,52 @@ int main(int argc, char **argv) {
         uint64_t iters_c = total_msgs / nc;
         iters = total_msgs;
 
+        rbipc_ring_t **p_rings =
+            malloc((size_t)num_prods * sizeof(rbipc_ring_t *));
+        rbipc_ring_t **c_rings =
+            malloc((size_t)num_cons * sizeof(rbipc_ring_t *));
+        assert(p_rings && c_rings);
+
         for (int i = 0; i < num_prods; i++) {
-            p_ctxs[i] = (bench_ctx_t){
-                .ring = rp, .iters = iters_p, .mode = mode, .batch_size = 32};
+            if (i == 0) {
+                p_rings[i] = rp;
+            } else {
+                assert(rbipc_attach_ex(BENCH_SHM_NAME, RBIPC_ROLE_PRODUCER,
+                                       &p_rings[i]) == RBIPC_OK);
+                rbipc_set_wait_policy(p_rings[i], policy);
+            }
+            int cpu = (num_allowed > 0) ? allowed_cpus[i % num_allowed] : -1;
+            p_ctxs[i] = (bench_ctx_t){.ring = p_rings[i],
+                                      .iters = iters_p,
+                                      .mode = mode,
+                                      .batch_size = 32,
+                                      .pin_cpu = cpu};
         }
         for (int i = 0; i < num_cons; i++) {
-            c_ctxs[i] = (bench_ctx_t){
-                .ring = rc, .iters = iters_c, .mode = mode, .batch_size = 32};
+            if (i == 0) {
+                c_rings[i] = rc;
+            } else {
+                assert(rbipc_attach_ex(BENCH_SHM_NAME, RBIPC_ROLE_CONSUMER,
+                                       &c_rings[i]) == RBIPC_OK);
+                rbipc_set_wait_policy(c_rings[i], policy);
+            }
+            int cpu = (num_allowed > 0)
+                          ? allowed_cpus[(num_prods + i) % num_allowed]
+                          : -1;
+            c_ctxs[i] = (bench_ctx_t){.ring = c_rings[i],
+                                      .iters = iters_c,
+                                      .mode = mode,
+                                      .batch_size = 32,
+                                      .pin_cpu = cpu};
         }
 
+        t0 = get_ns();
+
         for (int i = 0; i < num_cons; i++) {
-            pthread_create(&cons_ths[i], nullptr, consumer_mpmc_fn, &c_ctxs[i]);
+            pthread_create(&cons_ths[i], nullptr, consumer_fn, &c_ctxs[i]);
         }
         for (int i = 0; i < num_prods; i++) {
-            pthread_create(&prod_ths[i], nullptr, producer_mpmc_fn, &p_ctxs[i]);
+            pthread_create(&prod_ths[i], nullptr, producer_fn, &p_ctxs[i]);
         }
 
         for (int i = 0; i < num_prods; i++) {
@@ -403,6 +454,15 @@ int main(int argc, char **argv) {
         for (int i = 0; i < num_cons; i++) {
             pthread_join(cons_ths[i], nullptr);
         }
+
+        for (int i = 1; i < num_prods; i++) {
+            rbipc_detach(p_rings[i]);
+        }
+        for (int i = 1; i < num_cons; i++) {
+            rbipc_detach(c_rings[i]);
+        }
+        free(p_rings);
+        free(c_rings);
 
         free(prod_ths);
         free(cons_ths);
