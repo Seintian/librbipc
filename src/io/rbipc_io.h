@@ -14,6 +14,35 @@
 #include "rbipc_attr.h"
 
 /**
+ * @brief Per-thread FastForward shadow ticket cache entry keyed by monotonic
+ *        @c ring->handle_id (ABA-free across handle/mmap reuse).
+ *
+ * @details Eliminates cross-producer and cross-consumer false sharing on
+ *          @c ring->cached_read_ticket / @c cached_write_ticket when multiple
+ *          threads share a single @ref rbipc_ring_t handle.
+ */
+typedef struct {
+    uint64_t handle_id;
+    uint64_t cached_read_ticket;
+    uint64_t cached_write_ticket;
+} rbipc_tls_shadow_t;
+
+#define RBIPC_TLS_SHADOW_SLOTS 4U
+
+RBIPC_INLINE rbipc_tls_shadow_t *rbipc_io_tls_shadow(const rbipc_ring_t *ring) {
+    static RBIPC_THREAD_LOCAL rbipc_tls_shadow_t
+        s_shadow[RBIPC_TLS_SHADOW_SLOTS] = RBIPC_ZERO_INIT;
+    uint64_t hid = ring->handle_id;
+    rbipc_tls_shadow_t *entry = &s_shadow[hid & (RBIPC_TLS_SHADOW_SLOTS - 1U)];
+    if (RBIPC_UNLIKELY(entry->handle_id != hid)) {
+        entry->handle_id = hid;
+        entry->cached_read_ticket = 0ULL;
+        entry->cached_write_ticket = 0ULL;
+    }
+    return entry;
+}
+
+/**
  * @brief Calculates the zero-copy virtual address for a given ticket's slot
  * data buffer.
  * @details Computes the slot index using bitwise AND with the capacity mask

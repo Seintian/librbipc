@@ -432,13 +432,12 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
 
             uint64_t wt =
                 atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
-            uint64_t rt = atomic_load_explicit(&ring->cached_read_ticket,
-                                               memory_order_relaxed);
+            rbipc_tls_shadow_t *shadow = rbipc_io_tls_shadow(ring);
+            uint64_t rt = shadow->cached_read_ticket;
             if (RBIPC_UNLIKELY(wt >= rt + (uint64_t)cap)) {
                 rt = atomic_load_explicit(&hdr->read_ticket,
                                           memory_order_relaxed);
-                atomic_store_explicit(&ring->cached_read_ticket, rt,
-                                      memory_order_relaxed);
+                shadow->cached_read_ticket = rt;
             }
 
             if (RBIPC_LIKELY(wt < rt + (uint64_t)cap)) {
@@ -743,13 +742,12 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 return RBIPC_ERR_SHUTDOWN;
             }
 
-            uint64_t wt = atomic_load_explicit(&ring->cached_write_ticket,
-                                               memory_order_relaxed);
+            rbipc_tls_shadow_t *shadow = rbipc_io_tls_shadow(ring);
+            uint64_t wt = shadow->cached_write_ticket;
             if (RBIPC_UNLIKELY(rt >= wt)) {
                 wt = atomic_load_explicit(&hdr->write_ticket,
                                           memory_order_relaxed);
-                atomic_store_explicit(&ring->cached_write_ticket, wt,
-                                      memory_order_relaxed);
+                shadow->cached_write_ticket = wt;
             }
 
             if (RBIPC_LIKELY(rt < wt)) {

@@ -594,12 +594,11 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
         }
         uint64_t wt =
             atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
-        uint64_t rt = atomic_load_explicit(&ring->cached_read_ticket,
-                                           memory_order_relaxed);
+        rbipc_tls_shadow_t *shadow = rbipc_io_tls_shadow(ring);
+        uint64_t rt = shadow->cached_read_ticket;
         if (RBIPC_UNLIKELY(wt + (uint64_t)count > rt + (uint64_t)cap)) {
             rt = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
-            atomic_store_explicit(&ring->cached_read_ticket, rt,
-                                  memory_order_relaxed);
+            shadow->cached_read_ticket = rt;
         }
         if (RBIPC_LIKELY(wt + (uint64_t)count <= rt + (uint64_t)cap)) {
             uint64_t claimed = atomic_fetch_add_explicit(

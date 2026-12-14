@@ -97,6 +97,8 @@ struct rbipc_ring {
         *help_slots; /**< Cooperative helper array for wait-free mode. */
     uint32_t
         help_slot_index; /**< Assigned index in cooperative helper array. */
+    uint64_t handle_id;  /**< Process-unique monotonic handle ID for ABA-free
+                            thread-local shadow ticket caching. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint64_t)
     cached_read_ticket; /**< FastForward shadow bound for producer write-space

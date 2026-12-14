@@ -191,6 +191,9 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     }
     rbipc_ring_t *ring = (rbipc_ring_t *)raw;
     memset(ring, 0, sizeof(rbipc_ring_t));
+    static RBIPC_ATOMIC(uint64_t) s_next_handle_id = 1ULL;
+    ring->handle_id = atomic_fetch_add_explicit(&s_next_handle_id, 1ULL,
+                                                memory_order_relaxed);
     atomic_init(&ring->cached_read_ticket, 0ULL);
     atomic_init(&ring->cached_write_ticket, 0ULL);
 
