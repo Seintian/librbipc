@@ -82,7 +82,9 @@ static void print_json(const char *name, const rbipc_stats_t *s,
     printf("    \"is_isolated\": %s,\n",
            rbipc_ring_is_isolated(ring) ? "true" : "false");
     printf("    \"is_cxl\": %s,\n", rbipc_ring_is_cxl(ring) ? "true" : "false");
-    printf("    \"is_soa\": %s\n", rbipc_ring_is_soa(ring) ? "true" : "false");
+    printf("    \"is_soa\": %s,\n", rbipc_ring_is_soa(ring) ? "true" : "false");
+    printf("    \"is_cache_remapped\": %s\n",
+           rbipc_ring_is_cache_remapped(ring) ? "true" : "false");
     printf("  },\n");
     printf("  \"geometry\": {\n");
     printf("    \"total_shm_size_bytes\": %lu,\n",
@@ -157,8 +159,10 @@ static void print_prometheus(const char *name, const rbipc_stats_t *s,
            rbipc_ring_is_isolated(ring) ? 1 : 0);
     printf("rbipc_mode_active{ring=\"%s\",mode=\"cxl\"} %d\n", name,
            rbipc_ring_is_cxl(ring) ? 1 : 0);
-    printf("rbipc_mode_active{ring=\"%s\",mode=\"soa\"} %d\n\n", name,
+    printf("rbipc_mode_active{ring=\"%s\",mode=\"soa\"} %d\n", name,
            rbipc_ring_is_soa(ring) ? 1 : 0);
+    printf("rbipc_mode_active{ring=\"%s\",mode=\"cache_remap\"} %d\n\n", name,
+           rbipc_ring_is_cache_remapped(ring) ? 1 : 0);
 
     printf("# HELP rbipc_total_shm_size_bytes Total file size in bytes of "
            "shared memory ring\n");
@@ -283,10 +287,14 @@ static void print_human(const char *name, const rbipc_stats_t *s,
     printf("    CXL Disaggregated   : %s\n", rbipc_ring_is_cxl(ring) ? COL_GREEN
                                                  "ACTIVE (DAX + CLWB)" COL_RESET
                                                                      : "NO");
-    printf("    ABI v2 SoA Layout   : %s\n",
+    printf("    SoA Metadata Layout : %s\n",
            rbipc_ring_is_soa(ring) ? COL_GREEN
                "ACTIVE (Contiguous seq/len)" COL_RESET
                                    : "NO");
+    printf("    SCQ Cache Remap     : %s\n",
+           rbipc_ring_is_cache_remapped(ring) ? COL_GREEN
+               "ACTIVE (Disjoint Cache Lines)" COL_RESET
+                                              : "NO");
     printf("\n");
 
     printf("  %sRing Geometry%s\n", COL_BOLD, COL_RESET);

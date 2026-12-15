@@ -228,6 +228,7 @@ int main(int argc, char **argv) {
     bool trusted = false;
     bool packed = false;
     bool soa = false;
+    bool remap = false;
     bool pin_threads = false;
     uint64_t warmup_iters = UINT64_MAX; /* auto: 10k when iters >= 100k */
     int num_prods = 1;
@@ -254,6 +255,8 @@ int main(int argc, char **argv) {
             packed = true;
         } else if (strcmp(argv[i], "--soa") == 0) {
             soa = true;
+        } else if (strcmp(argv[i], "--remap") == 0) {
+            remap = true;
         } else if (strcmp(argv[i], "--pin") == 0) {
             pin_threads = true;
         } else if (strcmp(argv[i], "--warmup") == 0 && i + 1 < argc) {
@@ -296,8 +299,9 @@ int main(int argc, char **argv) {
     printf("==================================================================="
            "===\n");
     printf("   librbipc Isolated Profiling Harness\n");
-    printf("   Mode       : %s%s%s%s\n", mode_str, trusted ? " [TRUSTED]" : "",
-           packed ? " [PACKED]" : "", soa ? " [SOA]" : "");
+    printf("   Mode       : %s%s%s%s%s\n", mode_str,
+           trusted ? " [TRUSTED]" : "", packed ? " [PACKED]" : "",
+           soa ? " [SOA]" : "", remap ? " [REMAP]" : "");
     printf("   Policy     : %s%s\n", pol_str, pin_threads ? " [PINNED]" : "");
     printf("   Iterations : %lu (warmup: %lu)\n", (unsigned long)iters,
            (unsigned long)warmup_iters);
@@ -318,6 +322,8 @@ int main(int argc, char **argv) {
         flags |= RBIPC_FLAG_PACKED;
     if (soa)
         flags |= RBIPC_FLAG_SOA;
+    if (remap)
+        flags |= RBIPC_FLAG_CACHE_REMAP;
     int rc1 = rbipc_create_ex(BENCH_SHM_NAME, RING_CAPACITY, 128, flags,
                               RBIPC_DEFAULT_SHM_MODE, &rp);
     int rc2 = rbipc_attach(BENCH_SHM_NAME, &rc);
