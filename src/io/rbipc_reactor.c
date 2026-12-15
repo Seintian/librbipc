@@ -58,16 +58,16 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
         return;
     }
     if (ring->hdr) {
-        uint32_t state = (uint32_t)atomic_load_explicit(
-            &ring->hdr->eventfd_waiters, memory_order_relaxed);
-        while ((state & RBIPC_EVENTFD_COUNT_MASK) > 0U) {
-            uint32_t next = state - 1U;
-            if ((next & RBIPC_EVENTFD_COUNT_MASK) == 0U) {
-                next = 0U;
-            }
+        uint32_t prev = atomic_load_explicit(&ring->hdr->eventfd_waiters,
+                                             memory_order_relaxed);
+        while (prev > 0U) {
             if (atomic_compare_exchange_weak_explicit(
-                    &ring->hdr->eventfd_waiters, &state, next,
+                    &ring->hdr->eventfd_waiters, &prev, prev - 1U,
                     memory_order_acq_rel, memory_order_relaxed)) {
+                if (prev == 1U) {
+                    atomic_store_explicit(&ring->hdr->eventfd_signaled, 0U,
+                                          memory_order_release);
+                }
                 break;
             }
         }
@@ -130,19 +130,12 @@ int rbipc_reactor_drain(const rbipc_ring_t *RBIPC_RESTRICT ring) {
     } else if (n != (ssize_t)sizeof(val)) {
         rc = RBIPC_ERR_SYS;
     }
-    /* Re-arm the NAPI edge-coalescing latch with seq_cst ordering so any
-     * subsequent commit/release after draining emits a fresh wakeup. */
+    /* Re-arm the dedicated ABI v3 NAPI edge-coalescing latch with seq_cst
+     * ordering so any subsequent commit/release after draining emits a fresh
+     * wakeup. */
     if (rc == RBIPC_OK && ring->hdr) {
-        uint32_t state = (uint32_t)atomic_load_explicit(
-            &ring->hdr->eventfd_waiters, memory_order_relaxed);
-        while ((state & RBIPC_EVENTFD_SIGNALED_BIT) != 0U) {
-            uint32_t next = state & ~RBIPC_EVENTFD_SIGNALED_BIT;
-            if (atomic_compare_exchange_weak_explicit(
-                    &ring->hdr->eventfd_waiters, &state, next,
-                    memory_order_seq_cst, memory_order_relaxed)) {
-                break;
-            }
-        }
+        atomic_store_explicit(&ring->hdr->eventfd_signaled, 0U,
+                              memory_order_seq_cst);
     }
     return rc;
 }

@@ -112,6 +112,10 @@ static void rbipc_ring_init_header_fields(
     atomic_init(&hdr->dead_consumers_recovered, 0);
     atomic_init(&hdr->leases_revoked_count, 0);
     atomic_init(&hdr->ticket_holes_healed, 0);
+    atomic_init(&hdr->eventfd_signaled, 0);
+    atomic_init(&hdr->active_help_requests, 0);
+    atomic_init(&hdr->uintr_waiter_mask, 0);
+    atomic_init(&hdr->uintr_peer_count, 0);
 }
 
 /**
@@ -791,10 +795,8 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
         atomic_load_explicit(&hdr->futex_waiters, memory_order_relaxed);
     out_stats->write_waiters =
         atomic_load_explicit(&hdr->write_waiters, memory_order_relaxed);
-    out_stats->eventfd_waiters =
-        (uint32_t)atomic_load_explicit(&hdr->eventfd_waiters,
-                                       memory_order_relaxed) &
-        RBIPC_EVENTFD_COUNT_MASK;
+    out_stats->eventfd_waiters = (uint32_t)atomic_load_explicit(
+        &hdr->eventfd_waiters, memory_order_relaxed);
     out_stats->lease_timeout_ns =
         atomic_load_explicit(&hdr->lease_timeout_ns, memory_order_relaxed);
     out_stats->poisoned_slots_count =

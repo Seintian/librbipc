@@ -239,9 +239,9 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
         return;
     }
     /* Nikolaev & Ravindran (SPAA 2022) wCQ fast-path skip: avoid scanning all
-     * 64 help-slot cache lines when no peer has an active help request. Uses
-     * help_slots[0].reserved0 as the active-help counter (zero ABI change). */
-    if (RBIPC_LIKELY(atomic_load_explicit(&ring->help_slots[0].reserved0,
+     * 64 help-slot cache lines when no peer has an active help request, using
+     * the dedicated ABI v3 hdr->active_help_requests counter. */
+    if (RBIPC_LIKELY(atomic_load_explicit(&ring->hdr->active_help_requests,
                                           memory_order_acquire) == 0U)) {
         return;
     }
@@ -395,7 +395,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         }
     }
 
-    atomic_fetch_add_explicit(&ring->help_slots[0].reserved0, 1U,
+    atomic_fetch_add_explicit(&ring->hdr->active_help_requests, 1U,
                               memory_order_release);
     atomic_store_explicit(&help->state, RBIPC_HELP_POSTED,
                           memory_order_release);
@@ -413,7 +413,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         if (st == RBIPC_HELP_COMPLETED) {
             atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                                   memory_order_release);
-            atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+            atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
                                       memory_order_acq_rel);
             return RBIPC_OK;
         }
@@ -430,12 +430,12 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                 if (atomic_compare_exchange_strong_explicit(
                         &help->state, &expected, RBIPC_HELP_IDLE,
                         memory_order_acq_rel, memory_order_acquire)) {
-                    atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0,
+                    atomic_fetch_sub_explicit(&ring->hdr->active_help_requests,
                                               1U, memory_order_acq_rel);
                     return RBIPC_ERR_TIMEOUT;
                 }
                 int await_rc = rbipc_waitfree_await_helper(help);
-                atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+                atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
                                           memory_order_acq_rel);
                 return await_rc;
             }
@@ -476,7 +476,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         }
         atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                               memory_order_release);
-        atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+        atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
                                   memory_order_acq_rel);
         return rc;
     }
@@ -484,7 +484,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
     /* A helper claimed the request while we exited the loop; bound-wait for
      * completion */
     int await_rc = rbipc_waitfree_await_helper(help);
-    atomic_fetch_sub_explicit(&ring->help_slots[0].reserved0, 1U,
+    atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
                               memory_order_acq_rel);
     return await_rc;
 }

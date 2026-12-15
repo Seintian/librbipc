@@ -63,7 +63,7 @@ static void assert_no_straddle(const void *ptr, size_t sz, size_t align) {
  */
 static void test_header_false_sharing_isolation(const rbipc_shm_header_t *hdr) {
     assert(((uintptr_t)hdr % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
-    assert(sizeof(*hdr) == (11U * (size_t)RBIPC_CACHE_LINE));
+    assert(sizeof(*hdr) == (12U * (size_t)RBIPC_CACHE_LINE));
 
     const void *domains[] = {
         (const void *)&hdr->magic,
@@ -75,6 +75,7 @@ static void test_header_false_sharing_isolation(const rbipc_shm_header_t *hdr) {
         (const void *)&hdr->write_waiters,
         (const void *)&hdr->shutdown_flag,
         (const void *)&hdr->poisoned_slots_count,
+        (const void *)&hdr->eventfd_signaled,
     };
 
     const size_t n = RBIPC_COUNTOF(domains);
@@ -104,6 +105,14 @@ static void test_header_false_sharing_isolation(const rbipc_shm_header_t *hdr) {
                        sizeof(uint32_t));
     assert_no_straddle(&hdr->lease_timeout_ns, sizeof(uint64_t),
                        sizeof(uint64_t));
+    assert_no_straddle(&hdr->eventfd_signaled, sizeof(uint32_t),
+                       sizeof(uint32_t));
+    assert_no_straddle(&hdr->active_help_requests, sizeof(uint32_t),
+                       sizeof(uint32_t));
+    assert_no_straddle(&hdr->uintr_waiter_mask, sizeof(uint64_t),
+                       sizeof(uint64_t));
+    assert_no_straddle(&hdr->uintr_peer_count, sizeof(uint32_t),
+                       sizeof(uint32_t));
 }
 
 /**
@@ -399,7 +408,7 @@ static void test_functional_regressions(void) {
 }
 
 int main(void) {
-    printf("[test_unit_abi_geometry] Testing ABI v2 geometry & false-sharing "
+    printf("[test_unit_abi_geometry] Testing ABI v3 geometry & false-sharing "
            "invariants (RBIPC_CACHE_LINE=%u B)...\n",
            (unsigned)RBIPC_CACHE_LINE);
 

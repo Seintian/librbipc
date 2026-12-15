@@ -310,7 +310,7 @@ static void test_waitfree_table_saturation_reclaim_and_unknown_op(void) {
     rbipc_help_slot_t *hs = &r->help_slots[target_idx];
     atomic_store_explicit(&hs->op, 99U, memory_order_relaxed);
     atomic_store_explicit(&hs->state, RBIPC_HELP_POSTED, memory_order_release);
-    atomic_fetch_add_explicit(&r->help_slots[0].reserved0, 1U,
+    atomic_fetch_add_explicit(&r->hdr->active_help_requests, 1U,
                               memory_order_acq_rel);
 
     rbipc_waitfree_cooperative_help(r);

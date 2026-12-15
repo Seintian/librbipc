@@ -708,8 +708,9 @@ extern "C" {
                            * ('RBIPC202').                                     \
                            */
 #define RBIPC_VERSION                                                          \
-    2U /**< Protocol layout format version number (ABI v2).                    \
-        */
+    3U /**< Protocol layout format version number (ABI v3: 12-line header,     \
+          dedicated Line 11 coordination/UINTR fields, SoA, and optional SCQ   \
+          Cache_Remap). */
 /**
  * @def RBIPC_CACHE_LINE
  * @brief Deterministic compile-time ABI cache-line geometry in bytes.
@@ -931,6 +932,22 @@ typedef struct {
     RBIPC_ATOMIC(uint64_t)
     ticket_holes_healed; /**< Cumulative count of orphaned ticket
                       holes healed. */
+
+    /* ABI v3 dedicated coordination & user-interrupt notification line (Line
+     * 11): eliminates bit-packing hacks on eventfd_waiters and help_slots[0]
+     * and provides lock-free 64-peer Intel UINTR waiter signaling. */
+    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
+    RBIPC_ATOMIC(uint32_t)
+    eventfd_signaled; /**< Dedicated NAPI-style edge-coalescing latch
+                         (0 = armed, 1 = signaled). */
+    RBIPC_ATOMIC(uint32_t)
+    active_help_requests; /**< Dedicated wCQ active cooperative-help counter
+                             for 1-load fast-path skip. */
+    RBIPC_ATOMIC(uint64_t)
+    uintr_waiter_mask; /**< 64-peer bitmask of threads awaiting Intel UINTR
+                          SENDUIPI wakeups (0 = receiver awake, skip IPI). */
+    RBIPC_ATOMIC(uint32_t)
+    uintr_peer_count; /**< Number of peers registered for UINTR delivery. */
 } rbipc_shm_header_t;
 
 /* Enforce compile-time header alignment and cache-line separation for atomic
@@ -968,6 +985,10 @@ RBIPC_STATIC_ASSERT(
 RBIPC_STATIC_ASSERT(
     offsetof(rbipc_shm_header_t, shutdown_flag) % RBIPC_CACHE_LINE == 0,
     "rbipc_shm_header_t.shutdown_flag must reside on an isolated cache line");
+RBIPC_STATIC_ASSERT(
+    offsetof(rbipc_shm_header_t, eventfd_signaled) % RBIPC_CACHE_LINE == 0,
+    "rbipc_shm_header_t.eventfd_signaled must reside on an isolated cache "
+    "line");
 
 /**
  * @struct rbipc_hardware_profile_t
