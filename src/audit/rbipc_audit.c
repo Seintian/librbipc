@@ -19,6 +19,7 @@
 #include "rbipc_audit.h"
 #include "rbipc_arch.h"
 #include "rbipc_cxl.h"
+#include "rbipc_internal.h"
 #include "rbipc_predicate.h"
 #include "rbipc_slot.h"
 #include "rbipc_sync.h"
@@ -165,10 +166,9 @@ RBIPC_INLINE void rbipc_audit_recover_range(
     bool (*skip_pred)(uint64_t seq, uint64_t ticket, bool is_packed),
     bool (*recover)(rbipc_shm_header_t *hdr, rbipc_slot_t *slot,
                     uint64_t ticket, RBIPC_ATOMIC(uint64_t) * soa_seq)) {
-    const uint32_t mask = le32toh(hdr->capacity_mask);
     for (uint32_t i = 0; i < count; ++i) {
         uint64_t ticket_i = t + (uint64_t)i;
-        uint32_t idx = (uint32_t)(ticket_i & mask);
+        uint32_t idx = rbipc_hdr_slot_idx(hdr, ticket_i);
         rbipc_slot_t *slot_i = &slots[idx];
         uint64_t seq =
             atomic_load_explicit(&slot_i->sequence, memory_order_acquire);
@@ -313,7 +313,6 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
     uint64_t now = rbipc_clock_monotonic_ns();
     uint32_t cap = le32toh(hdr->capacity);
-    uint32_t mask = le32toh(hdr->capacity_mask);
     int revoked_count = 0;
 
     for (uint32_t i = 0; i < cap; ++i) {
@@ -331,7 +330,7 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                 uint64_t prev_ticket =
                     is_packed ? ((turn - 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
                               : (turn - 1ULL);
-                if ((prev_ticket & (uint64_t)mask) != (uint64_t)i) {
+                if (rbipc_hdr_slot_idx(hdr, prev_ticket) != i) {
                     continue;
                 }
                 uint64_t target_ticket = prev_ticket + (uint64_t)cap;

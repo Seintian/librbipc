@@ -1,4 +1,4 @@
-LIBRBIPC_2.0 {
+LIBRBIPC_3.0 {
     global:
         rbipc_abort_write;
         rbipc_attach;
@@ -59,6 +59,7 @@ LIBRBIPC_2.0 {
         rbipc_reserve_write_nonblock;
         rbipc_reserve_write_timeout;
         rbipc_revoke_expired_leases;
+        rbipc_ring_is_cache_remapped;
         rbipc_ring_is_cxl;
         rbipc_ring_is_hugetlb;
         rbipc_ring_is_isolated;

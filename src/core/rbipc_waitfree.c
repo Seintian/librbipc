@@ -67,7 +67,7 @@ static void rbipc_waitfree_slot_seq_and_ticket(const rbipc_ring_t *ring,
                                                uint64_t ticket,
                                                uint64_t *out_seq,
                                                uint64_t *out_tmask) {
-    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     uint64_t raw_seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_acquire);
     *out_seq = ring->is_packed ? rbipc_slot_unpack_seq(raw_seq) : raw_seq;
@@ -274,7 +274,7 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
         uint32_t op = atomic_load_explicit(&help->op, memory_order_relaxed);
         uint64_t ticket =
             atomic_load_explicit(&help->ticket, memory_order_relaxed);
-        uint32_t slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
+        uint32_t slot_idx = rbipc_ring_slot_idx(ring, ticket);
 
         uint64_t seq = 0, tmasked = 0;
         rbipc_waitfree_slot_seq_and_ticket(ring, ticket, &seq, &tmasked);
@@ -340,7 +340,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         return RBIPC_ERR_INVAL;
     }
 
-    uint32_t ring_slot_idx = (uint32_t)(ticket & ring->cached_capacity_mask);
+    uint32_t ring_slot_idx = rbipc_ring_slot_idx(ring, ticket);
     char *slot_payload = (char *)ring->data_map +
                          ((size_t)ring_slot_idx * ring->cached_slot_size);
 

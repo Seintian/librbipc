@@ -111,8 +111,7 @@ RBIPC_INLINE void rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
 static void rbipc_pubsub_commit_slot_payload(rbipc_ring_t *ring,
                                              uint64_t ticket, const void *buf,
                                              uint32_t len) {
-    const uint32_t mask = ring->cached_capacity_mask;
-    uint32_t idx = (uint32_t)(ticket & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
 
     rbipc_pubsub_mark_in_progress(ring, slot, idx, ticket);
@@ -179,8 +178,7 @@ int rbipc_publish_reserve(rbipc_ring_t *ring, uint32_t len, void **out_buf,
 
     uint64_t ticket =
         atomic_fetch_add_explicit(&hdr->write_ticket, 1, memory_order_relaxed);
-    const uint32_t mask = ring->cached_capacity_mask;
-    uint32_t idx = (uint32_t)(ticket & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
 
     rbipc_pubsub_mark_in_progress(ring, slot, idx, ticket);
@@ -221,8 +219,7 @@ int rbipc_publish_commit(rbipc_ring_t *ring, uint64_t ticket, uint32_t len) {
         return RBIPC_ERR_INVAL;
     }
 
-    const uint32_t mask = ring->cached_capacity_mask;
-    uint32_t idx = (uint32_t)(ticket & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
@@ -257,8 +254,7 @@ int rbipc_publish_abort(rbipc_ring_t *ring, uint64_t ticket) {
         return RBIPC_ERR_INVAL;
     }
     rbipc_shm_header_t *hdr = ring->hdr;
-    const uint32_t mask = ring->cached_capacity_mask;
-    uint32_t idx = (uint32_t)(ticket & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
 
     /* PubSub subscribers never advance slot->sequence via read_release, so
@@ -322,9 +318,9 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
                                              bufs[i], lens[i]);
         }
         if (RBIPC_UNLIKELY(ring->is_cxl)) {
-            const uint32_t mask = ring->cached_capacity_mask;
             for (uint32_t i = 0; i < count; ++i) {
-                uint32_t idx = (uint32_t)((base_ticket + (uint64_t)i) & mask);
+                uint32_t idx =
+                    rbipc_ring_slot_idx(ring, base_ticket + (uint64_t)i);
                 if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
                     rbipc_clwb(&ring->soa_lens[idx]);
                 }
@@ -408,8 +404,7 @@ int rbipc_sub_poll(rbipc_sub_t *sub, const void **out_buf, uint32_t *out_len,
         return RBIPC_ERR_OVERFLOW;
     }
 
-    uint32_t mask = ring->cached_capacity_mask;
-    uint32_t idx = (uint32_t)(sub->cursor & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, sub->cursor);
     const rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
     uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                         memory_order_acquire);
@@ -466,13 +461,12 @@ int rbipc_sub_poll_batch(rbipc_sub_t *sub, uint32_t max_count,
         return RBIPC_ERR_OVERFLOW;
     }
 
-    uint32_t mask = ring->cached_capacity_mask;
     const rbipc_slot_t *slots = RBIPC_SLOTS(ring);
     uint32_t count = 0;
 
     while (count < max_count && sub->cursor < head) {
         uint64_t cur = sub->cursor;
-        uint32_t idx = (uint32_t)(cur & mask);
+        uint32_t idx = rbipc_ring_slot_idx(ring, cur);
         const rbipc_slot_t *slot = &slots[idx];
         uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_acquire);
@@ -634,7 +628,7 @@ bool rbipc_sub_validate(const rbipc_sub_t *sub, uint64_t seq) {
         return false;
     }
     const rbipc_ring_t *ring = sub->ring;
-    uint32_t idx = (uint32_t)(seq & ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, seq);
     atomic_thread_fence(memory_order_acquire);
     uint64_t cur = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                         memory_order_acquire);

@@ -91,8 +91,7 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
             *out_len = 0;
             return RBIPC_ERR_POISONED;
         }
-        uint32_t idx =
-            (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+        uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
         uint32_t len = ring->is_packed
                            ? rbipc_slot_unpack_len(seq)
                            : atomic_load_explicit(rbipc_ring_len_ptr(ring, idx),
@@ -248,7 +247,7 @@ static int rbipc_io_handle_write_backoff(
     if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
         return RBIPC_ERR_SHUTDOWN;
     }
-    uint32_t idx = (uint32_t)(t_ticket & ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, t_ticket);
     if (!ring->is_trusted) {
         rbipc_audit_recover_dead_consumer_ex(
             hdr, slot, t_ticket, ring->is_soa ? &ring->soa_seqs[idx] : nullptr);
@@ -331,7 +330,7 @@ static int rbipc_io_handle_read_backoff(
         rbipc_waitfree_cooperative_help(ring);
     }
 
-    uint32_t idx = (uint32_t)(t & ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, t);
     if (!ring->is_trusted) {
         rbipc_audit_recover_dead_producer_ex(
             hdr, slot, t, ring->is_soa ? &ring->soa_seqs[idx] : nullptr);
@@ -415,7 +414,6 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    const uint32_t mask = ring->cached_capacity_mask;
     const uint32_t cap = ring->cached_capacity;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
 
@@ -444,7 +442,7 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
             if (RBIPC_LIKELY(wt < rt + (uint64_t)cap)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->write_ticket, 1,
                                                        memory_order_acq_rel);
-                uint32_t idx = (uint32_t)(t & mask);
+                uint32_t idx = rbipc_ring_slot_idx(ring, t);
                 rbipc_slot_t *slot = &slots[idx];
                 RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
@@ -491,7 +489,7 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
             }
 
             /* Ring is full: wait on oldest unvacant slot */
-            rbipc_slot_t *full_slot = &slots[wt & mask];
+            rbipc_slot_t *full_slot = &slots[rbipc_ring_slot_idx(ring, wt)];
             uint64_t dummy_wt = wt;
             int rc = rbipc_io_handle_write_backoff(
                 ring, &sync_state, hdr, full_slot, wt, timeout_ns, &dummy_wt);
@@ -508,7 +506,7 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
             return RBIPC_ERR_SHUTDOWN;
         }
 
-        uint32_t idx = (uint32_t)(t & mask);
+        uint32_t idx = rbipc_ring_slot_idx(ring, t);
         rbipc_slot_t *slot = &slots[idx];
         uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_acquire);
@@ -561,7 +559,7 @@ static int rbipc_commit_write_core(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
 
@@ -639,7 +637,7 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
 
@@ -728,7 +726,6 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    const uint32_t mask = ring->cached_capacity_mask;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
     rbipc_sync_state_t sync_state;
     rbipc_sync_state_init(&sync_state, timeout_ns);
@@ -754,7 +751,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (RBIPC_LIKELY(rt < wt)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->read_ticket, 1,
                                                        memory_order_acq_rel);
-                uint32_t idx = (uint32_t)(t & mask);
+                uint32_t idx = rbipc_ring_slot_idx(ring, t);
                 rbipc_slot_t *slot = &slots[idx];
                 RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
                 uint64_t seq =
@@ -787,7 +784,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             }
 
             /* Ring is empty: wait on current read slot */
-            rbipc_slot_t *empty_slot = &slots[rt & mask];
+            rbipc_slot_t *empty_slot = &slots[rbipc_ring_slot_idx(ring, rt)];
             uint64_t dummy_rt = rt;
             int rc = rbipc_io_handle_read_backoff(
                 ring, &sync_state, hdr, empty_slot, rt, timeout_ns, &dummy_rt);
@@ -804,7 +801,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             return RBIPC_ERR_SHUTDOWN;
         }
 
-        uint32_t idx = (uint32_t)(t & mask);
+        uint32_t idx = rbipc_ring_slot_idx(ring, t);
         rbipc_slot_t *slot = &slots[idx];
         uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_acquire);
@@ -856,9 +853,8 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
-    const uint32_t mask = ring->cached_capacity_mask;
     const uint32_t cap = ring->cached_capacity;
-    uint32_t idx = (uint32_t)(ticket & mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     rbipc_slot_t *slot = (rbipc_slot_t *)RBIPC_ASSUME_ALIGNED(&ring->slots[idx],
                                                               RBIPC_CACHE_LINE);
     RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);

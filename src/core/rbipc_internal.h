@@ -19,6 +19,7 @@
 #include "rbipc_abi.h"
 #include "rbipc_attr.h"
 #include "rbipc_cstd.h"
+#include "rbipc_math.h"
 #include "rbipc_predicate.h"
 
 #include <limits.h>
@@ -81,7 +82,11 @@ struct rbipc_ring {
     bool is_isolated;  /**< True if ring operates with Intel MPK and mseal
                           isolation. */
     bool is_cxl; /**< True if ring operates over a CXL DAX memory fabric. */
-    bool is_soa; /**< True if ring uses ABI v2 SoA contiguous sequence array. */
+    bool is_soa; /**< True if ring uses ABI v3 SoA contiguous sequence array. */
+    bool is_cache_remapped; /**< True if ring uses SCQ Cache_Remap index
+                               permutation. */
+    uint8_t remap_shift_hi; /**< Precomputed bit shift for Cache_Remap
+                               (0 when disabled or cap < 2 * entries/line). */
     RBIPC_ATOMIC(uint64_t) * soa_seqs; /**< Contiguous 8B sequence array (when
                                     is_soa). */
     RBIPC_ATOMIC(uint32_t) * soa_lens; /**< Contiguous 4B length array (when
@@ -141,7 +146,49 @@ RBIPC_INLINE void rbipc_str_copy(char *RBIPC_RESTRICT dest, size_t dest_size,
      RBIPC_ROLE_MONITOR | RBIPC_SHM_ANON | RBIPC_SHM_NAMED |                   \
      RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED | RBIPC_FLAG_HUGETLB |             \
      RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |             \
-     RBIPC_FLAG_SOA)
+     RBIPC_FLAG_SOA | RBIPC_FLAG_CACHE_REMAP)
+
+/**
+ * @brief Map a monotonic logical ticket to its physical slot/SoA index.
+ *
+ * @details Identity modulo (@c ticket & mask) by default. When
+ *          @ref RBIPC_FLAG_CACHE_REMAP is active and capacity spans at least
+ *          two SoA cache lines, applies Nikolaev's bijective SCQ Cache_Remap
+ *          permutation so consecutive tickets land on disjoint cache lines.
+ */
+RBIPC_NODISCARD RBIPC_INLINE uint32_t
+rbipc_ring_slot_idx(const rbipc_ring_t *ring, uint64_t ticket) {
+    uint32_t raw = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    if (RBIPC_UNLIKELY(ring->remap_shift_hi > 0U)) {
+        const uint32_t entries_per_line =
+            (uint32_t)(RBIPC_CACHE_LINE / sizeof(uint64_t));
+        const uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
+        return ((raw & (entries_per_line - 1U)) << ring->remap_shift_hi) |
+               (raw >> shift_lo);
+    }
+    return raw;
+}
+
+/**
+ * @brief Header-only variant of @ref rbipc_ring_slot_idx for audit helpers
+ *        that operate directly on @ref rbipc_shm_header_t.
+ */
+RBIPC_NODISCARD RBIPC_INLINE uint32_t
+rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
+    uint32_t cap = le32toh(hdr->capacity);
+    uint32_t raw = (uint32_t)(ticket & (uint64_t)(cap - 1U));
+    if (RBIPC_UNLIKELY((le32toh(hdr->flags) & RBIPC_FLAG_CACHE_REMAP) != 0U)) {
+        const uint32_t entries_per_line =
+            (uint32_t)(RBIPC_CACHE_LINE / sizeof(uint64_t));
+        if (cap >= (2U * entries_per_line)) {
+            const uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
+            const uint32_t shift_hi = rbipc_ctz_32(cap) - shift_lo;
+            return ((raw & (entries_per_line - 1U)) << shift_hi) |
+                   (raw >> shift_lo);
+        }
+    }
+    return raw;
+}
 
 RBIPC_INLINE RBIPC_ATOMIC(uint64_t) *
     rbipc_ring_seq_ptr(const rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t idx) {

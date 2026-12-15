@@ -592,8 +592,13 @@ extern "C" {
     0x0800U /**< Compute Express Link (CXL) disaggregated fabric mode with     \
                cache-line writeback (CLWB) across PCIe Gen5/Gen6 fabrics. */
 #define RBIPC_FLAG_SOA                                                         \
-    0x1000U /**< ABI v2 Data-Oriented Structure-of-Arrays contiguous 8-byte    \
-               sequence array for single-instruction SIMD batch scanning. */
+    0x1000U /**< ABI v2/v3 Data-Oriented Structure-of-Arrays contiguous        \
+               8-byte sequence array for single-instruction SIMD batch         \
+               scanning. */
+#define RBIPC_FLAG_CACHE_REMAP                                                 \
+    0x2000U /**< ABI v3 SCQ Cache_Remap bijective index permutation (Nikolaev, \
+               DISC 2019) striding consecutive tickets across disjoint cache   \
+               lines to eliminate multi-core MPMC SoA false sharing. */
 
 #define RBIPC_HUGE_PAGE_2MB (2ULL * 1024 * 1024)
 
@@ -608,6 +613,7 @@ extern "C" {
 #define RBIPC_MODE_ISOLATED RBIPC_FLAG_ISOLATED
 #define RBIPC_MODE_CXL RBIPC_FLAG_CXL
 #define RBIPC_MODE_SOA RBIPC_FLAG_SOA
+#define RBIPC_MODE_CACHE_REMAP RBIPC_FLAG_CACHE_REMAP
 /** @} */
 
 /**
@@ -2340,6 +2346,16 @@ RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_cxl(
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
     const rbipc_ring_t *ring);
+
+/**
+ * @brief Query whether the ring uses SCQ Cache_Remap index permutation
+ *        (@ref RBIPC_FLAG_CACHE_REMAP).
+ *
+ * @param[in] ring Ring buffer handle.
+ * @return true if Cache_Remap permutation is enabled; false otherwise.
+ */
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool
+rbipc_ring_is_cache_remapped(const rbipc_ring_t *ring);
 
 /**
  * @brief Probe whether host CPU and OS kernel support Intel Memory Protection

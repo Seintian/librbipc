@@ -57,7 +57,7 @@ RBIPC_INLINE rbipc_tls_shadow_t *rbipc_io_tls_shadow(const rbipc_ring_t *ring) {
  */
 RBIPC_INLINE RBIPC_PURE void *rbipc_io_calc_slot_ptr(const rbipc_ring_t *ring,
                                                      uint64_t ticket) {
-    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
     void *data_map = RBIPC_ASSUME_ALIGNED(ring->data_map, RBIPC_CACHE_LINE);
     return (char *)data_map + ((size_t)idx * ring->cached_slot_size);
 }
@@ -108,8 +108,7 @@ RBIPC_INLINE bool rbipc_io_try_claim_read_ticket(
  */
 RBIPC_INLINE void rbipc_io_prefetch_write_next(const rbipc_ring_t *ring,
                                                uint64_t next_ticket) {
-    uint32_t idx =
-        (uint32_t)(next_ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, next_ticket);
     if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
         RBIPC_PREFETCH(&ring->soa_seqs[idx], RBIPC_PREFETCH_WRITE,
                        RBIPC_PREFETCH_LOCALITY_HIGH);
@@ -139,8 +138,7 @@ RBIPC_INLINE void rbipc_io_prefetch_write_next(const rbipc_ring_t *ring,
  */
 RBIPC_INLINE void rbipc_io_prefetch_read_next(const rbipc_ring_t *ring,
                                               uint64_t next_ticket) {
-    uint32_t idx =
-        (uint32_t)(next_ticket & (uint64_t)ring->cached_capacity_mask);
+    uint32_t idx = rbipc_ring_slot_idx(ring, next_ticket);
     if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
         RBIPC_PREFETCH(&ring->soa_seqs[idx], RBIPC_PREFETCH_READ,
                        RBIPC_PREFETCH_LOCALITY_HIGH);
