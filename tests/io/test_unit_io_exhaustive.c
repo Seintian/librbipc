@@ -76,8 +76,11 @@ static void test_single_slot_error_matrix(void) {
                        rbipc_read_timeout(r, out, sizeof(out), &len, 50000ULL));
 
         /* Oversized write rejected */
+        char over_buf[256] = RBIPC_ZERO_INIT;
         uint32_t over_len = rbipc_get_slot_size(r) + 1U;
-        TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_write_nonblock(r, in, over_len));
+        TEST_ASSERT_TRUE(over_len <= sizeof(over_buf));
+        TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                       rbipc_write_nonblock(r, over_buf, over_len));
         TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_reserve_write_nonblock(
                                             r, over_len, &wbuf, &ticket));
 
@@ -354,9 +357,11 @@ static void test_reactor_dma_and_uring_paths(void) {
     TEST_ASSERT_RC(RBIPC_ERR_INVAL,
                    rbipc_write_dma_timeout(nullptr, msg, sizeof(msg), 0));
     TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(4, 64, &r));
+    char dma_over[256] = RBIPC_ZERO_INIT;
+    uint32_t dma_over_len = rbipc_get_slot_size(r) + 1U;
+    TEST_ASSERT_TRUE(dma_over_len <= sizeof(dma_over));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_write_dma(r, nullptr, 8));
-    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
-                   rbipc_write_dma(r, msg, rbipc_get_slot_size(r) + 1U));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_write_dma(r, dma_over, dma_over_len));
     for (uint32_t i = 0; i < 4U; ++i) {
         TEST_ASSERT_RC(RBIPC_OK, rbipc_write_dma(r, msg, sizeof(msg)));
     }

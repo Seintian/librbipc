@@ -73,9 +73,12 @@ static void test_stream_copy_and_write_paths(void) {
     TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(2, 64, &r));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL,
                    rbipc_write_stream_nonblock(r, nullptr, 16, &sticket));
-    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
-                   rbipc_write_stream_nonblock(
-                       r, small_src, rbipc_get_slot_size(r) + 1U, &sticket));
+    char stream_over[256] = RBIPC_ZERO_INIT;
+    uint32_t stream_over_len = rbipc_get_slot_size(r) + 1U;
+    TEST_ASSERT_TRUE(stream_over_len <= sizeof(stream_over));
+    TEST_ASSERT_RC(
+        RBIPC_ERR_INVAL,
+        rbipc_write_stream_nonblock(r, stream_over, stream_over_len, &sticket));
 
     TEST_ASSERT_RC(RBIPC_OK, rbipc_write_stream(r, small_src, 32, &sticket));
     TEST_ASSERT_RC(RBIPC_OK,
