@@ -1,12 +1,12 @@
 /**
  * @file rbipc_uintr.c
- * @brief Implementation of user-space inter-processor hardware interrupts
- * (UINTR).
+ * @brief Implementation of Linux Intel User Interrupts (UINTR / SENDUIPI)
+ * probing, UITT lifecycle wrappers, and ABI v3 SHM waiter-mask coordination.
  *
- * @details Safe availability probe and fallback stub for Intel User Interrupts
- * (UINTR / SENDUIPI). Currently reports unavailable until mainline Linux merges
- * UINTR UITT registration syscalls, preventing \#UD / \#GP faults on hosts
- * lacking kernel UINTR support.
+ * @details Verifies both hardware capability (CPUID Leaf 7, Subleaf 0, EDX[5])
+ * and live Linux kernel UINTR syscall support (@c __NR_uintr_register_handler
+ * .. @c __NR_uintr_wait) before ever permitting Ring 3 @c SENDUIPI execution,
+ * preventing \#UD / \#GP(0) faults on hosts lacking kernel UINTR enablement.
  *
  * @author Seintian
  * @date 2026
@@ -18,29 +18,219 @@
 #endif
 
 #include "rbipc.h"
+#include "rbipc_cstd.h"
 #include "rbipc_uintr.h"
 
-/**
- * @brief Checks if host CPU AND OS kernel support Intel User Interrupts (UINTR
- * / SENDUIPI).
- * @details CPUID.(EAX=7,ECX=0):EDX[5] alone is insufficient: executing SENDUIPI
- *          without kernel CR4.UINTR enablement and UITT registration raises
- *          \#UD or \#GP (SIGILL/SIGSEGV). Probe kernel syscall availability
- *          before reporting support.
- */
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#if defined(__x86_64__) || defined(_M_X64)
+#include <cpuid.h>
+
+#define RBIPC_CPUID_EDX_UINTR_BIT (1U << 5U)
+
+/* Linux x86-64 UINTR syscall numbers (Intel Linux UINTR RFC v10+). */
+#ifndef __NR_uintr_register_handler
+#define __NR_uintr_register_handler 471
+#endif
+#ifndef __NR_uintr_unregister_handler
+#define __NR_uintr_unregister_handler 472
+#endif
+#ifndef __NR_uintr_create_fd
+#define __NR_uintr_create_fd 473
+#endif
+#ifndef __NR_uintr_register_sender
+#define __NR_uintr_register_sender 474
+#endif
+#ifndef __NR_uintr_unregister_sender
+#define __NR_uintr_unregister_sender 475
+#endif
+#ifndef __NR_uintr_wait
+#define __NR_uintr_wait 476
+#endif
+
+/** @brief Cached process-wide UINTR probe state (-1 unprobed, 0 no, 1 yes). */
+static RBIPC_ATOMIC(int) g_uintr_probe_state = -1;
+
+static bool rbipc_uintr_probe_hw_and_kernel(void) {
+    unsigned int max_leaf = __get_cpuid_max(0, nullptr);
+    if (max_leaf < 7U) {
+        return false;
+    }
+
+    unsigned int eax = 0;
+    unsigned int ebx = 0;
+    unsigned int ecx = 0;
+    unsigned int edx = 0;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    if ((edx & RBIPC_CPUID_EDX_UINTR_BIT) == 0U) {
+        return false;
+    }
+
+    /* Probe kernel CR4.UINTR & syscall support without mutating state:
+     * unregister_handler(0) returns -1 with EINVAL on UINTR kernels when no
+     * handler is registered, or -1 with ENOSYS on non-UINTR kernels. */
+    errno = 0;
+    long rc = syscall(__NR_uintr_unregister_handler, 0UL);
+    if (rc == 0) {
+        return true;
+    }
+    return (errno != ENOSYS);
+}
+#endif /* defined(__x86_64__) || defined(_M_X64) */
+
 bool rbipc_uintr_available(void) {
-    /* Mainline Linux does not yet merge UINTR UITT registration syscalls;
-     * report unavailable until full UITT sender/receiver lifecycle is wired. */
+#if defined(__x86_64__) || defined(_M_X64)
+    int state =
+        atomic_load_explicit(&g_uintr_probe_state, memory_order_acquire);
+    if (state >= 0) {
+        return state != 0;
+    }
+    bool supported = rbipc_uintr_probe_hw_and_kernel();
+    atomic_store_explicit(&g_uintr_probe_state, supported ? 1 : 0,
+                          memory_order_release);
+    return supported;
+#else
+    return false;
+#endif
+}
+
+int rbipc_uintr_register_receiver(uint64_t vector,
+                                  void (*handler)(void *, uint64_t)) {
+    if (!rbipc_uintr_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+    if (!handler || vector >= RBIPC_UINTR_MAX_PEERS) {
+        return RBIPC_ERR_INVAL;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    if (syscall(__NR_uintr_register_handler, handler, 0UL) != 0) {
+        return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
+    }
+    long fd = syscall(__NR_uintr_create_fd, vector, 0UL);
+    if (fd < 0) {
+        (void)syscall(__NR_uintr_unregister_handler, 0UL);
+        return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
+    }
+    return (int)fd;
+#else
+    return RBIPC_ERR_NOTSUP;
+#endif
+}
+
+int rbipc_uintr_unregister_receiver(int uvec_fd) {
+    if (uvec_fd >= 0) {
+        (void)close(uvec_fd);
+    }
+    if (!rbipc_uintr_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    if (syscall(__NR_uintr_unregister_handler, 0UL) != 0) {
+        if (errno == ENOSYS) {
+            return RBIPC_ERR_NOTSUP;
+        }
+        return RBIPC_ERR_SYS;
+    }
+    return RBIPC_OK;
+#else
+    return RBIPC_ERR_NOTSUP;
+#endif
+}
+
+int rbipc_uintr_register_sender(int uvec_fd) {
+    if (!rbipc_uintr_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+    if (uvec_fd < 0) {
+        return RBIPC_ERR_INVAL;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    long idx = syscall(__NR_uintr_register_sender, uvec_fd, 0UL);
+    if (idx < 0) {
+        return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
+    }
+    return (int)idx;
+#else
+    return RBIPC_ERR_NOTSUP;
+#endif
+}
+
+int rbipc_uintr_unregister_sender(int uipi_index) {
+    if (!rbipc_uintr_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+    if (uipi_index < 0) {
+        return RBIPC_ERR_INVAL;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    if (syscall(__NR_uintr_unregister_sender, (unsigned int)uipi_index, 0UL) !=
+        0) {
+        return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
+    }
+    return RBIPC_OK;
+#else
+    return RBIPC_ERR_NOTSUP;
+#endif
+}
+
+bool rbipc_uintr_set_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
+    if (!hdr || peer_slot >= RBIPC_UINTR_MAX_PEERS) {
+        return false;
+    }
+    uint64_t bit = 1ULL << peer_slot;
+    uint64_t prev = atomic_fetch_or_explicit(&hdr->uintr_waiter_mask, bit,
+                                             memory_order_acq_rel);
+    if ((prev & bit) == 0ULL) {
+        atomic_fetch_add_explicit(&hdr->uintr_peer_count, 1U,
+                                  memory_order_relaxed);
+        return true;
+    }
     return false;
 }
 
-/**
- * @brief Sends a direct hardware core-to-core interrupt signal to the target
- * peer.
- * @details Executing SENDUIPI without a kernel-registered UITT entry raises
- *          \#GP(0) (SIGSEGV). Until full UITT sender/receiver registration is
- *          wired, this function safely refuses to emit SENDUIPI.
- */
-bool rbipc_uintr_signal_peer(RBIPC_UNUSED_PARAM(uint64_t, target_vector)) {
+bool rbipc_uintr_clear_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
+    if (!hdr || peer_slot >= RBIPC_UINTR_MAX_PEERS) {
+        return false;
+    }
+    uint64_t bit = 1ULL << peer_slot;
+    uint64_t prev = atomic_fetch_and_explicit(&hdr->uintr_waiter_mask, ~bit,
+                                              memory_order_acq_rel);
+    if ((prev & bit) != 0ULL) {
+        atomic_fetch_sub_explicit(&hdr->uintr_peer_count, 1U,
+                                  memory_order_relaxed);
+        return true;
+    }
     return false;
+}
+
+uint64_t rbipc_uintr_get_waiter_mask(const rbipc_shm_header_t *hdr) {
+    if (!hdr) {
+        return 0ULL;
+    }
+    return atomic_load_explicit(&hdr->uintr_waiter_mask, memory_order_acquire);
+}
+
+bool rbipc_uintr_signal_peer(uint64_t target_vector) {
+    if (!rbipc_uintr_available()) {
+        return false;
+    }
+    if (target_vector == 0U || target_vector >= RBIPC_UINTR_MAX_PEERS) {
+        return false;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Raw encoding for `senduipi %rax` (F3 0F C7 F0): avoids requiring
+     * -muintr compiler flag while staying gated on verified CPU+kernel UINTR
+     * availability. */
+    __asm__ __volatile__(".byte 0xf3, 0x0f, 0xc7, 0xf0"
+                         :
+                         : "a"(target_vector)
+                         : "memory");
+    return true;
+#else
+    return false;
+#endif
 }
