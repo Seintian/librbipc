@@ -15,6 +15,8 @@
 #include "rbipc_internal.h"
 #include "rbipc_ipc.h"
 #include "rbipc_pubsub.h"
+#include "rbipc_reactor.h"
+#include "rbipc_simd.h"
 #include "rbipc_slot.h"
 #include "rbipc_sync.h"
 #include "rbipc_test.h"
@@ -538,6 +540,97 @@ static void test_blocking_batch_vmem_mirror_hugetlb_and_slot_paths(void) {
     TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
 }
 
+static void test_simd_variants_reactor_audit_and_str_copy(void) {
+    /* 1. Direct SIMD scanner parity across scalar, SSE4.1, AVX, AVX2 (both
+     * unpacked and packed, including partial match & wrap-around) */
+    rbipc_ring_t *r = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_create_ex(nullptr, 16, 64, RBIPC_SHM_ANON, 0, &r));
+    /* Slots 0..15 initialized vacant (seq == idx); test full & partial match */
+    TEST_ASSERT_EQUAL_UINT32(
+        16U, rbipc_simd_scan_scalar(r->slots, 15U, 0ULL, 16U, 0ULL, false));
+    /* Break contiguity at slot 7 */
+    atomic_store_explicit(&r->slots[7].sequence, 999ULL, memory_order_release);
+    TEST_ASSERT_EQUAL_UINT32(
+        7U, rbipc_simd_scan_scalar(r->slots, 15U, 0ULL, 16U, 0ULL, false));
+#if defined(__x86_64__) || defined(_M_X64)
+    if (__builtin_cpu_supports("sse4.1")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            7U, rbipc_simd_scan_sse41(r->slots, 15U, 0ULL, 16U, 0ULL, false));
+        TEST_ASSERT_EQUAL_UINT32(
+            3U, rbipc_simd_scan_sse41(r->slots, 15U, 4ULL, 12U, 0ULL, false));
+    }
+    if (__builtin_cpu_supports("avx")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            7U, rbipc_simd_scan_avx(r->slots, 15U, 0ULL, 16U, 0ULL, false));
+        TEST_ASSERT_EQUAL_UINT32(
+            3U, rbipc_simd_scan_avx(r->slots, 15U, 4ULL, 12U, 0ULL, false));
+    }
+    if (__builtin_cpu_supports("avx2")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            7U, rbipc_simd_scan_avx2(r->slots, 15U, 0ULL, 16U, 0ULL, false));
+    }
+#endif
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* Packed mode SIMD variants */
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_create_ex(nullptr, 16, 64,
+                                   RBIPC_SHM_ANON | RBIPC_FLAG_PACKED, 0, &r));
+    atomic_store_explicit(&r->slots[5].sequence,
+                          rbipc_slot_pack(999ULL, 0U, RBIPC_SLOT_COMMITTED),
+                          memory_order_release);
+    TEST_ASSERT_EQUAL_UINT32(
+        5U, rbipc_simd_scan_scalar(r->slots, 15U, 0ULL, 16U, 0ULL, true));
+#if defined(__x86_64__) || defined(_M_X64)
+    if (__builtin_cpu_supports("sse4.1")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            5U, rbipc_simd_scan_sse41(r->slots, 15U, 0ULL, 16U, 0ULL, true));
+    }
+    if (__builtin_cpu_supports("avx")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            5U, rbipc_simd_scan_avx(r->slots, 15U, 0ULL, 16U, 0ULL, true));
+    }
+    if (__builtin_cpu_supports("avx2")) {
+        TEST_ASSERT_EQUAL_UINT32(
+            5U, rbipc_simd_scan_avx2(r->slots, 15U, 0ULL, 16U, 0ULL, true));
+    }
+#endif
+
+    /* 2. Reactor NAPI edge-coalescing latch: signal -> coalesce -> drain ->
+     * re-signal */
+    int efd = -1;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_enable_eventfd(r, &efd));
+    rbipc_reactor_signal(r);
+    rbipc_reactor_signal(r); /* coalesced: SIGNALED_BIT already latched */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_eventfd_drain(r));
+    rbipc_reactor_signal(r); /* re-armed: signals again */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_eventfd_drain(r));
+
+    /* 3. Packed dead-producer recovery & range recovery */
+    void *wbuf = nullptr;
+    uint64_t wt = 0;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_reserve_write_nonblock(r, 8, &wbuf, &wt));
+    rbipc_slot_t *ws = &r->slots[wt & r->cached_capacity_mask];
+    atomic_store_explicit(&ws->producer_pid, 9999999U, memory_order_release);
+    TEST_ASSERT_TRUE(
+        rbipc_audit_recover_dead_producer_ex(r->hdr, ws, wt, nullptr));
+    rbipc_audit_recover_dead_producer_range_ex(r->hdr, r->slots, nullptr, wt,
+                                               2U);
+    rbipc_audit_recover_dead_consumer_range_ex(r->hdr, r->slots, nullptr, wt,
+                                               2U);
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* 4. rbipc_str_copy defensive edge cases */
+    char sbuf[4] = "xxx";
+    rbipc_str_copy(nullptr, 4, "abc");
+    rbipc_str_copy(sbuf, 0, "abc");
+    rbipc_str_copy(sbuf, sizeof(sbuf), nullptr);
+    TEST_ASSERT_EQUAL_STRING("", sbuf);
+    rbipc_str_copy(sbuf, sizeof(sbuf), "abcdef");
+    TEST_ASSERT_EQUAL_STRING("abc", sbuf);
+}
+
 int main(void) {
     RBIPC_TEST_BEGIN("test_unit_deep_paths");
     RUN_TEST(test_waitfree_post_and_help_write_and_read);
@@ -546,5 +639,6 @@ int main(void) {
     RUN_TEST(test_slot_packed_recovery_audit_hole_and_batch_lease_timeout);
     RUN_TEST(test_futex_eintr_signal_interruption);
     RUN_TEST(test_blocking_batch_vmem_mirror_hugetlb_and_slot_paths);
+    RUN_TEST(test_simd_variants_reactor_audit_and_str_copy);
     RBIPC_TEST_END();
 }

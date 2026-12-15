@@ -266,8 +266,9 @@ coverage:
 	@echo "=================================================="
 	@echo "           Generating Code Coverage Report        "
 	@echo "=================================================="
+	@rm -f *.gcov
 	@for s in $(SRCS); do \
-		gcov -b -o $$(dirname build/$${s#src/}) $$s > /dev/null; \
+		gcov -b -l -o $$(dirname build/$${s#src/}) $$s > /dev/null; \
 	done
 	@python3 scripts/coverage_summary.py
 
