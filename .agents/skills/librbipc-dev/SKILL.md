@@ -11,6 +11,7 @@ description: >-
 - Always read `ROADMAP.md` first and check `git status -s && git log --oneline -n 5`.
 - Every logical fix/feature/optimization MUST be a single atomic conventional commit (`fix(scope): ...`, `perf(scope): ...`, `refactor(scope): ...`, `build(scope): ...`, `docs(scope): ...`).
 - Update `ROADMAP.md` checkboxes (`[/]` -> `[x]`), pre-/post-iteration benchmark deltas, and commit SHAs after each landed iteration.
+- **No Workarounds — Only Real, Direct Solutions**: Never introduce or preserve workarounds (e.g., weakening tests to match buggy behavior or papering over contract violations). Always fix root causes directly and retroactively strip out any workaround discovered in old or current code.
 - Update `ARCHITECTURE.md`, `README.md`, `CHANGELOG.md`, and Doxygen comments whenever layout, concurrency invariants, APIs, or hardware assumptions change.
 
 ## 2. Token-Efficient Verification Commands
