@@ -101,13 +101,18 @@ static void test_e2e_fork_scm_rights_epoll_batch_shutdown(void) {
             if (rc != RBIPC_ERR_EMPTY) {
                 _exit(8);
             }
-            (void)rbipc_eventfd_drain(cons);
+            int drc = rbipc_eventfd_drain(cons);
+            if (drc != RBIPC_OK) {
+                _exit(10);
+            }
             struct epoll_event out_ev;
             (void)epoll_wait(ep, &out_ev, 1, 100);
         }
 
         close(ep);
-        (void)rbipc_detach(cons);
+        if (rbipc_detach(cons) != RBIPC_OK) {
+            _exit(11);
+        }
 
         uint64_t expected_sum =
             ((uint64_t)total_msgs * ((uint64_t)total_msgs - 1ULL)) / 2ULL;
@@ -157,7 +162,8 @@ static void test_e2e_multiproc_crash_recovery_aos_packed_soa(void) {
     for (size_t m = 0; m < RBIPC_COUNTOF(zmodes); ++m) {
         char name[64];
         rbipc_test_unique_name(name, sizeof(name), "crash");
-        (void)rbipc_destroy(name);
+        int drc = rbipc_destroy(name);
+        (void)drc;
 
         rbipc_ring_t *r = nullptr;
         TEST_ASSERT_RC(RBIPC_OK,
@@ -264,7 +270,10 @@ static void *mpmc_prod_worker(void *arg) {
                 lens[i] = (uint32_t)sizeof(val);
                 sum += val;
             }
-            (void)rbipc_commit_write_batch(ctx->ring, got, tickets, lens);
+            if (rbipc_commit_write_batch(ctx->ring, got, tickets, lens) !=
+                RBIPC_OK) {
+                return nullptr;
+            }
             sent += got;
         }
     } else {
@@ -304,7 +313,9 @@ static void *mpmc_cons_worker(void *arg) {
                 sum += val;
                 tickets[i] = rov[i].ticket;
             }
-            (void)rbipc_read_release_batch(ctx->ring, got, tickets);
+            if (rbipc_read_release_batch(ctx->ring, got, tickets) != RBIPC_OK) {
+                return nullptr;
+            }
             recvd += got;
         }
     } else {

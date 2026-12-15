@@ -191,7 +191,8 @@ typedef struct {
 static void *delayed_shutdown_thread(void *arg) {
     shutdown_trigger_ctx_t *ctx = (shutdown_trigger_ctx_t *)arg;
     rbipc_test_sleep_us(ctx->delay_us);
-    (void)rbipc_signal_shutdown(ctx->ring);
+    int src = rbipc_signal_shutdown(ctx->ring);
+    (void)src;
     return nullptr;
 }
 
@@ -346,7 +347,8 @@ static void test_reactor_dma_and_uring_paths(void) {
     TEST_ASSERT_EQUAL_INT(0, close(ext_efd));
 
     /* DMA invalid guards & software fallback */
-    (void)rbipc_dma_available();
+    bool has_dma = rbipc_dma_available();
+    (void)has_dma;
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_write_dma(nullptr, msg, sizeof(msg)));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL,
                    rbipc_write_dma_timeout(nullptr, msg, sizeof(msg), 0));

@@ -200,10 +200,14 @@ static void test_vmem_and_mpk_guards(void) {
     TEST_ASSERT_RC(RBIPC_ERR_OVERFLOW,
                    rbipc_vmem_map_double(0, 0, SIZE_MAX / 2U + 4096U, &mapped));
     rbipc_vmem_unmap_double(nullptr, 0);
-    (void)rbipc_vmem_seal(nullptr, 0);
-    (void)rbipc_shm_hugetlb_available();
-    (void)rbipc_mpk_available();
-    (void)rbipc_mseal_available();
+    int s_rc = rbipc_vmem_seal(nullptr, 0);
+    TEST_ASSERT_TRUE(s_rc == RBIPC_ERR_INVAL || s_rc == RBIPC_ERR_NOTSUP);
+    bool has_ht = rbipc_shm_hugetlb_available();
+    bool has_mpk = rbipc_mpk_available();
+    bool has_mseal = rbipc_mseal_available();
+    (void)has_ht;
+    (void)has_mpk;
+    (void)has_mseal;
 }
 
 static void test_hardware_env_overrides_forked(void) {

@@ -87,7 +87,8 @@ static void test_create_invalid_args_and_flags(void) {
 static void test_create_exists_and_overwrite(void) {
     char name[64];
     rbipc_test_unique_name(name, sizeof(name), "exist");
-    (void)rbipc_destroy(name);
+    int drc = rbipc_destroy(name);
+    (void)drc;
 
     rbipc_ring_t *r1 = nullptr;
     rbipc_ring_t *r2 = nullptr;
@@ -132,7 +133,8 @@ static void test_attach_and_fd_validation(void) {
     /* Nonexistent named SHM */
     char missing[64];
     rbipc_test_unique_name(missing, sizeof(missing), "missing");
-    (void)rbipc_destroy(missing);
+    int drc = rbipc_destroy(missing);
+    (void)drc;
     TEST_ASSERT_RC(RBIPC_ERR_SYS, rbipc_attach(missing, &r));
     TEST_ASSERT_NULL(r);
 
