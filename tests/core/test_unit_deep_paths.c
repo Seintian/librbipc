@@ -629,6 +629,64 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
     TEST_ASSERT_EQUAL_STRING("", sbuf);
     rbipc_str_copy(sbuf, sizeof(sbuf), "abcdef");
     TEST_ASSERT_EQUAL_STRING("abc", sbuf);
+
+    /* 5. Zero-Trust unpacked batch lease acquisition, normal release, and
+     * expired-lease revocation (covers rbipc_batch.c unpacked lease paths) */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(8, 64, &r));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_set_lease_timeout(r, 1000000ULL));
+    const char lmsg[] = "zt_lease";
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_write_nonblock(r, lmsg, sizeof(lmsg)));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_write_nonblock(r, lmsg, sizeof(lmsg)));
+    rbipc_rovec_t rov[2];
+    uint64_t rtk[2];
+    uint32_t rgot = 0;
+    /* Normal lease release */
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_read_acquire_batch_nonblock(r, 1, rov, &rgot));
+    TEST_ASSERT_EQUAL_UINT32(1U, rgot);
+    rtk[0] = rov[0].ticket;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_read_release_batch(r, 1, rtk));
+    /* Expired lease revocation -> RBIPC_ERR_TIMEOUT on late batch release */
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_read_acquire_batch_nonblock(r, 1, rov, &rgot));
+    TEST_ASSERT_EQUAL_UINT32(1U, rgot);
+    rtk[0] = rov[0].ticket;
+    rbipc_test_sleep_us(5000U);
+    TEST_ASSERT_EQUAL_INT(1, rbipc_revoke_expired_leases(r));
+    TEST_ASSERT_RC(RBIPC_ERR_TIMEOUT, rbipc_read_release_batch(r, 1, rtk));
+
+    /* 6. PubSub reserve/commit invalid length guards */
+    void *pbuf = nullptr;
+    uint64_t pt = 0;
+    TEST_ASSERT_RC(
+        RBIPC_ERR_INVAL,
+        rbipc_publish_reserve(r, rbipc_get_slot_size(r) + 1U, &pbuf, &pt));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_publish_reserve(r, 8U, &pbuf, &pt));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_publish_commit(r, pt, rbipc_get_slot_size(r) + 1U));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_publish_commit(r, pt, 8U));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* 7. Wait-free post_and_wait invalid argument guards */
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_waitfree_post_and_wait(nullptr, 0, RBIPC_HELP_OP_WRITE,
+                                                lmsg, sizeof(lmsg), 1000ULL));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(8, 64, &r));
+    /* Non-wait-free ring has no help_slots -> RBIPC_ERR_INVAL */
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_waitfree_post_and_wait(r, 0, RBIPC_HELP_OP_WRITE, lmsg,
+                                                sizeof(lmsg), 1000ULL));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_ex(
+                                 nullptr, 8, 64,
+                                 RBIPC_SHM_ANON | RBIPC_FLAG_WAIT_FREE, 0, &r));
+    char wf_over[256] = RBIPC_ZERO_INIT;
+    uint32_t wf_over_len = rbipc_get_slot_size(r) + 1U;
+    TEST_ASSERT_TRUE(wf_over_len <= sizeof(wf_over));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_waitfree_post_and_wait(r, 0, RBIPC_HELP_OP_WRITE,
+                                                wf_over, wf_over_len, 1000ULL));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
 }
 
 int main(void) {
