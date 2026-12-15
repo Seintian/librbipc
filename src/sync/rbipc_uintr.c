@@ -19,6 +19,7 @@
 
 #include "rbipc.h"
 #include "rbipc_cstd.h"
+#include "rbipc_math.h"
 #include "rbipc_uintr.h"
 
 #include <errno.h>
@@ -56,6 +57,11 @@
 #define RBIPC_SYS_UINTR_UNREGISTER_SENDER __NR_uintr_unregister_sender
 #else
 #define RBIPC_SYS_UINTR_UNREGISTER_SENDER 475
+#endif
+#ifdef __NR_uintr_wait
+#define RBIPC_SYS_UINTR_WAIT __NR_uintr_wait
+#else
+#define RBIPC_SYS_UINTR_WAIT 476
 #endif
 
 /** @brief Cached process-wide UINTR probe state (-1 unprobed, 0 no, 1 yes). */
@@ -190,12 +196,10 @@ bool rbipc_uintr_set_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
     uint64_t bit = 1ULL << peer_slot;
     uint64_t prev = atomic_fetch_or_explicit(&hdr->uintr_waiter_mask, bit,
                                              memory_order_acq_rel);
-    if ((prev & bit) == 0ULL) {
-        atomic_fetch_add_explicit(&hdr->uintr_peer_count, 1U,
-                                  memory_order_relaxed);
-        return true;
-    }
-    return false;
+    uint64_t next = prev | bit;
+    atomic_store_explicit(&hdr->uintr_peer_count, rbipc_popcount_64(next),
+                          memory_order_relaxed);
+    return (prev & bit) == 0ULL;
 }
 
 bool rbipc_uintr_clear_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
@@ -205,12 +209,10 @@ bool rbipc_uintr_clear_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
     uint64_t bit = 1ULL << peer_slot;
     uint64_t prev = atomic_fetch_and_explicit(&hdr->uintr_waiter_mask, ~bit,
                                               memory_order_acq_rel);
-    if ((prev & bit) != 0ULL) {
-        atomic_fetch_sub_explicit(&hdr->uintr_peer_count, 1U,
-                                  memory_order_relaxed);
-        return true;
-    }
-    return false;
+    uint64_t next = prev & ~bit;
+    atomic_store_explicit(&hdr->uintr_peer_count, rbipc_popcount_64(next),
+                          memory_order_relaxed);
+    return (prev & bit) != 0ULL;
 }
 
 uint64_t rbipc_uintr_get_waiter_mask(const rbipc_shm_header_t *hdr) {
@@ -220,11 +222,75 @@ uint64_t rbipc_uintr_get_waiter_mask(const rbipc_shm_header_t *hdr) {
     return atomic_load_explicit(&hdr->uintr_waiter_mask, memory_order_acquire);
 }
 
+bool rbipc_uintr_stui(void) {
+    if (!rbipc_uintr_available()) {
+        return false;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Raw encoding for `stui` (F3 0F 01 EF). */
+    __asm__ __volatile__(".byte 0xf3, 0x0f, 0x01, 0xef" ::: "memory");
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool rbipc_uintr_clui(void) {
+    if (!rbipc_uintr_available()) {
+        return false;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Raw encoding for `clui` (F3 0F 01 EE). */
+    __asm__ __volatile__(".byte 0xf3, 0x0f, 0x01, 0xee" ::: "memory");
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool rbipc_uintr_testui(void) {
+    if (!rbipc_uintr_available()) {
+        return false;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    /* Raw encoding for `testui` (F3 0F 01 ED): copies UIF into CF. */
+    unsigned char cf = 0;
+    __asm__ __volatile__(".byte 0xf3, 0x0f, 0x01, 0xed\n\t"
+                         "setc %0"
+                         : "=r"(cf)
+                         :
+                         : "cc");
+    return cf != 0U;
+#else
+    return false;
+#endif
+}
+
+int rbipc_uintr_wait(uint64_t flags) {
+    if (!rbipc_uintr_available()) {
+        return RBIPC_ERR_NOTSUP;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    if (syscall(RBIPC_SYS_UINTR_WAIT, (unsigned long)flags) != 0) {
+        if (errno == ENOSYS) {
+            return RBIPC_ERR_NOTSUP;
+        }
+        return (errno == EINTR) ? RBIPC_OK : RBIPC_ERR_SYS;
+    }
+    return RBIPC_OK;
+#else
+    (void)flags;
+    return RBIPC_ERR_NOTSUP;
+#endif
+}
+
 bool rbipc_uintr_signal_peer(uint64_t target_vector) {
     if (!rbipc_uintr_available()) {
         return false;
     }
-    if (target_vector == 0U || target_vector >= RBIPC_UINTR_MAX_PEERS) {
+    /* Per Intel SDM & Linux UINTR RFC, uipi_index is 0-based [0, 63]; index 0
+     * is the first registered UITT sender entry and MUST be permitted. */
+    if (target_vector >= RBIPC_UINTR_MAX_PEERS) {
         return false;
     }
 #if defined(__x86_64__) || defined(_M_X64)

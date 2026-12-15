@@ -109,12 +109,43 @@ RBIPC_INTERNAL uint64_t
 rbipc_uintr_get_waiter_mask(const rbipc_shm_header_t *hdr);
 
 /**
+ * @brief Enables user-interrupt delivery (sets @c UIF = 1 via @c STUI) on the
+ *        calling thread.
+ * @return @c true if @c STUI executed, @c false if UINTR is unavailable.
+ */
+RBIPC_INTERNAL bool rbipc_uintr_stui(void);
+
+/**
+ * @brief Masks user-interrupt delivery (clears @c UIF = 0 via @c CLUI) on the
+ *        calling thread.
+ * @return @c true if @c CLUI executed, @c false if UINTR is unavailable.
+ */
+RBIPC_INTERNAL bool rbipc_uintr_clui(void);
+
+/**
+ * @brief Queries the current User Interrupt Flag (@c UIF) via @c TESTUI.
+ * @return @c true if UINTR is available and @c UIF == 1, @c false otherwise.
+ */
+RBIPC_INTERNAL bool rbipc_uintr_testui(void);
+
+/**
+ * @brief Blocks the calling receiver thread in kernel @c uintr_wait(2) until a
+ *        user interrupt arrives or a signal interrupts the call.
+ *
+ * @param[in] flags Syscall flags (must be 0 in current Linux UINTR RFC).
+ * @return @c RBIPC_OK on wakeup, @c RBIPC_ERR_NOTSUP if UINTR is unavailable,
+ *         or @c RBIPC_ERR_SYS on kernel error.
+ */
+RBIPC_INTERNAL int rbipc_uintr_wait(uint64_t flags);
+
+/**
  * @brief Sends a direct hardware core-to-core interrupt signal to the target
  * peer via @c SENDUIPI.
  *
- * @param[in] target_vector Registered UITT sender index (non-zero, < 64).
+ * @param[in] target_vector Registered 0-based UITT sender index (@c uipi_index
+ *                          in [0, 63]).
  * @return @c true if interrupt was delivered in hardware, @c false if UINTR is
- *         unavailable or @p target_vector is invalid.
+ *         unavailable or @p target_vector is out of range.
  */
 RBIPC_INTERNAL bool rbipc_uintr_signal_peer(uint64_t target_vector);
 
