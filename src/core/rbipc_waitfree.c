@@ -195,8 +195,7 @@ RBIPC_INLINE int64_t rbipc_waitfree_turn_diff(uint64_t a, uint64_t b,
  */
 static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
                                       rbipc_help_slot_t *help, uint64_t ticket,
-                                      uint64_t seq, uint64_t tmasked,
-                                      uint32_t slot_idx) {
+                                      uint64_t seq, uint64_t tmasked) {
     int64_t diff = rbipc_waitfree_turn_diff(seq, tmasked, ring->is_packed);
     if (diff == 0) {
         uint32_t len =
@@ -206,8 +205,7 @@ static void rbipc_waitfree_help_write(rbipc_ring_t *ring,
                                   memory_order_release);
             return;
         }
-        char *slot_payload = (char *)ring->data_map +
-                             ((size_t)slot_idx * ring->cached_slot_size);
+        char *slot_payload = (char *)rbipc_io_calc_slot_ptr(ring, ticket);
         if (len > 0 && len <= sizeof(help->inline_staging)) {
             RBIPC_MPK_WRITE_SCOPE (ring) {
                 memcpy(slot_payload, help->inline_staging, len);
@@ -304,14 +302,12 @@ void rbipc_waitfree_cooperative_help(rbipc_ring_t *ring) {
         uint32_t op = atomic_load_explicit(&help->op, memory_order_relaxed);
         uint64_t ticket =
             atomic_load_explicit(&help->ticket, memory_order_relaxed);
-        uint32_t slot_idx = rbipc_ring_slot_idx(ring, ticket);
 
         uint64_t seq = 0, tmasked = 0;
         rbipc_waitfree_slot_seq_and_ticket(ring, ticket, &seq, &tmasked);
 
         if (op == RBIPC_HELP_OP_WRITE) {
-            rbipc_waitfree_help_write(ring, help, ticket, seq, tmasked,
-                                      slot_idx);
+            rbipc_waitfree_help_write(ring, help, ticket, seq, tmasked);
         } else if (op == RBIPC_HELP_OP_READ) {
             rbipc_waitfree_help_read(ring, help, seq, tmasked);
         } else {
@@ -370,9 +366,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         return RBIPC_ERR_INVAL;
     }
 
-    uint32_t ring_slot_idx = rbipc_ring_slot_idx(ring, ticket);
-    char *slot_payload = (char *)ring->data_map +
-                         ((size_t)ring_slot_idx * ring->cached_slot_size);
+    char *slot_payload = (char *)rbipc_io_calc_slot_ptr(ring, ticket);
 
     /* For writes larger than inline_staging, we must NOT write into
      * slot_payload unless this ticket's slot is already vacant (otherwise we

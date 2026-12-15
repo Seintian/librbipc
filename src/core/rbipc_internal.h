@@ -83,10 +83,12 @@ struct rbipc_ring {
                           isolation. */
     bool is_cxl; /**< True if ring operates over a CXL DAX memory fabric. */
     bool is_soa; /**< True if ring uses ABI v3 SoA contiguous sequence array. */
-    bool is_cache_remapped; /**< True if ring uses SCQ Cache_Remap index
-                               permutation. */
-    uint8_t remap_shift_hi; /**< Precomputed bit shift for Cache_Remap
-                               (0 when disabled or cap < 2 * entries/line). */
+    bool is_cache_remapped;   /**< True if ring uses SCQ Cache_Remap index
+                                 permutation. */
+    uint8_t remap_shift_hi;   /**< Precomputed high shift for Cache_Remap
+                                 (0 when disabled or cap < 2 * entries/line). */
+    uint8_t remap_shift_lo;   /**< Precomputed low shift = log2(CL / 8). */
+    uint32_t remap_line_mask; /**< Precomputed (1U << remap_shift_hi) - 1U. */
     RBIPC_ATOMIC(uint64_t) * soa_seqs; /**< Contiguous 8B sequence array (when
                                     is_soa). */
     RBIPC_ATOMIC(uint32_t) * soa_lens; /**< Contiguous 4B length array (when
@@ -160,12 +162,8 @@ RBIPC_NODISCARD RBIPC_INLINE uint32_t
 rbipc_ring_slot_idx(const rbipc_ring_t *ring, uint64_t ticket) {
     uint32_t raw = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
     if (RBIPC_UNLIKELY(ring->remap_shift_hi > 0U)) {
-        const uint32_t entries_per_line =
-            (uint32_t)(RBIPC_CACHE_LINE / sizeof(uint64_t));
-        const uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
-        const uint32_t shift_hi = ring->remap_shift_hi;
-        const uint32_t line_mask = (1U << shift_hi) - 1U;
-        return ((raw & line_mask) << shift_lo) | (raw >> shift_hi);
+        return ((raw & ring->remap_line_mask) << ring->remap_shift_lo) |
+               (raw >> ring->remap_shift_hi);
     }
     return raw;
 }

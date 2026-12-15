@@ -57,7 +57,11 @@ RBIPC_INLINE rbipc_tls_shadow_t *rbipc_io_tls_shadow(const rbipc_ring_t *ring) {
  */
 RBIPC_INLINE RBIPC_PURE void *rbipc_io_calc_slot_ptr(const rbipc_ring_t *ring,
                                                      uint64_t ticket) {
-    uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+    /* Payload slots are already aligned to RBIPC_CACHE_LINE (zero false
+     * sharing); keep data_map linear even under RBIPC_FLAG_CACHE_REMAP to
+     * preserve hardware stream prefetching, TLB locality, and 2x VMem
+     * wrap-around continuity. */
+    uint32_t idx = (uint32_t)(ticket & (uint64_t)ring->cached_capacity_mask);
     void *data_map = RBIPC_ASSUME_ALIGNED(ring->data_map, RBIPC_CACHE_LINE);
     return (char *)data_map + ((size_t)idx * ring->cached_slot_size);
 }

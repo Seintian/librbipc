@@ -230,13 +230,17 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     ring->is_soa = (hdr_flags & RBIPC_FLAG_SOA) != 0;
     ring->is_cache_remapped = (hdr_flags & RBIPC_FLAG_CACHE_REMAP) != 0;
     ring->remap_shift_hi = 0U;
+    ring->remap_shift_lo = 0U;
+    ring->remap_line_mask = 0U;
     if (ring->is_cache_remapped && ring->cached_capacity > 0U) {
         const uint32_t entries_per_line =
             (uint32_t)(RBIPC_CACHE_LINE / sizeof(uint64_t));
         if (ring->cached_capacity >= (2U * entries_per_line)) {
-            ring->remap_shift_hi =
-                (uint8_t)(rbipc_ctz_32(ring->cached_capacity) -
-                          rbipc_ctz_32(entries_per_line));
+            uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
+            uint32_t shift_hi = rbipc_ctz_32(ring->cached_capacity) - shift_lo;
+            ring->remap_shift_lo = (uint8_t)shift_lo;
+            ring->remap_shift_hi = (uint8_t)shift_hi;
+            ring->remap_line_mask = (1U << shift_hi) - 1U;
         }
     }
     ring->soa_seqs = nullptr;

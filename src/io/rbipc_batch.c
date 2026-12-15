@@ -556,6 +556,15 @@ RBIPC_INLINE uint32_t rbipc_batch_scan_vacant(const rbipc_ring_t *ring,
     if (RBIPC_UNLIKELY(ring->remap_shift_hi > 0U)) {
         uint32_t n = 0;
         for (; n < count; ++n) {
+            if (n + 4U < count) {
+                uint32_t pf_idx =
+                    rbipc_ring_slot_idx(ring, t + (uint64_t)(n + 4U));
+                const void *pf_ptr =
+                    ring->is_soa ? (const void *)&ring->soa_seqs[pf_idx]
+                                 : (const void *)&slots[pf_idx].sequence;
+                RBIPC_PREFETCH(pf_ptr, RBIPC_PREFETCH_READ,
+                               RBIPC_PREFETCH_LOCALITY_HIGH);
+            }
             uint64_t ticket = t + (uint64_t)n;
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             const RBIPC_ATOMIC(uint64_t) *seq_ptr =
@@ -582,6 +591,15 @@ RBIPC_INLINE uint32_t rbipc_batch_scan_ready(const rbipc_ring_t *ring,
     if (RBIPC_UNLIKELY(ring->remap_shift_hi > 0U)) {
         uint32_t n = 0;
         for (; n < count; ++n) {
+            if (n + 4U < count) {
+                uint32_t pf_idx =
+                    rbipc_ring_slot_idx(ring, t + (uint64_t)(n + 4U));
+                const void *pf_ptr =
+                    ring->is_soa ? (const void *)&ring->soa_seqs[pf_idx]
+                                 : (const void *)&slots[pf_idx].sequence;
+                RBIPC_PREFETCH(pf_ptr, RBIPC_PREFETCH_READ,
+                               RBIPC_PREFETCH_LOCALITY_HIGH);
+            }
             uint64_t ticket = t + (uint64_t)n;
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             const RBIPC_ATOMIC(uint64_t) *seq_ptr =
