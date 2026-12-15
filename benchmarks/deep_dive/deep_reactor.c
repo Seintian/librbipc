@@ -31,8 +31,7 @@ void run_reactor_bench(int iterations, reactor_bench_result_t *out) {
         int nfds = epoll_wait(epfd, events, 1, 1000);
         assert(nfds == 1);
 
-        uint64_t val = 0;
-        assert(read(efd, &val, sizeof(val)) == (ssize_t)sizeof(val));
+        assert(rbipc_eventfd_drain(ring) == RBIPC_OK);
 
         const void *rbuf = nullptr;
         uint32_t rlen = 0;
