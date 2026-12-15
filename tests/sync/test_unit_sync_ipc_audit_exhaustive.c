@@ -19,6 +19,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+void setUp(void) {}
+void tearDown(void) {}
+
 static void test_strerror_all_codes(void) {
     const int codes[] = {
         RBIPC_OK,
@@ -65,7 +68,7 @@ static void test_ipc_scm_rights_and_peer_auth_exhaustive(void) {
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_recv_fds(-1, fds_buf, 1, &got));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_recv_fds(0, nullptr, 1, &got));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_recv_fds(0, fds_buf, 0, &got));
-    TEST_ASSERT_TRUE(rbipc_ipc_recv_fds(0, fds_buf, 254, &got) != RBIPC_OK);
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_recv_fds(0, fds_buf, 254, &got));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_get_peer_cred(-1, &cred));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_ipc_get_peer_cred(0, nullptr));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL,

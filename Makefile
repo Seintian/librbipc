@@ -82,6 +82,8 @@ SHARED_LIB = $(LIBDIR)/librbipc.so
 
 TEST_SRCS = $(wildcard $(TESTDIR)/*/*.c)
 TEST_BINS = $(patsubst $(TESTDIR)/%.c, $(BINDIR)/%, $(TEST_SRCS))
+UNITY_DIR = $(TESTDIR)/vendor/unity
+UNITY_OBJ = $(BUILDDIR)/vendor/unity.o
 
 BENCH_SRCS = $(wildcard $(BENCHDIR)/*.c)
 BENCH_BINS = $(patsubst $(BENCHDIR)/%.c, $(BINDIR)/%, $(BENCH_SRCS))
@@ -112,9 +114,13 @@ $(SHARED_LIB): $(OBJS) $(VERSION_SCRIPT) | $(LIBDIR)
 	$(CC) -shared $(CFLAGS) -o $@ $(OBJS) $(SO_LDFLAGS)
 	ln -sf librbipc.so $(LIBDIR)/librbipc.so.$(VERSION_MAJOR)
 
-$(BINDIR)/%: $(TESTDIR)/%.c $(wildcard $(TESTDIR)/framework/*.h) $(STATIC_LIB) | $(BINDIR)
+$(UNITY_OBJ): $(UNITY_DIR)/unity.c $(UNITY_DIR)/unity.h $(UNITY_DIR)/unity_internals.h | $(BUILDDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(TESTDIR)/framework $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(CSTD) -O2 $(ARCH_FLAGS) -fPIC -DUNITY_SUPPORT_64 -DUNITY_INCLUDE_DOUBLE -I$(UNITY_DIR) -c $< -o $@
+
+$(BINDIR)/%: $(TESTDIR)/%.c $(wildcard $(TESTDIR)/framework/*.h) $(UNITY_OBJ) $(STATIC_LIB) | $(BINDIR)
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -DUNITY_SUPPORT_64 -I$(UNITY_DIR) -I$(TESTDIR)/framework $< $(UNITY_OBJ) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@

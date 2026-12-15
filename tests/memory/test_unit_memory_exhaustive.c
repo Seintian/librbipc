@@ -22,6 +22,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+void setUp(void) {}
+void tearDown(void) {}
+
 static void test_stream_copy_and_write_paths(void) {
     /* rbipc_stream_copy invalid & edge arguments */
     char small_src[32];
@@ -219,9 +222,9 @@ static void test_hardware_env_overrides_forked(void) {
             p->l3_cache_size != 0U || p->online_cores != 8U ||
             p->calibrated_spin_count != 64U || p->tsc_ticks_per_ns != 3ULL ||
             rbipc_tsc_freq_khz() != 3000000ULL) {
-            _exit(2);
+            exit(2);
         }
-        _exit(0);
+        exit(0);
     }
     int status = 0;
     TEST_ASSERT_EQUAL_INT(pid, waitpid(pid, &status, 0));
@@ -240,9 +243,9 @@ static void test_hardware_env_overrides_forked(void) {
         const rbipc_hardware_profile_t *p = rbipc_get_hardware_profile();
         if (!p || p->page_size == 12345U || p->online_cores == 0U ||
             p->tsc_ticks_per_ns == 0ULL) {
-            _exit(3);
+            exit(3);
         }
-        _exit(0);
+        exit(0);
     }
     TEST_ASSERT_EQUAL_INT(pid, waitpid(pid, &status, 0));
     TEST_ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);

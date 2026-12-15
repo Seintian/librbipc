@@ -29,6 +29,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+void setUp(void) {}
+void tearDown(void) {}
+
 static void test_e2e_fork_scm_rights_epoll_batch_shutdown(void) {
     int sv[2];
     TEST_ASSERT_EQUAL_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));

@@ -24,6 +24,9 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+void setUp(void) {}
+void tearDown(void) {}
+
 static void test_single_slot_error_matrix(void) {
     void *wbuf = nullptr;
     const void *rbuf = nullptr;

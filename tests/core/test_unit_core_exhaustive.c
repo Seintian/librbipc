@@ -27,6 +27,9 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+void setUp(void) {}
+void tearDown(void) {}
+
 static void test_create_invalid_args_and_flags(void) {
     rbipc_ring_t *r = nullptr;
     char name[64];
@@ -117,9 +120,14 @@ static void test_attach_and_fd_validation(void) {
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach(nullptr, &r));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach("/valid_name", nullptr));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach("noslash", &r));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_attach_ex("/valid_name", 0xFF00U, &r));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_ex("/valid_name", 0U, &r));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_fd(-1, &r));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_fd(0, nullptr));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_fd_ex(-1, 0, &r));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_fd_ex(0, 0xFF00U, &r));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_attach_fd_ex(0, 0U, &r));
 
     /* Nonexistent named SHM */
     char missing[64];
