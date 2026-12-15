@@ -618,6 +618,11 @@ int rbipc_attach_ex(const char *RBIPC_RESTRICT name, uint32_t role_flags,
     if (RBIPC_UNLIKELY(!name || !out_ring)) {
         return RBIPC_ERR_INVAL;
     }
+    uint32_t known_roles =
+        RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER | RBIPC_ROLE_MONITOR;
+    if (RBIPC_UNLIKELY(role_flags == 0 || (role_flags & ~known_roles) != 0)) {
+        return RBIPC_ERR_INVAL;
+    }
 
     int fd = -1;
     int rc = rbipc_shm_open(name, &fd);

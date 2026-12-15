@@ -138,7 +138,8 @@ RBIPC_LEAF
 int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
                        size_t *out_count) {
     if (RBIPC_UNLIKELY(!rbipc_is_valid_fd(socket_fd) || !out_fds ||
-                       max_count == 0 || !out_count)) {
+                       max_count == 0 || max_count > RBIPC_IPC_MAX_FDS ||
+                       !out_count)) {
         return RBIPC_ERR_INVAL;
     }
     *out_count = 0;
