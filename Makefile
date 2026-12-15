@@ -112,9 +112,9 @@ $(SHARED_LIB): $(OBJS) $(VERSION_SCRIPT) | $(LIBDIR)
 	$(CC) -shared $(CFLAGS) -o $@ $(OBJS) $(SO_LDFLAGS)
 	ln -sf librbipc.so $(LIBDIR)/librbipc.so.$(VERSION_MAJOR)
 
-$(BINDIR)/%: $(TESTDIR)/%.c $(STATIC_LIB) | $(BINDIR)
+$(BINDIR)/%: $(TESTDIR)/%.c $(wildcard $(TESTDIR)/framework/*.h) $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) $< $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(TESTDIR)/framework $< $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
@@ -427,7 +427,7 @@ uninstall:
 	rm -f $(DESTDIR)$(PKGCONFIGDIR)/librbipc.pc
 
 CLANG_FORMAT ?= clang-format
-FORMAT_FILES = $(SRCS) $(wildcard $(INCDIR)/*.h) $(HDRS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS)
+FORMAT_FILES = $(SRCS) $(wildcard $(INCDIR)/*.h) $(HDRS) $(TEST_SRCS) $(wildcard $(TESTDIR)/framework/*.h) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*.h) $(wildcard $(BENCHDIR)/*/*.c) $(wildcard $(BENCHDIR)/*/*.h) $(TOOL_SRCS)
 
 format:
 	@if command -v $(CLANG_FORMAT) > /dev/null 2>&1; then \
