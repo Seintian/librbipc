@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 15 complete (`f01c42f`..`4ac56bd`, plus Phase 15 docs)
-- **Active Phase**: All planned phases (`0`–`15`) complete
+- **Last Landed Commit**: `v2.1.0` release preparation complete (Phases `0`–`15` + `2.1.0` version bump)
+- **Active Phase**: All planned phases (`0`–`15`) complete; ready for `v2.1.0` tag
 - **Next Uncompleted Iteration**: None
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
@@ -513,7 +513,7 @@
 - [x] **15.5** Exhaustive Unity unit suite for `rbipc_strerror()`, `SCM_RIGHTS` + peer auth, PubSub across all modes, and Audit/Leases (`tests/sync/test_unit_sync_ipc_audit_exhaustive.c`) + direct fix for `rbipc_ipc_recv_fds()` `max_count <= RBIPC_IPC_MAX_FDS` — Commits: `397e51b`, `a966fcb`
 - [x] **15.6** Cross-subsystem Integration & E2E failure-path suite (`tests/integration/test_e2e_comprehensive_matrix.c`: `fork` + `SCM_RIGHTS` + `epoll` + Batch-16 + shutdown, multi-process crash recovery across AoS/Packed/SoA, 2P-2C MPMC across all modes & wait policies) + TSan release/acquire happens-before fix (`7d65d57`) + retroactive No-Workarounds rule in `AGENTS.md`/`SKILL.md` (`7112ec6`) + C99/128B/LTO fixes (`4f8f502`, `c8976a2`, `4ac56bd`) — Commit: `c6356ed`
   - **Verification Matrix**:
-    - `make coverage`: **74.04% (3,266/4,411) → 78.55% (3,467/4,414)** (+201 executable lines; `rbipc_hardware.c` 55.47% → 75.00%, `rbipc_batch.c` 67.69% → 82.39%, `rbipc_uring.c` 66.67% → 87.88%, `rbipc_audit.c` 87.20% → 90.85%, `rbipc_waitfree.c` 66.82% → 73.27%, `rbipc_simd.c` 66.17% → 73.61%).
+    - `make coverage` (multi-TU `gcov -b -l` merged): **74.04% → 80.07%** (`3,687/4,605` lines on single AVX2 host; `rbipc_reactor.h` 100%, `rbipc_io.h` 100%, `rbipc_error.c` 98.46%, `rbipc_reactor.c` 94.87%, `rbipc_audit.c` 90.85%, `rbipc_ring.c` 89.54%, `rbipc_io.c` 88.17%, `rbipc_uring.c` 87.88%, `rbipc_slot.c` 86.75%, `rbipc_batch.c` 83.93%, `rbipc_ipc.c` 82.01%, `rbipc_sync.c` 81.25%; residual hardware/OS ceiling documented in `ARCHITECTURE.md` §7.13).
     - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs`: **0 warnings, 215 HTML pages, 0 broken links**.
     - GCC 16 (`-std=c2y` & `-std=c99`), Clang 23 (`-std=c2y`), ASan/UBSan, TSan (0 data races): **44/44 test binaries PASS**.
     - QEMU Cross-Arch (`librbipc-qemu`): `make qemu-x86-avx512`, `make qemu-arm64` (64 B), `make qemu-arm64-128b` (128 B): **all 3 targets 100% PASS**.

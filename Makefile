@@ -52,7 +52,7 @@ CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
 LDFLAGS ?= $(LTO_FLAGS) -pthread -lm
 
 VERSION_MAJOR ?= 2
-VERSION_MINOR ?= 0
+VERSION_MINOR ?= 1
 VERSION_PATCH ?= 0
 VERSION ?= $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_PATCH)
 
@@ -465,7 +465,7 @@ clean:
 # ---------------------------------------------------------------------------
 # Release system
 # ---------------------------------------------------------------------------
-# VERSION is the single source of truth (default 2.0.0). The release targets
+# VERSION is the single source of truth (default 2.1.0). The release targets
 # build a source tarball, generate a changelog from conventional commits, and
 # create a signed git tag. CI (.github/workflows/release.yml) turns a pushed
 # v* tag into a GitHub Release with the tarball and SHA-256 checksums.
@@ -487,6 +487,8 @@ DIST_FILES = \
 	Doxyfile \
 	Dockerfile \
 	Dockerfile.qemu \
+	Dockerfile.musl \
+	Dockerfile.fedora \
 	librbipc.pc.in \
 	compile_flags.txt \
 	.clang-format \

@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### [Unreleased] - Added
+## [2.1.0] - 2026-12-15
+
+> **Compatibility Note**: Public C ABI (`LIBRBIPC_2.0`, SONAME `librbipc.so.2`, 99/99 exported symbols, `RBIPC_VERSION = 2`) is 100% source- and binary-compatible with `v2.0.0`. Because `header_crc` now folds compile-time `RBIPC_CACHE_LINE` (rejecting mismatched-geometry peers) and `RBIPC_FLAG_SOA` appends `soa_lens`, all processes attaching to the same live shared-memory ring should run `librbipc >= 2.1.0`.
+
+### [2.1.0] - Added
+
+- **Multi-TU Coverage Aggregation & >80% Native Coverage (`ce02d0c`, `63eb7a1`, `6c0a00a`, `5b23ab7`)**: Fixed `Makefile` (`gcov -b -l`) and `scripts/coverage_summary.py` to merge inline header coverage across all translation units without overwriting, added `tests/core/test_unit_deep_paths.c` (lifting native x86-64 AVX2 coverage from **74.04% → 80.07%**), and documented the residual hardware/OS coverage ceiling in `ARCHITECTURE.md` §7.13.
 
 - **Phase 15 Comprehensive Test Suite Overhaul & ThrowTheSwitch Unity v2.6.1 (`f01c42f`..`4ac56bd`)**:
   - **Official ThrowTheSwitch Unity v2.6.1 (Dev-Only Vendored Dependency)**: Vendored MIT-licensed Unity v2.6.1 into `tests/vendor/unity/` (archived into `build/vendor/libunity.a` for selective test linking, keeping `librbipc.so`/`librbipc.a` 100% zero-dependency) with `tests/framework/rbipc_test.h` providing `TEST_ASSERT_RC` (`rbipc_strerror()` diagnostics) and SHM/timing helpers.
@@ -94,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 1-to-1 `scripts/librbipc.sym` version-script parity check in
   `scripts/inspect_codebase.py`.
 
-### [Unreleased] - Fixed
+### [2.1.0] - Fixed
 
 - **Core, I/O & Audit**: Synchronized `soa_seqs[idx]` across all Zero-Trust
   audit/crash-recovery/lease-revocation paths; fixed `rbipc_read_acquire_batch_timeout`
@@ -261,7 +267,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - UINTR (user interrupts), io_uring, and eventfd integration.
 - Comprehensive test suite (38 binaries) and benchmark suite.
 
-[Unreleased]: https://github.com/Seintian/librbipc/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Seintian/librbipc/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Seintian/librbipc/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Seintian/librbipc/releases/tag/v2.0.0
 [1.2.0]: https://github.com/Seintian/librbipc/releases/tag/v1.2.0
 [1.1.0]: https://github.com/Seintian/librbipc/releases/tag/v1.1.0
