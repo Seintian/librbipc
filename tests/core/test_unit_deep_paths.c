@@ -16,6 +16,7 @@
 #include "rbipc_ipc.h"
 #include "rbipc_pubsub.h"
 #include "rbipc_reactor.h"
+#include "rbipc_shm.h"
 #include "rbipc_simd.h"
 #include "rbipc_slot.h"
 #include "rbipc_sync.h"
@@ -687,6 +688,41 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
                    rbipc_waitfree_post_and_wait(r, 0, RBIPC_HELP_OP_WRITE,
                                                 wf_over, wf_over_len, 1000ULL));
     TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* 8. Slot NULL guards & reserving state + SHM layout overflow + WAIT_FREE
+     * + ISOLATED cleanup path */
+    rbipc_slot_t dummy_slot = RBIPC_ZERO_INIT;
+    rbipc_slot_mark_reserving(nullptr, 0);
+    rbipc_slot_mark_reserving(&dummy_slot, getpid());
+    TEST_ASSERT_EQUAL_UINT32(
+        RBIPC_SLOT_RESERVING,
+        atomic_load_explicit(&dummy_slot.state, memory_order_acquire));
+    rbipc_slot_mark_reserved(nullptr, 0);
+    TEST_ASSERT_FALSE(rbipc_slot_poison(nullptr, 0));
+    TEST_ASSERT_FALSE(rbipc_slot_poison_packed(nullptr, 0));
+    TEST_ASSERT_FALSE(rbipc_slot_recover_dead_consumer_ex(nullptr, 0, false));
+    TEST_ASSERT_FALSE(
+        rbipc_slot_recover_expired_lease_ex(nullptr, 0, 1, 2, false));
+    TEST_ASSERT_FALSE(rbipc_slot_release_ex(nullptr, 0, 8, 0));
+
+    rbipc_layout_t lay = RBIPC_ZERO_INIT;
+    TEST_ASSERT_RC(RBIPC_ERR_OVERFLOW,
+                   rbipc_shm_calc_layout_ex(16U, UINT32_MAX, 4096U, 0U, &lay));
+    TEST_ASSERT_RC(
+        RBIPC_ERR_OVERFLOW,
+        rbipc_shm_calc_layout_ex(16U, 64U, (size_t)1U << 63U, 0U, &lay));
+
+    /* WAIT_FREE | ISOLATED: on non-PKU hosts, cleans up wait-free registration
+     * cleanly on MPK init failure; on PKU hosts, succeeds cleanly. */
+    rbipc_ring_t *wfi = nullptr;
+    int wfi_rc = rbipc_create_ex(
+        nullptr, 8, 64,
+        RBIPC_SHM_ANON | RBIPC_FLAG_WAIT_FREE | RBIPC_FLAG_ISOLATED, 0, &wfi);
+    if (wfi_rc == RBIPC_OK) {
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(wfi));
+    } else {
+        TEST_ASSERT_NULL(wfi);
+    }
 }
 
 int main(void) {
