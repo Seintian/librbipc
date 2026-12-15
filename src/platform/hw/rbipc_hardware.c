@@ -38,6 +38,13 @@ static uint64_t s_tsc_freq_khz = 0;
 static RBIPC_ATOMIC(int)
     s_profile_state = 0; /* 0 = uninit, 1 = initializing, 2 = ready */
 
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
+    defined(_M_IX86)
+RBIPC_INTERNAL RBIPC_ATOMIC(int) rbipc_g_cpu_waitpkg = -1;
+#elif defined(__aarch64__)
+RBIPC_INTERNAL RBIPC_ATOMIC(int) rbipc_g_cpu_wfxt = -1;
+#endif
+
 static uint64_t rbipc_detect_tsc_freq_khz(void) {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
     defined(_M_IX86)

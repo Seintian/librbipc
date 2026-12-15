@@ -99,21 +99,7 @@ struct rbipc_ring {
         help_slot_index; /**< Assigned index in cooperative helper array. */
     uint64_t handle_id;  /**< Process-unique monotonic handle ID for ABA-free
                             thread-local shadow ticket caching. */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
-    RBIPC_ATOMIC(uint64_t)
-    cached_read_ticket; /**< FastForward shadow bound for producer write-space
-                           checks (isolated from consumer shadow bound). */
-    RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
-    RBIPC_ATOMIC(uint64_t)
-    cached_write_ticket; /**< FastForward shadow bound for consumer data-ready
-                            checks (isolated from producer shadow bound). */
 };
-
-RBIPC_STATIC_ASSERT(
-    (offsetof(struct rbipc_ring, cached_write_ticket) -
-     offsetof(struct rbipc_ring, cached_read_ticket)) >=
-        (size_t)RBIPC_CACHE_LINE,
-    "rbipc_ring_t shadow tickets must occupy disjoint cache lines");
 
 /* Resolves the slot descriptor array with a cache-line alignment hint. The
  * hint is a no-op on compilers without __builtin_assume_aligned. */

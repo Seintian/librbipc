@@ -12,9 +12,9 @@
  *             between @c write_ticket, @c read_ticket, and @c futex_seq.
  *          3. Zero cache-line straddling and strict natural alignment on every
  *             atomic field in @c rbipc_shm_header_t and @c rbipc_slot_t.
- *          4. Intra-handle false-sharing isolation between
- *             @c cached_read_ticket and @c cached_write_ticket in
- *             @c rbipc_ring_t.
+ *          4. Per-thread FastForward shadow ticket isolation
+ *             (@c rbipc_io_tls_shadow keyed by monotonic @c handle_id) across
+ *             handle lifecycle reuse and sibling threads.
  *          5. Control-region boundary isolation between @c header, @c slots,
  *             @c help_slots, @c soa_seqs, @c soa_lens, and @c data_map.
  *          6. Cross-geometry ABI mismatch rejection (64 B vs 128 B CRC fold).
@@ -31,6 +31,7 @@
 #include "rbipc_arch.h"
 #include "rbipc_cstd.h"
 #include "rbipc_internal.h"
+#include "rbipc_io.h"
 #include "rbipc_waitfree.h"
 
 #include <assert.h>
@@ -116,12 +117,42 @@ static void test_region_and_handle_isolation(void) {
     assert(rbipc_create_ex(nullptr, GEOM_CAPACITY, GEOM_SLOT_SIZE, flags, 0,
                            &ring) == RBIPC_OK);
 
-    /* 1. Handle alignment and intra-handle shadow-ticket isolation. */
+    /* 1. Handle alignment and monotonic handle_id + TLS shadow isolation. */
     assert(((uintptr_t)ring % (uintptr_t)RBIPC_CACHE_LINE) == 0U);
-    assert(cache_line_of(&ring->cached_read_ticket) !=
-           cache_line_of(&ring->cached_write_ticket));
-    assert(cache_line_of(&ring->fd) !=
-           cache_line_of(&ring->cached_read_ticket));
+    assert(ring->handle_id > 0ULL);
+    rbipc_tls_shadow_t *tls = rbipc_io_tls_shadow(ring);
+    assert(tls->handle_id == ring->handle_id);
+    assert(tls->cached_read_ticket == 0ULL);
+    assert(tls->cached_write_ticket == 0ULL);
+    tls->cached_read_ticket = 42ULL;
+    tls->cached_write_ticket = 99ULL;
+    assert(rbipc_io_tls_shadow(ring)->cached_read_ticket == 42ULL);
+    assert(rbipc_io_tls_shadow(ring)->cached_write_ticket == 99ULL);
+
+    /* Verify monotonic handle_id prevents ABA shadow pollution across handles
+     * (including 4-slot TLS cache eviction). */
+    rbipc_ring_t *extra[5] = RBIPC_ZERO_INIT;
+    uint64_t prev_id = ring->handle_id;
+    for (size_t i = 0; i < RBIPC_COUNTOF(extra); ++i) {
+        assert(rbipc_create_ex(nullptr, 16, 64, RBIPC_SHM_ANON, 0, &extra[i]) ==
+               RBIPC_OK);
+        assert(extra[i]->handle_id > prev_id);
+        prev_id = extra[i]->handle_id;
+        rbipc_tls_shadow_t *es = rbipc_io_tls_shadow(extra[i]);
+        assert(es->handle_id == extra[i]->handle_id);
+        assert(es->cached_read_ticket == 0ULL);
+        assert(es->cached_write_ticket == 0ULL);
+        es->cached_read_ticket = 100ULL + (uint64_t)i;
+    }
+    /* After 5 extra handles, ring's TLS slot was evicted and must reset
+     * cleanly. */
+    rbipc_tls_shadow_t *tls_re = rbipc_io_tls_shadow(ring);
+    assert(tls_re->handle_id == ring->handle_id);
+    assert(tls_re->cached_read_ticket == 0ULL);
+    assert(tls_re->cached_write_ticket == 0ULL);
+    for (size_t i = 0; i < RBIPC_COUNTOF(extra); ++i) {
+        assert(rbipc_detach(extra[i]) == RBIPC_OK);
+    }
 
     /* 2. Header false-sharing & spatial-prefetcher checks. */
     test_header_false_sharing_isolation(ring->hdr);

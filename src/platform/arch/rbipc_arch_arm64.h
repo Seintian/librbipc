@@ -26,18 +26,21 @@
 #define HWCAP2_WFXT (1UL << 31)
 #endif
 
+/** @brief Process-wide cached FEAT_WFxT probe state (-1=uninit, 0=no, 1=yes).
+ */
+extern RBIPC_INTERNAL RBIPC_ATOMIC(int) rbipc_g_cpu_wfxt;
+
 /**
  * @brief Dynamic runtime check for ARM64 FEAT_WFxT (WFET instruction).
  */
 RBIPC_NODISCARD RBIPC_INLINE bool rbipc_cpu_has_wfxt(void) {
-    static RBIPC_ATOMIC(int) cached = -1;
-    int c = atomic_load_explicit(&cached, memory_order_acquire);
+    int c = atomic_load_explicit(&rbipc_g_cpu_wfxt, memory_order_acquire);
     if (RBIPC_LIKELY(c != -1)) {
         return c == 1;
     }
     unsigned long hwcap2 = getauxval(AT_HWCAP2);
     int res = ((hwcap2 & HWCAP2_WFXT) != 0) ? 1 : 0;
-    atomic_store_explicit(&cached, res, memory_order_release);
+    atomic_store_explicit(&rbipc_g_cpu_wfxt, res, memory_order_release);
     return res == 1;
 }
 
