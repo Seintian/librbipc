@@ -4,7 +4,7 @@
 > [`AGENTS.md`](AGENTS.md) and [`ROADMAP.md`](ROADMAP.md), and run
 > `git status -s && git log --oneline -n 5`. Every change MUST land in atomic
 > conventional commits gated by the full pre-/post-iteration verification suite
-> (GCC/Clang, C99–C2y, ASan/UBSan, TSan, `clang-tidy`, `clang-format-19`,
+> (GCC/Clang, C99–C2y, ASan/UBSan, TSan, `clang-tidy`, LLVM 23 `clang-format`,
 > `scripts/inspect_codebase.py` 99/99 ABI parity, Docker/musl/Fedora matrices,
 > and `bin/bench_librbipc_isolated`).
 
@@ -129,7 +129,7 @@ zero noise.
     continuation backslashes (`\`).
   - Revisit `.clang-format` settings deliberately (e.g., `MaxEmptyLinesToKeep`,
     `AlignTrailingComments`, `BinPackParameters`, `ColumnLimit` interactions)
-    and verify 0 violations under `clang-format-19 --dry-run --Werror` (matching
+    and verify 0 violations under LLVM 23 `clang-format --dry-run --Werror` (matching
     CI `code-quality`).
 
 ### 2C. Academic Documentation & Comment Signal-to-Noise Refactor
@@ -161,5 +161,5 @@ zero noise.
    `platform/` → `memory/` → `sync/` → `core/` → `io/` → `ipc/` → `audit/`.
 4. Refactor `tests/`, `tools/`, and `benchmarks/`.
 5. Run the full verification gate (GCC/Clang, C99–C2y, ASan/UBSan, TSan,
-   `clang-tidy`, `clang-format-19`, `inspect_codebase.py`, Docker matrices,
+   `clang-tidy`, LLVM 23 `clang-format`, `inspect_codebase.py`, Docker matrices,
    Doxygen 0 warnings, and `bench_librbipc_isolated`) and synchronize docs.

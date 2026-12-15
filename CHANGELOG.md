@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased] - Added
 
-- **Phase 13 SLURM Hardware & Benchmark Harness Remediation (`46463ca`, `fee1e86`, `1492e9c`, `834c184`)**:
+- **Phase 14 Post-Audit Parity, Probe Centralization & Docs Sync (`6674637`, `c7ffd8d`)**:
+  - **FAA Batch Wait-Path Parity (`6674637`)**: Added `RBIPC_FLAG_WAIT_FREE` cooperative helping and Tier 1 hardware monitor-wait (`WAITPKG`/`WFET`, respecting `RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS` / `RBIPC_HW_WAIT_TIMEOUT_NS`) to the unbounded FAA write-batch fast path in `src/io/rbipc_batch.c`, and re-anchored `wait_t` after partial spin progress.
+  - **Dead Handle Shadow Cleanup, Probe Centralization & TLS Shadow Tests (`c7ffd8d`)**: Removed the unused cache-line-aligned `cached_read_ticket`/`cached_write_ticket` fields from `struct rbipc_ring` (saving 128 B / 256 B per handle), centralized `rbipc_cpu_has_waitpkg()` / `rbipc_cpu_has_wfxt()` onto process-wide `RBIPC_INTERNAL` atomic caches in `src/platform/hw/rbipc_hardware.c` (closing `INC-08`), and added monotonic `handle_id` + 4-slot ABA-free TLS shadow eviction coverage in `tests/core/test_unit_abi_geometry.c`.
+- **Phase 13 SLURM Hardware & Benchmark Harness Remediation (`46463ca`, `fee1e86`, `1492e9c`, `834c184`, `35d14c2`)**:
   - **Thread-Local FastForward Shadow Bounds (`fee1e86`)**: Added a process-unique monotonic `handle_id` in `struct rbipc_ring` and a 4-slot ABA-free `RBIPC_THREAD_LOCAL` shadow cache (`rbipc_io_tls_shadow()`), eliminating false sharing on `cached_read_ticket`/`cached_write_ticket` when multiple threads share one ring handle.
   - **Warmed-Up Spin Calibration & Tuned `ADAPTIVE` `UMWAIT` Window (`1492e9c`)**: Warmed up `rbipc_detect_spin_count()` (64 `PAUSE`s prior to 256-iter probe, `1,000 ns` target, `[32, 256]` clamp) so `powersave`-governor CPUs no longer under-calibrate to 16; shortened `RBIPC_WAIT_ADAPTIVE` `UMWAIT` (`C0.1`) timeout to `2 us` (`RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS`) while keeping `5 us` for `RBIPC_WAIT_HW_MONITOR` (`C0.2`).
   - **Isolated Benchmark Harness Fixes (`834c184`)**: Unified `benchmarks/bench_librbipc_isolated.c` MPMC workers to execute true Batch-32 (`rbipc_reserve_write_batch` / `rbipc_read_acquire_batch`) under `--batch --mpmc`, added per-thread attached handles (`rbipc_attach_ex`), `--pin` 1-to-1 affinity onto `sched_getaffinity` CPUs, `--hw-monitor`, and automatic 10k-op warmup for `iters >= 100k` (lifting 2P-2C Batch-32 `[TRUSTED][PACKED][SOA]` to **167.97 Mops/s** and 4P-4C to **162.84 Mops/s** on 8 pinned P-cores of an Intel Core i9-14900).
@@ -71,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Docker environments: multi-compiler `Dockerfile` (`make docker-matrix`),
     `Dockerfile.musl` (`make docker-musl`), `Dockerfile.fedora`
     (`make docker-fedora`), compiler-probed `LTO_FLAGS`, and version-matched
+    `gcc-ar-<ver>` / `llvm-ar-<ver>` LTO archive resolution in `Makefile`.
 - Namespace-clean public header (`include/rbipc.h`), feature-based C23 core
   detection (fixing provisional `-std=c2x` on GCC 12 and Clang 17), internal
   `src/platform/rbipc_cstd.h` polyfill layer, C2y `<stdcountof.h>`
@@ -80,7 +84,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into `header_crc` so `rbipc_attach()` rejects mismatched-geometry peers even
   on single-page rings), and bounds-checked `rbipc_cmsg_nxthdr()` for
   musl/Clang `-Wsign-compare`.
-    `gcc-ar-<ver>` / `llvm-ar-<ver>` LTO archive resolution in `Makefile`.
 - Opt-in Docker target `make docker-cpp-compat` for `extern "C"` C++20 header
   verification, keeping the repository and default `make test` strictly C-only.
 - 1-to-1 `scripts/librbipc.sym` version-script parity check in

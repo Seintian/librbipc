@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 13 complete (`46463ca`, `fee1e86`, `1492e9c`, `834c184`, plus Phase 13 docs)
-- **Active Phase**: All planned phases (`0`–`13`) complete
-- **Next Uncompleted Iteration**: None
+- **Last Landed Commit**: Phase 14 complete (`6674637`, `c7ffd8d`, plus Phase 14 docs)
+- **Active Phase**: Phase 15 — Comprehensive Test Suite Overhaul & Exhaustive Coverage
+- **Next Uncompleted Iteration**: 15.1 (Test framework & coverage audit)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -21,7 +21,7 @@
   - Ptr-8B `[TRUSTED][PACKED]` 2P-2C: **18.75 Mops/s** (53.32 ns/op, **+6.2%** vs baseline)
   - Batch-32 `[TRUSTED][PACKED]` 2P-2C: **17.38 Mops/s** (57.55 ns/op)
   - Full CI matrix: GCC 38/38, Clang 38/38, ASan/UBSan 38/38, TSan 38/38 (with UB-free atomic SoA SIMD), `clang-tidy` 0 errors, `clang-format` 0 violations, `inspect_codebase.py` 99/99 symbols (0 leaks).
-- **Host Verification Environment**: WSL2 Linux 6.18.33.2 (`x86_64`, Intel i5-10400F 5C/10T, AVX2, GCC 14.2.0, Clang 19.1.7, clang-tidy 19, Docker available)
+- **Host Verification Environment**: Linux 7.3.6-1-cachyos (`x86_64`, GCC 16.2.1 `-std=c2y`/`-std=c99`, Clang 23.1.5, LLVM 23 `clang-format`/`clang-tidy`, Doxygen 1.18.0, Docker available); historical Phase 5 baseline on WSL2 Linux 6.18.33.2 (`i5-10400F`, GCC 14.2.0, Clang 19.1.7)
 - **Emulation Environment**: Docker-hosted `qemu-x86_64` (AVX-512 / WAITPKG / CLWB / PKU / MOVDIR64B / ENQCMD), `qemu-aarch64` (ARM64 NEON / WFET / weak memory ordering / 64 B & 128 B cache lines)
 - **Cluster Environment (Multi-Socket / High-Core MPMC)**: Remote SLURM (`ssh <user>@<slurm-host>` → compute nodes, off-hours only; **scratch in `/tmp` or `$TMPDIR` only, never `$HOME`; check `quota -v` before/after; delete everything on session exit**)
 
@@ -181,10 +181,8 @@
   - **Implementation**: Replace per-call `__builtin_cpu_supports` chains with once-initialized function pointers; retain only variants that empirically beat scalar.
   - **Post-Turn Gate**: `bench_architecture_suite`, `test_unit_simd_parity`, `qemu-x86_64 -cpu SapphireRapids`, `qemu-aarch64`.
 
-- [ ] **3.4** `refactor(io): Strategy-pattern ops vtable per execution tier` — Commit: `_pending_`
-  - **Pre-Turn**: Baseline `size lib/librbipc.a` and per-tier latency/throughput.
-  - **Implementation**: Bind `const rbipc_ops_t *ops` on `rbipc_ring_t` at `create`/`attach` for `{ZeroTrust, Trusted} × {Plain, Packed}` + slow-path decorator.
-  - **Post-Turn Gate**: Verify latency/throughput parity or improvement; revert if indirect call regresses p50.
+- [x] **3.4** `refactor(io): Strategy-pattern ops vtable per execution tier` — Status: **Skipped (Won't Do)**
+  - **Rationale**: Static branch prediction + LTO inlining on `ring->is_trusted`/`is_packed`/`is_soa` achieves 5–6 ns/op without indirect-call BTB/pipeline penalty; keeping direct inlined dispatch preserves peak throughput.
 
 - [x] **3.5** `docs(arch): synchronize ARCHITECTURE.md, BENCHMARKS.md, and Doxygen with verified architecture` — Commit: `0382778` (verified: GCC, Clang, ASan/UBSan, TSan, clang-tidy, QEMU `x86_64 -cpu max`, QEMU `aarch64` 128B cache-line geometry)
   - **Bugs**: `B31`
@@ -450,7 +448,7 @@
   - **Findings**: `BUG-07` (`make docs` 0 warnings, 214 HTML pages verified, 0 broken links under Doxygen 1.18.0), `INC-09` (`make test-abi-geometry` in `.github/workflows/ci.yml`).
 - [x] **12.5** `perf(simd,batch,waitfree,sync): vectorized SoA loads, ARM64 fence gating, FAA batching, wCQ fast-path skip, and kHz TSC precision` — Commits: `163d130`, `81a74ee`
   - **Findings**: `OPT-01` (`_mm256_loadu_si256` / `_mm512_loadu_si512` under `!RBIPC_TSAN_ENABLED`, verified via `objdump -d lib/librbipc.so`: 10 instructions → 1 `vpcmpeqq`/1 `vmovdqu`), `OPT-02` (conditional `atomic_thread_fence(memory_order_acquire)` when `avail > 0`), `OPT-04` (bounded FAA fast path for unbounded `rbipc_reserve_write_batch_timeout`), `OPT-05` (`help_slots[0].reserved0` active-help counter for 1-load wCQ fast-path skip), `OPT-06` (`rbipc_tsc_freq_khz()` precision).
-- [x] **12.6** `docs: record Phase 12 verification (local, QEMU, SLURM i9-14900) and update CHANGELOG/ROADMAP` — Commit: `_final_`
+- [x] **12.6** `docs: record Phase 12 verification (local, QEMU, SLURM i9-14900) and update CHANGELOG/ROADMAP` — Commit: `9a388b4`
   - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
     - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 214 HTML pages, 0 broken links**.
     - `make CC=gcc test-abi-geometry` & `make CC=clang test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
@@ -477,7 +475,7 @@
   - **Implementation**: Added a 64-`PAUSE` warmup before the 256-iteration `rbipc_detect_spin_count()` probe (`src/platform/hw/rbipc_hardware.c`) targeting `1,000 ns` clamped to `[32, 256]` (preventing `powersave`-governor under-calibration to 16); introduced `RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS = 2000ULL` (`2 us` for `ADAPTIVE` `C0.1`, preserving `5000ULL` for `HW_MONITOR` `C0.2`) across `src/sync/rbipc_sync.h`, `src/sync/rbipc_sync.c`, `src/io/rbipc_io.c`, `src/io/rbipc_batch.c`, and `src/ipc/rbipc_pubsub.c`.
 - [x] **13.3** `fix(bench): implement true Batch-32 MPMC, per-thread handles, warmup, and --pin affinity in bench_librbipc_isolated` — Commit: `834c184`
   - **Implementation**: Unified `producer_fn`/`consumer_fn` in `benchmarks/bench_librbipc_isolated.c` so `--batch --mpmc N N` executes true Batch-32 (`rbipc_reserve_write_batch` / `rbipc_read_acquire_batch`) instead of falling back to single-slot `batch=1`; added per-thread attached handles (`rbipc_attach_ex`), `--pin` (1-to-1 affinity onto CPUs from `sched_getaffinity`), `--hw-monitor`, and automatic `--warmup` (`10,000` ops when `iters >= 100,000`).
-- [x] **13.4** `docs: record Phase 13 verification (local, QEMU, SLURM i9-14900) and update ROADMAP/CHANGELOG` — Commit: `_final_`
+- [x] **13.4** `docs: record Phase 13 verification (local, QEMU, SLURM i9-14900) and update ROADMAP/CHANGELOG` — Commit: `35d14c2`
   - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
     - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 215 HTML pages verified, 0 broken links**.
     - `make CC=gcc test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
@@ -492,3 +490,25 @@
     - Batch-32 `[TRUSTED][PACKED]` (AoS) 1P-1C (64 B payload): **136.51 Mops/s**
     - Ptr-8B `[TRUSTED][PACKED]` 1P-1C (8 B payload): **15.25 Mops/s**
     - Ptr-8B `[TRUSTED][PACKED]` 4P-4C (8 B payload): **10.91 Mops/s**
+
+---
+
+### Phase 14 — Post-Phase-13 Parity, Probe Centralization & Documentation Sync
+
+- [x] **14.1** `fix(batch): add WAIT_FREE cooperative helping and Tier 1 WAITPKG/WFET wait to FAA batch fast path` — Commit: `6674637`
+- [x] **14.2** `refactor(core,platform,test): remove dead ring shadow fields, centralize WAITPKG/WFxT probe caches, and test TLS shadow cache` — Commit: `c7ffd8d`
+- [x] **14.3** `docs: synchronize ARCHITECTURE, README, BENCHMARKS, PROFILING_ANALYSIS, TODO, CHANGELOG, and ROADMAP with Phases 12-14` — Commit: `_pending_`
+  - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
+    - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 215 HTML pages verified, 0 broken links**.
+    - `make CC=gcc test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
+
+---
+
+### Phase 15 — Comprehensive Test Suite Overhaul (Unity-Style Framework & Exhaustive Coverage)
+
+- [/] **15.1** Baseline coverage audit (`make coverage`) & modular Unity-style test framework (`tests/framework/rbipc_test.h`)
+- [ ] **15.2** Exhaustive unit tests for Core, Lifecycle, Validation, ABI, Slot, Wait-Free, and Telemetry (every function, return code, failure point)
+- [ ] **15.3** Exhaustive unit tests for I/O, Batch, Abort, SIMD, Reactor, DMA, and `io_uring`
+- [ ] **15.4** Exhaustive unit tests for Memory (SHM, VMem, Stream, MPK/mseal, CXL) and Platform (Math, Scope, Hardware)
+- [ ] **15.5** Exhaustive unit tests for Sync (Futex, Adaptive/HW/ZeroSpin, UINTR), IPC (`SCM_RIGHTS`), PubSub, and Audit/Error/Leases
+- [ ] **15.6** Integration & E2E failure/fault/concurrency/crash/shutdown suites + final coverage & multi-arch/sanitizer verification

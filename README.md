@@ -14,8 +14,8 @@ For the detailed architectural specification, memory layout geometry, execution 
 
 - **Lock-Free Vyukov 64-Bit Sequence Turn Engine**: Eliminates global `head`/`tail` CAS bottlenecks using 64-bit monotonic ticket allocation paired with per-slot sequence turn verification. Decouples producer ticket claims from slot writes, eliminating live-lock under contention.
 - **Unified 4-Tier Hybrid Synchronization**: Under sustained load, 100% of operations execute in user space with zero system calls and zero hardware memory fences on the commit/release fast path:
-  - **Tier 0 (Micro-Turnaround)**: Dynamically calibrated user-space micro-pause (`[8, 64]` `pause`/`yield` cycles targeting ~700 ns) catching in-flight commits.
-  - **Tier 1 (Hardware-Assisted Wait)**: User-level monitor-wait using **Intel WAITPKG** (`UMONITOR` + `UMWAIT` in low-latency C0.1 sub-state) and **ARM64 FEAT_WFxT** (`WFET`), resuming in user space without kernel syscall overhead.
+  - **Tier 0 (Micro-Turnaround)**: Warmed-up, dynamically calibrated user-space micro-pause (`[32, 256]` `pause`/`yield` cycles targeting ~1,000 ns) catching in-flight commits.
+  - **Tier 1 (Hardware-Assisted Wait)**: User-level monitor-wait using **Intel WAITPKG** (`UMONITOR` + `UMWAIT`, 2 µs C0.1 under `RBIPC_WAIT_ADAPTIVE` / 5 µs C0.2 under `RBIPC_WAIT_HW_MONITOR`) and **ARM64 FEAT_WFxT** (`WFET`), resuming in user space without kernel syscall overhead.
   - **Tier 2 (Asymmetric Dekker & Linux 5.16+ `futex2`)**: Eliminates CPU store buffer stalls (`MFENCE`) on fast paths via **Asymmetric Dekker Synchronization** (`sys_membarrier(2)` on waiter registration). Implements native **Linux 5.16+ `futex2` (`sys_futex_waitv`)** vectorized multi-wait directly on sequence words and cooperative shutdown flags.
   - **Tier 3 (Deep Passive Suspension)**: Deterministic passive `SYS_futex` sleep with overflow-immune monotonic sequence increments, dropping idle CPU consumption to **0.2%**.
 - **Configurable Multi-Tier Trust Hierarchy**:

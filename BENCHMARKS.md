@@ -209,7 +209,7 @@ High-performance computing and enterprise microservices increasingly require "gr
 - **The Problem with DPDK and Disruptor**:
   In single-tenant deployments, DPDK and Disruptor consume **> 97% CPU** even when zero messages are being transmitted. On battery-powered laptops, mobile edge nodes, or shared cloud instances, this drains batteries, saturates thermal envelopes, and induces thermal throttling.
 - **The `librbipc` Solution**:
-  `librbipc`'s two-phase adaptive synchronization allows threads to micro-spin briefly (`[8, 64]` calibrated iterations, ~700 ns) to capture in-flight commits. If no work arrives, the thread executes an asymmetric memory barrier (`sys_membarrier`) and enters a passive kernel sleep via `sys_futex_waitv`.
+  `librbipc`'s adaptive synchronization allows threads to micro-spin briefly (`[32, 256]` calibrated iterations, ~1,000 ns) and optionally wait in user-space `UMWAIT`/`WFET` to capture in-flight commits. If no work arrives, the thread executes an asymmetric memory barrier (`sys_membarrier`) and enters a passive kernel sleep via `sys_futex_waitv`.
   - When idle, `librbipc`'s CPU utilization drops to **0.2%**, allowing host CPU cores to enter deep C-states (C6/C7).
   - When messages arrive, producers wake sleeping consumers via `futex` only if active waiters exist (`hdr->futex_waiters > 0`), ensuring zero syscall overhead during sustained load while consuming zero CPU when idle.
 

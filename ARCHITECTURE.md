@@ -61,7 +61,7 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 In ABI v2 (`RBIPC_VERSION = 2`), the control header occupies **11 cache lines** (`11 * RBIPC_CACHE_LINE`, i.e., 704 bytes on 64-byte x86-64/ARM64 hosts or 1,408 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
 
 - **Cache Line 0 (Static Metadata & Verification)**: Magic (`RBIPC_MAGIC`), ABI version (`2`), mode flags (including `RBIPC_FLAG_SOA`), capacity, mask, aligned slot size, offsets, and hardware CRC32C.
-- **Cache Lines 1–4 (2×-Line-Separated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1 + spatial guard line 2) and `read_ticket` (line 3 + spatial guard line 4) are separated by `2 * RBIPC_CACHE_LINE` (128 B on x86-64/ARM64) to eliminate Intel L2 adjacent-cache-line spatial prefetcher false sharing. Handles additionally maintain local **FastForward shadow bounds** (`cached_read_ticket`, `cached_write_ticket`).
+- **Cache Lines 1–4 (2×-Line-Separated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1 + spatial guard line 2) and `read_ticket` (line 3 + spatial guard line 4) are separated by `2 * RBIPC_CACHE_LINE` (128 B on x86-64/ARM64) to eliminate Intel L2 adjacent-cache-line spatial prefetcher false sharing. Threads additionally maintain a 4-slot ABA-free thread-local **FastForward shadow bound cache** (`rbipc_io_tls_shadow()`, keyed by monotonic `ring->handle_id`) to eliminate cross-thread false sharing even when sharing one handle.
 - **Cache Lines 5–8 (Isolated Futex Notification Subsystem)**: `futex_seq`, `futex_waiters`, `write_futex_seq`, and `write_waiters` each occupy a dedicated cache line.
 - **Cache Line 9 (Compacted Cold Lifecycle & Configuration)**: Consolidates 5 rarely-mutated fields (`shutdown_flag`, `active_producers`, `active_consumers`, `eventfd_waiters`, `lease_timeout_ns`) onto a single cache line.
 - **Cache Line 10 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
@@ -192,9 +192,9 @@ Fast Path: Slot Available
    │
 Slow Path: Contention or Starvation
    │
-   ├──► Tier 0: Bounded Micro-Spin ([8, 64] pause/yield cycles, ~700 ns)
+   ├──► Tier 0: Bounded Micro-Spin ([32, 256] pause/yield cycles, ~1,000 ns)
    │
-   ├──► Tier 1: Hardware-Assisted Wait (Intel UMWAIT C0.1 / ARM64 WFET)
+   ├──► Tier 1: Hardware-Assisted Wait (Intel UMWAIT C0.1 2 µs / C0.2 5 µs / ARM64 WFET)
    │
    ├──► Tier 2: Asymmetric Dekker Barrier (Linux sys_membarrier, 0 fences on fast path)
    │            Vectorized Linux 5.16+ sys_futex_waitv (Direct slot monitoring)
@@ -207,14 +207,14 @@ Slow Path: Contention or Starvation
 
 When a thread encounters a slot whose sequence turn is in-flight, it enters a short, hardware-calibrated pause loop (`RBIPC_WAIT_ADAPTIVE`):
 
-- At startup (`rbipc_get_hardware_profile`), `librbipc` benchmarks 256 iterations of `rbipc_cpu_pause()` (`_mm_pause` on x86-64, `yield` on ARM64, `pause` on RISC-V) against `CLOCK_MONOTONIC` and computes a spin budget targeting ~700 ns (clamped to `[8, 64]`), automatically adapting across Skylake (~140-cycle `PAUSE`), Alder Lake (~40-cycle `PAUSE`), AMD Zen, and ARM64 without brittle CPUID model tables.
+- At startup (`rbipc_get_hardware_profile`), `librbipc` warms up the core (64 `PAUSE` iterations), benchmarks 256 iterations of `rbipc_cpu_pause()` (`_mm_pause` on x86-64, `yield` on ARM64, `pause` on RISC-V) against `CLOCK_MONOTONIC`, and computes a spin budget targeting ~1,000 ns (clamped to `[32, 256]`), automatically adapting across Skylake (~140-cycle `PAUSE`), Alder/Raptor Lake (~40-cycle `PAUSE`, including `powersave`-governor idle-clock starts), AMD Zen, and ARM64 without brittle CPUID model tables.
 - Catches near-instantaneous memory publication from adjacent cores without relinquishing CPU pipeline slots or incurring OS scheduling overhead.
 
 ### 4.2 Tier 1: Hardware-Assisted Monitor Wait
 
 If the micro-spin loop expires and hardware support is detected:
 
-- **Intel WAITPKG (`UMONITOR` + `UMWAIT`)**: Arms hardware cache-line monitoring on the sequence address (`UMONITOR`) and enters the low-latency C0.1 (adaptive) or C0.2 (hw-monitor) power state (`UMWAIT`), resuming in user space without kernel intervention when the monitored cache line is modified or the TSC deadline expires.
+- **Intel WAITPKG (`UMONITOR` + `UMWAIT`)**: Arms hardware cache-line monitoring on the sequence address (`UMONITOR`) and enters the low-latency C0.1 (`RBIPC_WAIT_ADAPTIVE`, 2 µs window via `RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS`) or C0.2 (`RBIPC_WAIT_HW_MONITOR`, 5 µs window via `RBIPC_HW_WAIT_TIMEOUT_NS`) power state (`UMWAIT`) using kHz-precision TSC deadlines (`rbipc_tsc_freq_khz()`), resuming in user space without kernel intervention when the monitored cache line is modified or the TSC deadline expires.
 - **ARM64 FEAT_WFxT (`WFET`)**: Leverages timed event wait instructions matched against virtual counter `CNTVCT_EL0`, pausing execution until cache-line invalidation or timer expiration.
 
 ### 4.3 Tier 2: Asymmetric Dekker Synchronization (`sys_membarrier`)
