@@ -218,7 +218,9 @@ static void test_getters_setters_and_null_guards(void) {
     TEST_ASSERT_TRUE(rbipc_ring_is_soa(r));
     TEST_ASSERT_TRUE(rbipc_ring_is_wait_free(r));
     TEST_ASSERT_FALSE(rbipc_ring_is_cxl(r));
-    TEST_ASSERT_EQUAL_UINT32(64U, rbipc_get_slot_size(r));
+    const uint32_t expected_slot_sz =
+        (64U < (uint32_t)RBIPC_CACHE_LINE) ? (uint32_t)RBIPC_CACHE_LINE : 64U;
+    TEST_ASSERT_EQUAL_UINT32(expected_slot_sz, rbipc_get_slot_size(r));
 
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_get_stats(r, nullptr));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_get_slot_stats(r, nullptr));

@@ -182,8 +182,9 @@ static void test_pubsub_exhaustive_all_modes(void) {
         TEST_ASSERT_RC(
             RBIPC_OK,
             rbipc_create_ex(nullptr, 8, 64, RBIPC_SHM_ANON | modes[m], 0, &r));
-        char oversize[128] = RBIPC_ZERO_INIT;
-        TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish(r, oversize, 65));
+        char oversize[256] = RBIPC_ZERO_INIT;
+        TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                       rbipc_publish(r, oversize, rbipc_get_slot_size(r) + 1U));
         TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_sub_create(r, nullptr));
 
         TEST_ASSERT_RC(RBIPC_OK, rbipc_sub_create_ex(r, true, &sub));
