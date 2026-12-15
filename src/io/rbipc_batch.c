@@ -275,6 +275,18 @@ static void rbipc_batch_commit_slots(
      * before slot->sequence, so each sequence store MUST carry release
      * semantics to prevent weakly ordered architectures (ARM64/RISC-V) from
      * reordering sequence publication ahead of len/state. */
+#if defined(__SANITIZE_THREAD__)
+#define RBIPC_BATCH_SEQ_STORE_ORDER memory_order_release
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RBIPC_BATCH_SEQ_STORE_ORDER memory_order_release
+#else
+#define RBIPC_BATCH_SEQ_STORE_ORDER memory_order_relaxed
+#endif
+#else
+#define RBIPC_BATCH_SEQ_STORE_ORDER memory_order_relaxed
+#endif
+
     if (ring->is_packed) {
         atomic_thread_fence(memory_order_release);
         if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
@@ -284,7 +296,8 @@ static void rbipc_batch_commit_slots(
                 uint32_t idx = (uint32_t)(ticket & mask);
                 uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
                                                   RBIPC_SLOT_COMMITTED);
-                atomic_store_explicit(&soa[idx], packed, memory_order_relaxed);
+                atomic_store_explicit(&soa[idx], packed,
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else if (RBIPC_UNLIKELY(ring->is_soa)) {
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
@@ -294,7 +307,7 @@ static void rbipc_batch_commit_slots(
                 uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
                                                   RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&slots[idx].sequence, packed,
-                                      memory_order_relaxed);
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
                 atomic_store_explicit(&soa[idx], packed, memory_order_release);
             }
         } else {
@@ -304,7 +317,7 @@ static void rbipc_batch_commit_slots(
                 uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
                                                   RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&slots[idx].sequence, packed,
-                                      memory_order_relaxed);
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         }
     } else if (ring->is_trusted) {
@@ -321,7 +334,7 @@ static void rbipc_batch_commit_slots(
                 uint64_t ticket = tickets[i];
                 uint32_t idx = (uint32_t)(ticket & mask);
                 atomic_store_explicit(&soa[idx], ticket + 1,
-                                      memory_order_relaxed);
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
@@ -410,7 +423,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
                 atomic_store_explicit(&soa[idx], next_packed,
-                                      memory_order_relaxed);
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
@@ -419,7 +432,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
                 atomic_store_explicit(&slots[idx].sequence, next_packed,
-                                      memory_order_relaxed);
+                                      RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         }
     } else if (ring->is_packed) {

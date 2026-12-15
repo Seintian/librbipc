@@ -534,21 +534,21 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
 #if RBIPC_TSAN_ENABLED
         __m512i vseq =
             _mm512_set_epi64((long long)atomic_load_explicit(
-                                 &seqs[idx + 7], memory_order_relaxed),
+                                 &seqs[idx + 7], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 6], memory_order_relaxed),
+                                 &seqs[idx + 6], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 5], memory_order_relaxed),
+                                 &seqs[idx + 5], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 4], memory_order_relaxed),
+                                 &seqs[idx + 4], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 3], memory_order_relaxed),
+                                 &seqs[idx + 3], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 2], memory_order_relaxed),
+                                 &seqs[idx + 2], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 1], memory_order_relaxed),
+                                 &seqs[idx + 1], memory_order_acquire),
                              (long long)atomic_load_explicit(
-                                 &seqs[idx + 0], memory_order_relaxed));
+                                 &seqs[idx + 0], memory_order_acquire));
 #else
         /* Single 512-bit vector load: naturally aligned 64-bit lanes are
          * hardware-atomic on x86-64 (Intel SDM Vol. 3A §8.1.1). */
@@ -597,13 +597,13 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
 #if RBIPC_TSAN_ENABLED
         __m256i vseq =
             _mm256_set_epi64x((long long)atomic_load_explicit(
-                                  &seqs[idx + 3], memory_order_relaxed),
+                                  &seqs[idx + 3], memory_order_acquire),
                               (long long)atomic_load_explicit(
-                                  &seqs[idx + 2], memory_order_relaxed),
+                                  &seqs[idx + 2], memory_order_acquire),
                               (long long)atomic_load_explicit(
-                                  &seqs[idx + 1], memory_order_relaxed),
+                                  &seqs[idx + 1], memory_order_acquire),
                               (long long)atomic_load_explicit(
-                                  &seqs[idx + 0], memory_order_relaxed));
+                                  &seqs[idx + 0], memory_order_acquire));
 #else
         /* Single 256-bit vector load: naturally aligned 64-bit lanes are
          * hardware-atomic on x86-64 (Intel SDM Vol. 3A §8.1.1). */
