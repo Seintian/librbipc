@@ -21,10 +21,15 @@ jobs:
       - name: Install Toolchain & Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc pkg-config
+          sudo apt-get install -y gcc pkg-config python3
 
-      - name: Build All Targets
-        run: make clean all
+      - name: Verify ABI Geometry (64 B & 128 B)
+        run: make test-abi-geometry
+
+      - name: Build All Targets & Verify Public ABI Parity
+        run: |
+          make clean all
+          python3 scripts/inspect_codebase.py
 
       - name: Execute Full Test Suite
         run: make test

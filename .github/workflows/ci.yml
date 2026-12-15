@@ -51,8 +51,8 @@ jobs:
 
       - name: Build Default (Latest Standard) & Verify Public ABI Parity
         run: |
-          make CC=${{ matrix.cc }} clean all
           make CC=${{ matrix.cc }} test-abi-geometry
+          make CC=${{ matrix.cc }} clean all
           python3 scripts/inspect_codebase.py
 
       - name: Verify Installation & Pkg-Config
@@ -91,6 +91,7 @@ jobs:
       - name: Sweep ISO C Standards on musl (GCC)
         run: |
           make CC=gcc test-cstd-matrix
+          make CC=gcc clean all
           python3 scripts/inspect_codebase.py
 
       - name: Sweep ISO C Standards on musl (Clang)
@@ -101,6 +102,7 @@ jobs:
           for std in -std=c99 -std=c11 -std=c17 -std=c23; do
             make CC=clang CSTD="${std}" clean test
           done
+          make CC=clang CSTD=-std=c23 clean all
           python3 scripts/inspect_codebase.py
 
   fedora-c2y:
@@ -121,6 +123,7 @@ jobs:
       - name: Sweep ISO C Standards on Fedora (GCC)
         run: |
           make CC=gcc test-cstd-matrix
+          make CC=gcc clean all
           python3 scripts/inspect_codebase.py
 
       - name: Sweep ISO C Standards on Fedora (Clang)
@@ -133,6 +136,7 @@ jobs:
           for std in -std=c11 -std=c17 -std=c23 -std=c2y; do
             make CC=clang CSTD="${std}" clean test
           done
+          make CC=clang clean all
           python3 scripts/inspect_codebase.py
 
   cpp-header-compat:

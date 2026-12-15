@@ -310,10 +310,12 @@ docs: | $(BUILDDIR)
 		exit 1; \
 	fi
 
+TSAN_WARN_FLAGS := $(shell printf '' | $(CC) -x c -Werror -Wno-error=tsan -fsyntax-only - >/dev/null 2>&1 && echo -Wno-error=tsan)
+
 tsan:
 	$(MAKE) clean
 	$(MAKE) test RUN_TEST="setarch $$(uname -m) -R" \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -Wno-error=tsan -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror $(TSAN_WARN_FLAGS) -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="-fsanitize=thread -pthread -lm"
 
 asan:
@@ -465,7 +467,7 @@ clean:
 # ---------------------------------------------------------------------------
 # Release system
 # ---------------------------------------------------------------------------
-# VERSION is the single source of truth (default 2.1.0). The release targets
+# VERSION is the single source of truth (default 3.0.0). The release targets
 # build a source tarball, generate a changelog from conventional commits, and
 # create a signed git tag. CI (.github/workflows/release.yml) turns a pushed
 # v* tag into a GitHub Release with the tarball and SHA-256 checksums.
