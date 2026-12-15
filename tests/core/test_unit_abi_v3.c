@@ -16,7 +16,6 @@
 #include "rbipc_waitfree.h"
 
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

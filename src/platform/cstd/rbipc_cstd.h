@@ -100,6 +100,18 @@ typedef enum rbipc_memory_order {
     __atomic_fetch_sub((obj), (val), (mo))
 #define atomic_fetch_sub(obj, val)                                             \
     __atomic_fetch_sub((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_or_explicit(obj, val, mo)                                 \
+    __atomic_fetch_or((obj), (val), (mo))
+#define atomic_fetch_or(obj, val)                                              \
+    __atomic_fetch_or((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_and_explicit(obj, val, mo)                                \
+    __atomic_fetch_and((obj), (val), (mo))
+#define atomic_fetch_and(obj, val)                                             \
+    __atomic_fetch_and((obj), (val), __ATOMIC_SEQ_CST)
+#define atomic_fetch_xor_explicit(obj, val, mo)                                \
+    __atomic_fetch_xor((obj), (val), (mo))
+#define atomic_fetch_xor(obj, val)                                             \
+    __atomic_fetch_xor((obj), (val), __ATOMIC_SEQ_CST)
 #define atomic_compare_exchange_strong_explicit(obj, exp, des, succ, fail)     \
     __atomic_compare_exchange_n((obj), (exp), (des), 0, (succ), (fail))
 #define atomic_compare_exchange_strong(obj, exp, des)                          \

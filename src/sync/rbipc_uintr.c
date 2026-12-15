@@ -22,7 +22,6 @@
 #include "rbipc_uintr.h"
 
 #include <errno.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -33,23 +32,30 @@
 #define RBIPC_CPUID_EDX_UINTR_BIT (1U << 5U)
 
 /* Linux x86-64 UINTR syscall numbers (Intel Linux UINTR RFC v10+). */
-#ifndef __NR_uintr_register_handler
-#define __NR_uintr_register_handler 471
+#ifdef __NR_uintr_register_handler
+#define RBIPC_SYS_UINTR_REGISTER_HANDLER __NR_uintr_register_handler
+#else
+#define RBIPC_SYS_UINTR_REGISTER_HANDLER 471
 #endif
-#ifndef __NR_uintr_unregister_handler
-#define __NR_uintr_unregister_handler 472
+#ifdef __NR_uintr_unregister_handler
+#define RBIPC_SYS_UINTR_UNREGISTER_HANDLER __NR_uintr_unregister_handler
+#else
+#define RBIPC_SYS_UINTR_UNREGISTER_HANDLER 472
 #endif
-#ifndef __NR_uintr_create_fd
-#define __NR_uintr_create_fd 473
+#ifdef __NR_uintr_create_fd
+#define RBIPC_SYS_UINTR_CREATE_FD __NR_uintr_create_fd
+#else
+#define RBIPC_SYS_UINTR_CREATE_FD 473
 #endif
-#ifndef __NR_uintr_register_sender
-#define __NR_uintr_register_sender 474
+#ifdef __NR_uintr_register_sender
+#define RBIPC_SYS_UINTR_REGISTER_SENDER __NR_uintr_register_sender
+#else
+#define RBIPC_SYS_UINTR_REGISTER_SENDER 474
 #endif
-#ifndef __NR_uintr_unregister_sender
-#define __NR_uintr_unregister_sender 475
-#endif
-#ifndef __NR_uintr_wait
-#define __NR_uintr_wait 476
+#ifdef __NR_uintr_unregister_sender
+#define RBIPC_SYS_UINTR_UNREGISTER_SENDER __NR_uintr_unregister_sender
+#else
+#define RBIPC_SYS_UINTR_UNREGISTER_SENDER 475
 #endif
 
 /** @brief Cached process-wide UINTR probe state (-1 unprobed, 0 no, 1 yes). */
@@ -74,7 +80,7 @@ static bool rbipc_uintr_probe_hw_and_kernel(void) {
      * unregister_handler(0) returns -1 with EINVAL on UINTR kernels when no
      * handler is registered, or -1 with ENOSYS on non-UINTR kernels. */
     errno = 0;
-    long rc = syscall(__NR_uintr_unregister_handler, 0UL);
+    long rc = syscall(RBIPC_SYS_UINTR_UNREGISTER_HANDLER, 0UL);
     if (rc == 0) {
         return true;
     }
@@ -107,12 +113,12 @@ int rbipc_uintr_register_receiver(uint64_t vector,
         return RBIPC_ERR_INVAL;
     }
 #if defined(__x86_64__) || defined(_M_X64)
-    if (syscall(__NR_uintr_register_handler, handler, 0UL) != 0) {
+    if (syscall(RBIPC_SYS_UINTR_REGISTER_HANDLER, handler, 0UL) != 0) {
         return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
     }
-    long fd = syscall(__NR_uintr_create_fd, vector, 0UL);
+    long fd = syscall(RBIPC_SYS_UINTR_CREATE_FD, vector, 0UL);
     if (fd < 0) {
-        (void)syscall(__NR_uintr_unregister_handler, 0UL);
+        (void)syscall(RBIPC_SYS_UINTR_UNREGISTER_HANDLER, 0UL);
         return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
     }
     return (int)fd;
@@ -129,7 +135,7 @@ int rbipc_uintr_unregister_receiver(int uvec_fd) {
         return RBIPC_ERR_NOTSUP;
     }
 #if defined(__x86_64__) || defined(_M_X64)
-    if (syscall(__NR_uintr_unregister_handler, 0UL) != 0) {
+    if (syscall(RBIPC_SYS_UINTR_UNREGISTER_HANDLER, 0UL) != 0) {
         if (errno == ENOSYS) {
             return RBIPC_ERR_NOTSUP;
         }
@@ -149,7 +155,7 @@ int rbipc_uintr_register_sender(int uvec_fd) {
         return RBIPC_ERR_INVAL;
     }
 #if defined(__x86_64__) || defined(_M_X64)
-    long idx = syscall(__NR_uintr_register_sender, uvec_fd, 0UL);
+    long idx = syscall(RBIPC_SYS_UINTR_REGISTER_SENDER, uvec_fd, 0UL);
     if (idx < 0) {
         return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
     }
@@ -167,8 +173,8 @@ int rbipc_uintr_unregister_sender(int uipi_index) {
         return RBIPC_ERR_INVAL;
     }
 #if defined(__x86_64__) || defined(_M_X64)
-    if (syscall(__NR_uintr_unregister_sender, (unsigned int)uipi_index, 0UL) !=
-        0) {
+    if (syscall(RBIPC_SYS_UINTR_UNREGISTER_SENDER, (unsigned int)uipi_index,
+                0UL) != 0) {
         return (errno == ENOSYS) ? RBIPC_ERR_NOTSUP : RBIPC_ERR_SYS;
     }
     return RBIPC_OK;
