@@ -537,7 +537,18 @@ Inspired by Linux kernel NAPI and wireless driver (`iwl_pcie`) interrupt amortiz
 
 `src/platform/cstd/rbipc_scope.h` implements a `for`-init + `__attribute__((cleanup(...)))` hybrid (`RBIPC_SCOPE_GUARD`, `RBIPC_ERRNO_SCOPE`, `RBIPC_FD_GUARD`, and `RBIPC_MPK_WRITE_SCOPE` in `rbipc_mpk.h`) that guarantees cleanup runs on normal exit, `return`, `break`, `continue`, and `goto`, with `.clang-format` `ForEachMacros` support under LLVM 23.
 
-### 7.13 Academic and Industrial References
+### 7.13 Test Suite Architecture & Residual Coverage Ceiling
+
+`librbipc` pairs 39 legacy unit/E2E tests with 6 modular **ThrowTheSwitch Unity v2.6.1** exhaustive unit, integration, and E2E suites (`tests/vendor/unity/`, archived into dev-only `build/vendor/libunity.a` so `lib/librbipc.so` and `lib/librbipc.a` remain strictly zero-dependency). Coverage is measured via `make coverage` using `gcov -b -l` and multi-TU line-union merging in `scripts/coverage_summary.py`.
+
+On a single x86-64 AVX2 Linux host, native coverage reaches **80.07% (3,687 / 4,605 executable lines)**, with core subsystems at **82–100%** (`rbipc_reactor.h` 100%, `rbipc_io.h` 100%, `rbipc_error.c` 98.5%, `rbipc_reactor.c` 94.9%, `rbipc_audit.c` 90.9%, `rbipc_ring.c` 89.5%, `rbipc_io.c` 88.2%, `rbipc_uring.c` 87.9%, `rbipc_slot.c` 86.8%, `rbipc_batch.c` 83.9%, `rbipc_ipc.c` 82.0%, `rbipc_sync.c` 81.3%). Reaching 100% in a single host run is structurally impossible for two documented reasons:
+
+| Uncovered Category | Files & Approx. Lines | Why Unreachable on a Single AVX2 Host | How to Exercise |
+| :--- | :--- | :--- | :--- |
+| **Hardware-Specific Accelerators & ISA Extensions** | `rbipc_dma.c/.h` (~77), `rbipc_mpk.c/.h` (~62), `rbipc_cxl.c/.h` (~23), `rbipc_sync.c` WAITPKG (~33), `rbipc_simd.c` AVX-512 (~71), `rbipc_stream.c` AVX-512/SSE2 (~41), `rbipc_hardware.c` / `rbipc_arch*.h` CPUID/CRC fallbacks (~72) | Mutually exclusive runtime ISA dispatchers (a single CPU executes only its highest tier) or silicon features absent on non-server laptops (`Intel DSA /dev/dsa/wq*`, `PKU/CR4.PKE`, `CLWB`, `WAITPKG`, `AVX-512`, `ARM64 NEON/WFET`). | Bare-metal Sapphire Rapids / Raptor Lake hosts (e.g., SLURM i9-14900 off-hours for `CLWB`+`PKU`+`WAITPKG`+`io_uring`+`futex_waitv`) and Docker QEMU (`make qemu-x86-avx512`, `make qemu-arm64`, `make qemu-arm64-128b`). |
+| **Defensive Kernel / OOM Failure Guards** | `rbipc_ring.c`, `rbipc_shm.c`, `rbipc_vmem.c`, `rbipc_ipc.c`, `rbipc_futex.c` (~200–250) | Defensive checks for `posix_memalign`/`malloc == NULL`, `mmap == MAP_FAILED`, `ftruncate`/`fcntl(F_ADD_SEALS)` kernel errors, `sys_membarrier` seccomp denial, and legacy non-`futex_waitv` kernels. | Triggered only under fault injection (`LD_PRELOAD` allocator/syscall interposition) or restricted seccomp/older-kernel environments. |
+
+### 7.14 Academic and Industrial References
 
 1. Fog, Agner (2024). *Optimizing Subroutines in Assembly Language: An Optimization Guide for x86 Platforms*. Copenhagen University College of Engineering.
 2. Granlund, Torbjörn, & Montgomery, Peter L. (1994). *Division by Invariant Integers using Multiplication*. ACM SIGPLAN Notices, 29(6), 61–72.
