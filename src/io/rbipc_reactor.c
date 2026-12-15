@@ -67,6 +67,10 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
                 if (prev == 1U) {
                     atomic_store_explicit(&ring->hdr->eventfd_signaled, 0U,
                                           memory_order_release);
+                    if (RBIPC_UNLIKELY(ring->is_cxl)) {
+                        rbipc_clwb(&ring->hdr->eventfd_signaled);
+                        rbipc_clwb_fence();
+                    }
                 }
                 break;
             }
@@ -136,6 +140,10 @@ int rbipc_reactor_drain(const rbipc_ring_t *RBIPC_RESTRICT ring) {
     if (rc == RBIPC_OK && ring->hdr) {
         atomic_store_explicit(&ring->hdr->eventfd_signaled, 0U,
                               memory_order_seq_cst);
+        if (RBIPC_UNLIKELY(ring->is_cxl)) {
+            rbipc_clwb(&ring->hdr->eventfd_signaled);
+            rbipc_clwb_fence();
+        }
     }
     return rc;
 }

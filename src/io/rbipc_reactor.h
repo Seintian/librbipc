@@ -20,6 +20,7 @@
 
 #include "rbipc.h"
 #include "rbipc_attr.h"
+#include "rbipc_cxl.h"
 #include "rbipc_internal.h"
 
 #include <unistd.h>
@@ -89,6 +90,10 @@ RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
                                  memory_order_relaxed) == 0U) {
             if (atomic_exchange_explicit(&ring->hdr->eventfd_signaled, 1U,
                                          memory_order_acq_rel) == 0U) {
+                if (RBIPC_UNLIKELY(ring->is_cxl)) {
+                    rbipc_clwb(&ring->hdr->eventfd_signaled);
+                    rbipc_clwb_fence();
+                }
                 uint64_t val = 1;
                 ssize_t ret = write(ring->event_fd, &val, sizeof(val));
                 (void)ret;

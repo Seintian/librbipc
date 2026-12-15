@@ -351,6 +351,55 @@ static void test_cache_remap_mpmc_stress(void) {
     TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
 }
 
+static void test_abi_v3_security_and_telemetry_invariants(void) {
+    /* 1. BUG-01 proof: rbipc_get_slot_stats() on TRUSTED | SOA | CACHE_REMAP
+     * (unpacked) must report exact empty_count and committed_count. */
+    rbipc_ring_t *r = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_create_ex(nullptr, 64, 64,
+                                   RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED |
+                                       RBIPC_FLAG_SOA | RBIPC_FLAG_CACHE_REMAP,
+                                   RBIPC_DEFAULT_SHM_MODE, &r));
+    rbipc_slot_stats_t ss;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_get_slot_stats(r, &ss));
+    TEST_ASSERT_EQUAL_UINT32(64U, ss.empty_count);
+    TEST_ASSERT_EQUAL_UINT32(0U, ss.committed_count);
+
+    for (uint64_t i = 0; i < 5ULL; ++i) {
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_write(r, &i, sizeof(i)));
+    }
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_get_slot_stats(r, &ss));
+    TEST_ASSERT_EQUAL_UINT32(59U, ss.empty_count);
+    TEST_ASSERT_EQUAL_UINT32(5U, ss.committed_count);
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* 2. SEC-01 proof: rbipc_header_is_valid() must reject unknown flag bits
+     * and invalid PACKED + slot_size > 4096 even with a valid CRC32C. */
+    rbipc_ring_t *base = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(32, 64, &base));
+    rbipc_shm_header_t forged;
+    memcpy(&forged, base->hdr, sizeof(forged));
+    forged.flags = htole32(0x80000000U);
+    forged.header_crc = htole32(rbipc_header_calc_crc(&forged));
+    TEST_ASSERT_FALSE(rbipc_header_is_valid(&forged));
+
+    memcpy(&forged, base->hdr, sizeof(forged));
+    forged.flags = htole32(RBIPC_FLAG_PACKED);
+    forged.slot_size = htole32(RBIPC_PACKED_MAX_LEN + 64U);
+    forged.header_crc = htole32(rbipc_header_calc_crc(&forged));
+    TEST_ASSERT_FALSE(rbipc_header_is_valid(&forged));
+
+    /* 3. SEC-02 proof: rbipc_hdr_slot_idx() must handle corrupted SHM capacity
+     * (0 or non-power-of-two) safely without UB. */
+    forged.flags = htole32(RBIPC_FLAG_CACHE_REMAP);
+    forged.capacity = htole32(0U);
+    TEST_ASSERT_EQUAL_UINT32(0U, rbipc_hdr_slot_idx(&forged, 42ULL));
+    forged.capacity = htole32(3U);
+    TEST_ASSERT_EQUAL_UINT32(0U, rbipc_hdr_slot_idx(&forged, 42ULL));
+
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(base));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_abi_v3_line11_field_isolation);
@@ -358,5 +407,6 @@ int main(void) {
     RUN_TEST(test_cache_remap_single_and_batch_all_modes);
     RUN_TEST(test_cache_remap_pubsub_waitfree_and_lease_revocation);
     RUN_TEST(test_cache_remap_mpmc_stress);
+    RUN_TEST(test_abi_v3_security_and_telemetry_invariants);
     return UNITY_END();
 }

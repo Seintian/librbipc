@@ -868,13 +868,13 @@ static uint32_t rbipc_slot_state_word(const rbipc_ring_t *ring, uint32_t idx,
     }
     if (ring->is_trusted) {
         /* Trusted unpacked mode never writes slot->state on the hot path;
-         * derive state from sequence parity relative to slot index modulo cap:
-         * vacant/empty slots have (seq & mask) == idx, committed slots have
-         * ((seq - 1) & mask) == idx. */
+         * derive state from sequence parity relative to physical slot index:
+         * vacant/empty slots have rbipc_ring_slot_idx(ring, seq) == idx,
+         * committed slots have rbipc_ring_slot_idx(ring, seq - 1) == idx. */
         uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                             memory_order_relaxed);
-        uint32_t mask = cap - 1U;
-        if (((seq - 1ULL) & (uint64_t)mask) == (uint64_t)idx) {
+        (void)cap;
+        if (rbipc_ring_slot_idx(ring, seq - 1ULL) == idx) {
             return RBIPC_SLOT_COMMITTED;
         }
         return RBIPC_SLOT_EMPTY;

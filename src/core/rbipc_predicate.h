@@ -415,13 +415,22 @@ RBIPC_INLINE bool rbipc_header_is_valid(const rbipc_shm_header_t *hdr) {
         return false;
     if (le32toh(hdr->header_crc) != rbipc_header_calc_crc(hdr))
         return false;
+    uint32_t flags = le32toh(hdr->flags);
+    const uint32_t valid_hdr_flags = RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED |
+                                     RBIPC_FLAG_HUGETLB | RBIPC_FLAG_WAIT_FREE |
+                                     RBIPC_FLAG_ISOLATED | RBIPC_FLAG_CXL |
+                                     RBIPC_FLAG_SOA | RBIPC_FLAG_CACHE_REMAP;
+    if ((flags & ~valid_hdr_flags) != 0U)
+        return false;
     uint32_t cap = le32toh(hdr->capacity);
     if (!rbipc_is_valid_capacity(cap))
         return false;
     if (le32toh(hdr->capacity_mask) != (cap - 1U))
         return false;
-    if (!rbipc_is_valid_slot_size(le32toh(hdr->slot_size)) ||
-        le64toh(hdr->data_size) == 0)
+    uint32_t slot_sz = le32toh(hdr->slot_size);
+    if (!rbipc_is_valid_slot_size(slot_sz) || le64toh(hdr->data_size) == 0)
+        return false;
+    if (((flags & RBIPC_FLAG_PACKED) != 0U) && slot_sz > RBIPC_PACKED_MAX_LEN)
         return false;
     uint64_t data_offset = le64toh(hdr->data_offset);
     if (data_offset == 0 || le64toh(hdr->total_shm_size) <= data_offset)

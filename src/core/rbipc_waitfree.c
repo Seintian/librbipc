@@ -20,6 +20,7 @@
 #include "rbipc_internal.h"
 #include "rbipc_io.h"
 #include "rbipc_audit.h"
+#include "rbipc_cxl.h"
 #include "rbipc_mpk.h"
 #include "rbipc_waitfree.h"
 #include "rbipc_slot.h"
@@ -76,6 +77,29 @@ static void rbipc_waitfree_slot_seq_and_ticket(const rbipc_ring_t *ring,
 }
 
 /**
+ * @brief Saturating decrement of @c hdr->active_help_requests (safe against
+ *        untrusted SHM underflow) with CXL persistence flush when enabled.
+ */
+static void rbipc_waitfree_dec_active_help(const rbipc_ring_t *ring) {
+    if (!ring || !ring->hdr) {
+        return;
+    }
+    uint32_t prev = atomic_load_explicit(&ring->hdr->active_help_requests,
+                                         memory_order_relaxed);
+    while (prev > 0U) {
+        if (atomic_compare_exchange_weak_explicit(
+                &ring->hdr->active_help_requests, &prev, prev - 1U,
+                memory_order_acq_rel, memory_order_relaxed)) {
+            if (RBIPC_UNLIKELY(ring->is_cxl)) {
+                rbipc_clwb(&ring->hdr->active_help_requests);
+                rbipc_clwb_fence();
+            }
+            break;
+        }
+    }
+}
+
+/**
  * @brief Registers the current process/thread in the cooperative helper array.
  */
 int rbipc_waitfree_register_peer(rbipc_ring_t *ring) {
@@ -106,8 +130,14 @@ int rbipc_waitfree_register_peer(rbipc_ring_t *ring) {
                     &ring->help_slots[i].owner_pid, &owner, my_pid,
                     memory_order_acq_rel, memory_order_relaxed)) {
                 ring->help_slot_index = i;
-                atomic_store_explicit(&ring->help_slots[i].state,
-                                      RBIPC_HELP_IDLE, memory_order_release);
+                uint32_t old_state = atomic_exchange_explicit(
+                    &ring->help_slots[i].state, RBIPC_HELP_IDLE,
+                    memory_order_acq_rel);
+                if (old_state == RBIPC_HELP_POSTED ||
+                    old_state == RBIPC_HELP_IN_PROGRESS ||
+                    old_state == RBIPC_HELP_COMPLETED) {
+                    rbipc_waitfree_dec_active_help(ring);
+                }
                 return RBIPC_OK;
             }
         }
@@ -397,6 +427,10 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
 
     atomic_fetch_add_explicit(&ring->hdr->active_help_requests, 1U,
                               memory_order_release);
+    if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        rbipc_clwb(&ring->hdr->active_help_requests);
+        rbipc_clwb_fence();
+    }
     atomic_store_explicit(&help->state, RBIPC_HELP_POSTED,
                           memory_order_release);
 
@@ -413,8 +447,7 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         if (st == RBIPC_HELP_COMPLETED) {
             atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                                   memory_order_release);
-            atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
-                                      memory_order_acq_rel);
+            rbipc_waitfree_dec_active_help(ring);
             return RBIPC_OK;
         }
 
@@ -430,13 +463,11 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
                 if (atomic_compare_exchange_strong_explicit(
                         &help->state, &expected, RBIPC_HELP_IDLE,
                         memory_order_acq_rel, memory_order_acquire)) {
-                    atomic_fetch_sub_explicit(&ring->hdr->active_help_requests,
-                                              1U, memory_order_acq_rel);
+                    rbipc_waitfree_dec_active_help(ring);
                     return RBIPC_ERR_TIMEOUT;
                 }
                 int await_rc = rbipc_waitfree_await_helper(help);
-                atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
-                                          memory_order_acq_rel);
+                rbipc_waitfree_dec_active_help(ring);
                 return await_rc;
             }
         }
@@ -476,15 +507,13 @@ int rbipc_waitfree_post_and_wait(rbipc_ring_t *ring, uint64_t ticket,
         }
         atomic_store_explicit(&help->state, RBIPC_HELP_IDLE,
                               memory_order_release);
-        atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
-                                  memory_order_acq_rel);
+        rbipc_waitfree_dec_active_help(ring);
         return rc;
     }
 
     /* A helper claimed the request while we exited the loop; bound-wait for
      * completion */
     int await_rc = rbipc_waitfree_await_helper(help);
-    atomic_fetch_sub_explicit(&ring->hdr->active_help_requests, 1U,
-                              memory_order_acq_rel);
+    rbipc_waitfree_dec_active_help(ring);
     return await_rc;
 }

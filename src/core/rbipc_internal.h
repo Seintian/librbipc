@@ -177,6 +177,9 @@ rbipc_ring_slot_idx(const rbipc_ring_t *ring, uint64_t ticket) {
 RBIPC_NODISCARD RBIPC_INLINE uint32_t
 rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
     uint32_t cap = le32toh(hdr->capacity);
+    if (RBIPC_UNLIKELY(cap == 0U || (cap & (cap - 1U)) != 0U)) {
+        return 0U;
+    }
     uint32_t raw = (uint32_t)(ticket & (uint64_t)(cap - 1U));
     if (RBIPC_UNLIKELY((le32toh(hdr->flags) & RBIPC_FLAG_CACHE_REMAP) != 0U)) {
         const uint32_t entries_per_line =
