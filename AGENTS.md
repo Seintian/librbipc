@@ -12,13 +12,13 @@ These rules apply automatically to all agent sessions in `/home/chrst/repos/libr
   - Build & unit/E2E tests: `make CC=gcc clean all test` and `make CC=clang clean all test`
   - Sanitizers: `make asan` and `make tsan`
   - Static analysis & formatting: `make clang-tidy` and `make format-check` (LLVM 23 `clang-format --dry-run --Werror`, matching CI `code-quality`)
-  - Public ABI parity: `python3 scripts/inspect_codebase.py` (99/99 symbols, 0 internal leaks)
+  - Public ABI parity: `python3 scripts/inspect_codebase.py` (100/100 symbols, 0 internal leaks)
   - Documentation: `make docs` / Doxygen (0 warnings)
   - Heavy benchmarks & QEMU emulation: **DO NOT run on low-core laptops**; run multi-core `bin/bench_librbipc_isolated` and QEMU matrices on the SLURM cluster (restoring `benchmarks/results/home_pc/isolated_benchmark.json` unless intentionally updating published baselines).
   - Missing local packages: if a required tool/package is absent locally, **stop and ask the user to install it** rather than silently skipping a verification gate.
 
 ## 3. Core Engineering & Hardware Portability Invariants
-- **ABI v2 Geometry**: `rbipc_shm_header_t` is 11 cache lines (`11 * RBIPC_CACHE_LINE`, 704 B on 64 B hosts) with 2x-cache-line separation for hot `write_ticket` / `read_ticket`. Control region layout order is `header -> slots -> [help_slots] -> [soa_seqs -> soa_lens] -> data_map`.
+- **ABI v3 Geometry**: `rbipc_shm_header_t` is 12 cache lines (`12 * RBIPC_CACHE_LINE`, 768 B on 64 B hosts, 1,536 B on 128 B hosts) with 2x-cache-line separation for hot `write_ticket` / `read_ticket` and dedicated Line 11 (`eventfd_signaled`, `active_help_requests`, `uintr_waiter_mask`, `uintr_peer_count`). Control region layout order is `header -> slots -> [help_slots] -> [soa_seqs -> soa_lens] -> data_map`.
 - **SoA Parity**: Any mutation to `slot->sequence` (including audit/crash recovery, lease revocation, poison, abort, PubSub) MUST keep `ring->soa_seqs[idx]` synchronized (and flush via `rbipc_clwb` + `rbipc_clwb_fence` when `ring->is_cxl`).
 - **Hardware Adaptability**: Never hardcode host-specific geometry (cache line size, page size, huge page size, TSC GHz, PAUSE cycles, ISA extensions). Respect `RBIPC_CACHE_LINE` (64 B and 128 B), endianness (`le32toh`/`le64toh`), musl/glibc portability, and ARM64/RISC-V weak memory ordering.
 - **Public ABI Parity**: Every `RBIPC_API` function in `include/*.h` MUST match `scripts/librbipc.sym` 1-to-1.

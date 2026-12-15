@@ -51,8 +51,8 @@ CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
 # -lm is retained for the latency benchmarks/tests that use sqrt().
 LDFLAGS ?= $(LTO_FLAGS) -pthread -lm
 
-VERSION_MAJOR ?= 2
-VERSION_MINOR ?= 1
+VERSION_MAJOR ?= 3
+VERSION_MINOR ?= 0
 VERSION_PATCH ?= 0
 VERSION ?= $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_PATCH)
 
@@ -177,7 +177,7 @@ test-cstd-matrix:
 
 test-abi-geometry:
 	@for cl in 64U 128U; do \
-		echo "=== Testing ABI v2 Geometry & False-Sharing (RBIPC_CACHE_LINE=$$cl) ==="; \
+		echo "=== Testing ABI v3 Geometry & False-Sharing (RBIPC_CACHE_LINE=$$cl) ==="; \
 		$(MAKE) CC="$(CC)" EXTRA_CFLAGS="-DRBIPC_CACHE_LINE=$$cl" clean lib/librbipc.a bin/core/test_unit_abi_geometry || exit 1; \
 		$(RUN_TEST) ./bin/core/test_unit_abi_geometry || exit 1; \
 	done

@@ -45,7 +45,7 @@ librbipc/
 ├── src/                     # Modularized Internal Implementation Units
 │   ├── abi/                 # Layer 1: Shared-memory wire ABI & geometry versioning
 │   │   ├── rbipc_abi.h      # Wire ABI version validation and SoA offset dispatch
-│   │   └── rbipc_abi_v2.h   # ABI v2 exact geometry invariants (11*CL header, 2x ticket guard)
+│   │   └── rbipc_abi_v3.h   # ABI v3 exact geometry invariants (12*CL header, Line 11, 2x ticket guard)
 │   ├── audit/               # Fault tolerance, liveness auditing, and error handling
 │   │   ├── rbipc_audit.c/.h # pidfd_open(2) process auditing, slot poisoning, ticket-hole healing
 │   │   └── rbipc_error.c/.h # Error status formatting and system errno translation
@@ -237,7 +237,7 @@ make -j$(nproc)
 # Run complete test suite (39/39 unit, E2E, chaos, geometry, and concurrency tests)
 make test
 
-# Verify ABI v2 geometry & false-sharing invariants across 64 B and 128 B cache lines
+# Verify ABI v3 geometry & false-sharing invariants across 64 B and 128 B cache lines
 make test-abi-geometry
 
 # Verify all supported ISO C standards (C99, C11, C17, C23, C2y) with $(CC)

@@ -517,3 +517,19 @@
     - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs`: **0 warnings, 215 HTML pages, 0 broken links**.
     - GCC 16 (`-std=c2y` & `-std=c99`), Clang 23 (`-std=c2y`), ASan/UBSan, TSan (0 data races): **44/44 test binaries PASS**.
     - QEMU Cross-Arch (`librbipc-qemu`): `make qemu-x86-avx512`, `make qemu-arm64` (64 B), `make qemu-arm64-128b` (128 B): **all 3 targets 100% PASS**.
+
+---
+
+### Phase 16 — MAJOR Release `v3.0.0` (SHM ABI v3, SCQ `Cache_Remap`, & Linux UINTR)
+
+- [x] **16.1** `feat(abi): upgrade wire protocol to ABI v3 (12-line header with dedicated eventfd_signaled, active_help_requests, and UINTR fields)` — Commit: `48c4c92`
+- [x] **16.2** `feat(core,io,batch,pubsub,audit): implement SCQ Cache_Remap index permutation (RBIPC_FLAG_CACHE_REMAP)` + bit-rotation fix (`fix(core): rotate ticket low bits into cache-line index for SCQ Cache_Remap`) — Commits: `1c8a369`, `9fa3036`
+- [x] **16.3** `feat(sync,uintr): implement Linux UINTR syscall probing, sender/receiver lifecycle, and SHM waiter-mask coordination` — Commit: `ea09682`
+- [x] **16.4** `test,tools,bench: add ABI v3 Unity test suite, rbipc_stat v3 mode output, and --remap benchmark flag` — Commit: `f08f53e`
+- [x] **16.5** `chore(release): bump version to 3.0.0 (ABI v3 / SONAME librbipc.so.3) and synchronize documentation`
+  - **Verification Matrix (`v3.0.0`, ABI v3, SONAME `librbipc.so.3`, `LIBRBIPC_3.0`)**:
+    - `make version`: `3.0.0`; `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **100/100 symbols exported, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings**.
+    - `make CC=gcc test-abi-geometry` (`64 B` & `128 B`): **PASS**; `make CC=gcc clean all test` (C2y), `make CC=clang clean all test` (C2y), `make CC=gcc CSTD=-std=c99 clean all test` (C99), `make CC=gcc asan` (ASan/UBSan), `make CC=gcc tsan` (TSan, 0 races): **45/45 test binaries PASS**.
+    - `make CC=gcc coverage`: **79.77%** (`3,769/4,725` lines; `rbipc_abi_v3.h` 100%, `rbipc_io.h` 100%, `rbipc_reactor.h` 100%, `rbipc_slot.h` 100%, `rbipc_internal.h` 91.18%, `rbipc_audit.c` 90.74%, `rbipc_ring.c` 89.94%).
+    - `make install` / `pkg-config --validate librbipc` (`3.0.0`, `librbipc.so -> librbipc.so.3 -> librbipc.so.3.0.0`) / `make uninstall` / `make dist`: **PASS**.
+    - QEMU Cross-Arch (`librbipc-qemu`): `make qemu-x86-avx512`, `make qemu-arm64` (64 B), `make qemu-arm64-128b` (128 B): **all 3 targets 100% PASS**.

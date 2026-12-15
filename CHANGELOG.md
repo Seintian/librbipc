@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-15
+
+> **Breaking ABI / Wire-Protocol Release**: `v3.0.0` upgrades the shared-memory wire protocol from ABI v2 to **ABI v3** (`RBIPC_VERSION = 3`, 12-cache-line control header `12 * RBIPC_CACHE_LINE` = 768 B on 64 B hosts / 1,536 B on 128 B hosts) and bumps the shared library SONAME to **`librbipc.so.3`** (`LIBRBIPC_3.0`, **100/100** exported symbols). Processes attaching to the same live shared-memory ring must all use `librbipc >= 3.0.0`.
+
+### [3.0.0] - Breaking Changes
+
+- **SHM Wire Protocol ABI v3 (`48c4c92`)**:
+  - Upgraded `RBIPC_VERSION` from `2` to `3` and replaced `src/abi/rbipc_abi_v2.h` with `src/abi/rbipc_abi_v3.h`.
+  - Expanded `rbipc_shm_header_t` from 11 to **12 cache lines** (`12 * RBIPC_CACHE_LINE`), adding dedicated Cache Line 11 fields: `eventfd_signaled`, `active_help_requests`, `uintr_waiter_mask`, and `uintr_peer_count`.
+  - Removed legacy bit-30 overloading (`RBIPC_EVENTFD_SIGNALED_BIT` / `RBIPC_EVENTFD_COUNT_MASK`) from `hdr->eventfd_waiters` and removed legacy `help_slots[0].reserved0` overloading from `src/core/rbipc_waitfree.c`.
+  - Bumped library SONAME from `librbipc.so.2` to `librbipc.so.3` and version script node from `LIBRBIPC_2.0` to `LIBRBIPC_3.0`.
+
+### [3.0.0] - Added
+
+- **SCQ `Cache_Remap` Index Permutation (`1c8a369`, `9fa3036`)**:
+  - Added `RBIPC_FLAG_CACHE_REMAP` (`0x2000U`, alias `RBIPC_MODE_CACHE_REMAP`) and public API `rbipc_ring_is_cache_remapped()` (100th exported symbol in `LIBRBIPC_3.0`).
+  - Implemented bijective bit-rotation slot remapping (`rbipc_ring_slot_idx` / `rbipc_hdr_slot_idx`) across single-slot I/O, batch I/O, PubSub, wait-free helping, and crash/lease auditing so consecutive tickets map to disjoint cache lines in `soa_seqs` for all power-of-two capacities `>= 2 * (RBIPC_CACHE_LINE / 8)`.
+- **Linux Intel UINTR (`SENDUIPI` / `UITT`) Syscalls & Waiter-Mask Coordination (`ea09682`)**:
+  - Implemented live CPUID Leaf 7 EDX[5] + kernel syscall (`__NR_uintr_register_handler` .. `__NR_uintr_wait`) probing with cached process-wide state in `src/sync/rbipc_uintr.c`.
+  - Added UITT sender/receiver lifecycle wrappers (`rbipc_uintr_register_receiver`, `rbipc_uintr_unregister_receiver`, `rbipc_uintr_register_sender`, `rbipc_uintr_unregister_sender`), ABI v3 SHM waiter-mask coordination (`rbipc_uintr_set_waiter_bit`, `rbipc_uintr_clear_waiter_bit`, `rbipc_uintr_get_waiter_mask`), and verified-only Ring 3 `SENDUIPI` delivery.
+- **Tests, Tools & Benchmarks (`f08f53e`)**:
+  - Added ThrowTheSwitch Unity test suite `tests/core/test_unit_abi_v3.c` covering Line 11 isolation, `Cache_Remap` bijectivity & disjoint cache-line proof, single-slot/batch/PubSub/wait-free/lease-revocation, and 2P-2C MPMC stress.
+  - Added `is_cache_remapped` reporting to `tools/rbipc_stat` (JSON, Prometheus, human output) and `--remap` flag to `benchmarks/bench_librbipc_isolated`.
+
 ## [2.1.0] - 2026-12-15
 
 > **Compatibility Note**: Public C ABI (`LIBRBIPC_2.0`, SONAME `librbipc.so.2`, 99/99 exported symbols, `RBIPC_VERSION = 2`) is 100% source- and binary-compatible with `v2.0.0`. Because `header_crc` now folds compile-time `RBIPC_CACHE_LINE` (rejecting mismatched-geometry peers) and `RBIPC_FLAG_SOA` appends `soa_lens`, all processes attaching to the same live shared-memory ring should run `librbipc >= 2.1.0`.
@@ -267,7 +291,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - UINTR (user interrupts), io_uring, and eventfd integration.
 - Comprehensive test suite (38 binaries) and benchmark suite.
 
-[Unreleased]: https://github.com/Seintian/librbipc/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/Seintian/librbipc/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/Seintian/librbipc/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/Seintian/librbipc/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Seintian/librbipc/releases/tag/v2.0.0
 [1.2.0]: https://github.com/Seintian/librbipc/releases/tag/v1.2.0

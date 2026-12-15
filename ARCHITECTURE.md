@@ -28,16 +28,17 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 
 ```txt
 +-------------------------------------------------------------------------+
-|        Shared Memory Segment Layout (ABI v2, RBIPC_CACHE_LINE Aligned)  |
+|        Shared Memory Segment Layout (ABI v3, RBIPC_CACHE_LINE Aligned)  |
 +-------------------------------------------------------------------------+
-| [1] Control Header (rbipc_shm_header_t, 11 * RBIPC_CACHE_LINE = 704 B)  |
-|     - Cache Line  0: Magic, ABI v2, Flags, Layout Geometry, CRC32C      |
+| [1] Control Header (rbipc_shm_header_t, 12 * RBIPC_CACHE_LINE = 768 B)  |
+|     - Cache Line  0: Magic, ABI v3, Flags, Layout Geometry, CRC32C      |
 |     - Cache Lines 1-2: write_ticket (+ spatial prefetcher guard line)   |
 |     - Cache Lines 3-4: read_ticket  (+ spatial prefetcher guard line)   |
 |     - Cache Lines 5-8: futex_seq, futex_waiters, write_futex_seq,       |
 |                        write_waiters (1 isolated cache line each)       |
 |     - Cache Line  9: Compacted Cold Lifecycle & Lease Configuration     |
 |     - Cache Line 10: Telemetry & Crash-Recovery Audit Counters          |
+|     - Cache Line 11: Dedicated Signaling, Wait-Free & UINTR Coordination|
 +-------------------------------------------------------------------------+
 | [2] Slot Descriptor Array (rbipc_slot_t[capacity])                      |
 |     - Exactly RBIPC_CACHE_LINE bytes/slot (64 B or 128 B)               |
@@ -56,15 +57,18 @@ All inter-process state in `librbipc` resides in a single, contiguous shared-mem
 +-------------------------------------------------------------------------+
 ```
 
-### 2.1 The Control Header (`rbipc_shm_header_t`, ABI v2)
+### 2.1 The Control Header (`rbipc_shm_header_t`, ABI v3)
 
-In ABI v2 (`RBIPC_VERSION = 2`), the control header occupies **11 cache lines** (`11 * RBIPC_CACHE_LINE`, i.e., 704 bytes on 64-byte x86-64/ARM64 hosts or 1,408 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
+In ABI v3 (`RBIPC_VERSION = 3`), the control header occupies **12 cache lines** (`12 * RBIPC_CACHE_LINE`, i.e., 768 bytes on 64-byte x86-64/ARM64 hosts or 1,536 bytes on 128-byte Apple/ThunderX/PowerPC hosts) at byte offset 0 of the shared memory region, enforced by compile-time `static_assert` invariants:
 
-- **Cache Line 0 (Static Metadata & Verification)**: Magic (`RBIPC_MAGIC`), ABI version (`2`), mode flags (including `RBIPC_FLAG_SOA`), capacity, mask, aligned slot size, offsets, and hardware CRC32C.
+- **Cache Line 0 (Static Metadata & Verification)**: Magic (`RBIPC_MAGIC`), ABI version (`3`), mode flags (including `RBIPC_FLAG_SOA` and `RBIPC_FLAG_CACHE_REMAP`), capacity, mask, aligned slot size, offsets, and hardware CRC32C.
 - **Cache Lines 1–4 (2×-Line-Separated Monotonic Fast-Path Tickets)**: `write_ticket` (line 1 + spatial guard line 2) and `read_ticket` (line 3 + spatial guard line 4) are separated by `2 * RBIPC_CACHE_LINE` (128 B on x86-64/ARM64) to eliminate Intel L2 adjacent-cache-line spatial prefetcher false sharing. Threads additionally maintain a 4-slot ABA-free thread-local **FastForward shadow bound cache** (`rbipc_io_tls_shadow()`, keyed by monotonic `ring->handle_id`) to eliminate cross-thread false sharing even when sharing one handle.
 - **Cache Lines 5–8 (Isolated Futex Notification Subsystem)**: `futex_seq`, `futex_waiters`, `write_futex_seq`, and `write_waiters` each occupy a dedicated cache line.
 - **Cache Line 9 (Compacted Cold Lifecycle & Configuration)**: Consolidates 5 rarely-mutated fields (`shutdown_flag`, `active_producers`, `active_consumers`, `eventfd_waiters`, `lease_timeout_ns`) onto a single cache line.
 - **Cache Line 10 (Telemetry & Audit Counters)**: `poisoned_slots_count`, `dead_producers_recovered`, `dead_consumers_recovered`, `leases_revoked_count`, and `ticket_holes_healed`.
+- **Cache Line 11 (Dedicated Signaling, Wait-Free & UINTR Coordination)**: Dedicated `eventfd_signaled` (replacing legacy bit-30 overloading on `eventfd_waiters`), `active_help_requests` (replacing legacy `help_slots[0].reserved0` overloading), `uintr_waiter_mask` (64-peer UINTR waiter bitmask), and `uintr_peer_count`.
+
+When `RBIPC_FLAG_CACHE_REMAP` (`RBIPC_MODE_CACHE_REMAP`) is enabled and `capacity >= 2 * (RBIPC_CACHE_LINE / sizeof(uint64_t))`, logical tickets are mapped to physical slot/SoA indices via a bijective bit-rotation (`rbipc_ring_slot_idx` / `rbipc_hdr_slot_idx`) that rotates the low cache-line-index bits into the high bits, placing consecutive tickets on disjoint cache lines in `soa_seqs` to eliminate write-write `HITM` false sharing under single-slot MPMC (`batch=1`) contention.
 
 When `RBIPC_FLAG_SOA` is enabled, two cache-line-aligned contiguous arrays are appended to the metadata region immediately after `slots` (and optional `help_slots`): `_Atomic uint64_t soa_seqs[capacity]` (8 sequences per 64 B cache line) followed by `_Atomic uint32_t soa_lens[capacity]` (16 lengths per 64 B cache line). When paired with `RBIPC_FLAG_TRUSTED`, `soa_seqs` and `soa_lens` become authoritative on the hot path—enabling zero-slot-touch unpacked SoA and single-instruction `_mm256_loadu_si256` / `_mm512_loadu_si512` / `vld1q_u64` SIMD batch scanning. In Zero-Trust + SoA mode, `soa_seqs` is mirrored atomically alongside `slots[idx].sequence` across all I/O and audit crash-recovery paths.
 
@@ -486,7 +490,7 @@ flowchart LR
 
 `librbipc` compiles cleanly with `-Wall -Wextra -Wpedantic -Werror` across **every modern ISO C standard from C99 through the C2y (working C26) draft**, while **always preferring the latest standard supported by the active compiler**. The `Makefile` probes `-std=c2y → -std=c23 → -std=c2x → -std=c17 → -std=c11 → -std=c99` automatically (e.g., Clang 19+ selects `-std=c2y`, GCC 14 selects `-std=c23`, GCC 13 selects `-std=c2x`, legacy toolchains select `-std=c17`/`c11`/`c99`).
 
-Each language and library facility is layered across the namespace-clean public header [include/rbipc.h](include/rbipc.h) (which defines only `RBIPC_*` macros and never includes `<stdatomic.h>` or `<assert.h>`) and internal headers [src/platform/cstd/rbipc_cstd.h](src/platform/cstd/rbipc_cstd.h), [src/platform/cstd/rbipc_attr.h](src/platform/cstd/rbipc_attr.h), and [src/platform/cstd/rbipc_math.h](src/platform/cstd/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v2 shared-memory layout** across all standards:
+Each language and library facility is layered across the namespace-clean public header [include/rbipc.h](include/rbipc.h) (which defines only `RBIPC_*` macros and never includes `<stdatomic.h>` or `<assert.h>`) and internal headers [src/platform/cstd/rbipc_cstd.h](src/platform/cstd/rbipc_cstd.h), [src/platform/cstd/rbipc_attr.h](src/platform/cstd/rbipc_attr.h), and [src/platform/cstd/rbipc_math.h](src/platform/cstd/rbipc_math.h) with zero runtime overhead and **100% binary-identical ABI v3 shared-memory layout** across all standards:
 
 | Facility | C2y (C26 Draft) / C23 | C11 / C17 / Provisional C2x | C99 (GCC / Clang) |
 | :--- | :--- | :--- | :--- |
@@ -523,7 +527,7 @@ An empirical evaluation of threading models was conducted across dedicated compa
 #### ADR-2: Driver/NAPI-Inspired Edge-Coalesced `eventfd` Signaling & Inline Spin Loops
 
 Inspired by Linux kernel NAPI and wireless driver (`iwl_pcie`) interrupt amortization:
-1. **Amortized Edge-Coalesced Reactor Signaling (Not Per-Packet)**: Previously, `rbipc_reactor_signal()` issued a `write(event_fd, &1, 8)` syscall on every commit/release whenever an `eventfd` was attached. Now, bit 30 of `hdr->eventfd_waiters` (`RBIPC_EVENTFD_SIGNALED_BIT = 1U << 30U`, zero ABI v2 geometry change; `rbipc_get_stats()` masks with `RBIPC_EVENTFD_COUNT_MASK`) acts as a lockless edge-coalescing latch. Subsequent commits observe the latched bit via a relaxed load and perform **0 syscalls and 0 atomic RMWs** until the reactor invokes `rbipc_eventfd_drain()`, which drains the descriptor and re-arms the latch with `memory_order_seq_cst` ordering.
+1. **Amortized Edge-Coalesced Reactor Signaling (Not Per-Packet)**: Previously, `rbipc_reactor_signal()` issued a `write(event_fd, &1, 8)` syscall on every commit/release whenever an `eventfd` was attached. In ABI v3, the dedicated Cache Line 11 field `hdr->eventfd_signaled` acts as a lockless edge-coalescing latch (replacing the ABI v2 bit-30 overloading on `hdr->eventfd_waiters`). Subsequent commits observe the latched flag via a relaxed load and perform **0 syscalls and 0 atomic RMWs** until the reactor invokes `rbipc_eventfd_drain()`, which drains the descriptor and re-arms the latch with `memory_order_seq_cst` ordering.
 2. **Spinning vs. Sleeping for Tiny Critical Sections**: A thread context switch costs ~1–5 µs plus cache coldness, whereas a calibrated spin pause costs tens of nanoseconds. `rbipc_io_spin_wait_vacant()` and `rbipc_io_spin_wait_ready()` in `src/io/rbipc_io.c` now inline direct atomic sequence checks (eliminating indirect predicate function-pointer calls on every PAUSE iteration), matching `src/io/rbipc_batch.c`.
 
 #### ADR-3: Layered Directory Architecture & Early-Exit-Safe RAII Scope Guards
@@ -532,7 +536,7 @@ Inspired by Linux kernel NAPI and wireless driver (`iwl_pcie`) interrupt amortiz
 - **`src/platform/cstd/`**: ISO C99–C2y polyfills (`rbipc_cstd.h`), compiler/C23 attributes (`rbipc_attr.h`), checked math/bitops (`rbipc_math.h`), and RAII-style lexical scope guards (`rbipc_scope.h`).
 - **`src/platform/arch/`**: Unified architecture facade (`rbipc_arch.h`) dispatching to `rbipc_arch_x86.h`, `rbipc_arch_arm64.h`, `rbipc_arch_generic.h` (RISC-V/portable), and `rbipc_crc32c_tables.h`.
 - **`src/platform/hw/`**: Runtime hardware topology probing (`rbipc_hardware.{c,h}`).
-- **`src/abi/`**: Versioned shared-memory wire ABI invariants (`rbipc_abi.h`, `rbipc_abi_v2.h`).
+- **`src/abi/`**: Versioned shared-memory wire ABI invariants (`rbipc_abi.h`, `rbipc_abi_v3.h`).
 - **`src/{memory,sync,core,io,ipc,audit}/`**: Cohesive domain layers above the platform and ABI foundation.
 
 `src/platform/cstd/rbipc_scope.h` implements a `for`-init + `__attribute__((cleanup(...)))` hybrid (`RBIPC_SCOPE_GUARD`, `RBIPC_ERRNO_SCOPE`, `RBIPC_FD_GUARD`, and `RBIPC_MPK_WRITE_SCOPE` in `rbipc_mpk.h`) that guarantees cleanup runs on normal exit, `return`, `break`, `continue`, and `goto`, with `.clang-format` `ForEachMacros` support under LLVM 23.

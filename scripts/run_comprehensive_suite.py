@@ -619,7 +619,7 @@ def generate_markdown_report(configs, results, out_path):
         f.write("# Comprehensive Virtual Hardware Topology Benchmark Report\n\n")
         f.write("> **Environment**: Linux x86_64 Host (`Intel Core i5-10400F`) running dynamic kernel topology recognition.\n")
         f.write(f"> **Report Generated**: `{time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}`\n")
-        f.write("> **System Version**: `librbipc 2.1.0` (ABI v2, SoA Layout, Dynamic Cacheline, Invariant TSC, Hardware Spin Calibration, 16K/64K Paging)\n\n")
+        f.write("> **System Version**: `librbipc 3.0.0` (ABI v3, SoA Layout, SCQ Cache_Remap, Dynamic Cacheline, Invariant TSC, Hardware Spin Calibration, 16K/64K Paging)\n\n")
 
         f.write("## 1. Executive Summary & Dynamic Recognition Architecture\n\n")
         f.write("This benchmark suite evaluates `librbipc` across all major hypothetical commercial and enterprise hardware configurations "
