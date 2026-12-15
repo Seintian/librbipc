@@ -6,9 +6,9 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: Phase 14 complete (`6674637`, `c7ffd8d`, plus Phase 14 docs)
-- **Active Phase**: Phase 15 — Comprehensive Test Suite Overhaul & Exhaustive Coverage
-- **Next Uncompleted Iteration**: 15.1 (Test framework & coverage audit)
+- **Last Landed Commit**: Phase 15 complete (`f01c42f`..`4ac56bd`, plus Phase 15 docs)
+- **Active Phase**: All planned phases (`0`–`15`) complete
+- **Next Uncompleted Iteration**: None
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -497,18 +497,23 @@
 
 - [x] **14.1** `fix(batch): add WAIT_FREE cooperative helping and Tier 1 WAITPKG/WFET wait to FAA batch fast path` — Commit: `6674637`
 - [x] **14.2** `refactor(core,platform,test): remove dead ring shadow fields, centralize WAITPKG/WFxT probe caches, and test TLS shadow cache` — Commit: `c7ffd8d`
-- [x] **14.3** `docs: synchronize ARCHITECTURE, README, BENCHMARKS, PROFILING_ANALYSIS, TODO, CHANGELOG, and ROADMAP with Phases 12-14` — Commit: `_pending_`
+- [x] **14.3** `docs: synchronize ARCHITECTURE, README, BENCHMARKS, PROFILING_ANALYSIS, TODO, CHANGELOG, and ROADMAP with Phases 12-14` — Commit: `3af452a`
   - **Local Verification Matrix (GCC 16.2.1 `-std=c2y` & `-std=c99`, Clang 23.1.5 `-std=c2y`)**:
     - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs` (Doxygen 1.18.0 + `postprocess_docs.py`): **0 warnings, 215 HTML pages verified, 0 broken links**.
     - `make CC=gcc test-abi-geometry` (64 B & 128 B): **PASS**; `make CC=clang clean all test`: **PASS**; `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan/UBSan): **PASS**; `make CC=gcc tsan` (TSan): **PASS**.
 
 ---
 
-### Phase 15 — Comprehensive Test Suite Overhaul (Unity-Style Framework & Exhaustive Coverage)
+### Phase 15 — Comprehensive Test Suite Overhaul (ThrowTheSwitch Unity v2.6.1 & Exhaustive Coverage)
 
-- [/] **15.1** Baseline coverage audit (`make coverage`) & modular Unity-style test framework (`tests/framework/rbipc_test.h`)
-- [ ] **15.2** Exhaustive unit tests for Core, Lifecycle, Validation, ABI, Slot, Wait-Free, and Telemetry (every function, return code, failure point)
-- [ ] **15.3** Exhaustive unit tests for I/O, Batch, Abort, SIMD, Reactor, DMA, and `io_uring`
-- [ ] **15.4** Exhaustive unit tests for Memory (SHM, VMem, Stream, MPK/mseal, CXL) and Platform (Math, Scope, Hardware)
-- [ ] **15.5** Exhaustive unit tests for Sync (Futex, Adaptive/HW/ZeroSpin, UINTR), IPC (`SCM_RIGHTS`), PubSub, and Audit/Error/Leases
-- [ ] **15.6** Integration & E2E failure/fault/concurrency/crash/shutdown suites + final coverage & multi-arch/sanitizer verification
+- [x] **15.1** Baseline coverage audit (`74.04%`, 3,266/4,411 lines) & official ThrowTheSwitch Unity v2.6.1 dev-only vendoring (`tests/vendor/unity/`, archived into `build/vendor/libunity.a`, thin `rbipc_test.h` helper layer with `TEST_ASSERT_RC` / `rbipc_strerror()`) — Commits: `f01c42f`, `340533f`, `71994bd`
+- [x] **15.2** Exhaustive Unity unit suite for Core, Lifecycle, Validation, Slot ABA, Wait-Free saturation/reclamation, and Telemetry (`tests/core/test_unit_core_exhaustive.c`) + direct fix for `rbipc_attach_ex()` `role_flags` validation — Commits: `16ec7c9`, `a966fcb`
+- [x] **15.3** Exhaustive Unity unit suite for Single-Slot I/O, Batch, Abort, Packed 4096 guard, Reactor, DMA, and `io_uring` (`tests/io/test_unit_io_exhaustive.c`) — Commit: `a953d05`
+- [x] **15.4** Exhaustive Unity unit suite for Stream, CXL, VMem, MPK, and forked `RBIPC_SIMULATE_*` hardware overrides (`tests/memory/test_unit_memory_exhaustive.c`) — Commit: `070e5ea`
+- [x] **15.5** Exhaustive Unity unit suite for `rbipc_strerror()`, `SCM_RIGHTS` + peer auth, PubSub across all modes, and Audit/Leases (`tests/sync/test_unit_sync_ipc_audit_exhaustive.c`) + direct fix for `rbipc_ipc_recv_fds()` `max_count <= RBIPC_IPC_MAX_FDS` — Commits: `397e51b`, `a966fcb`
+- [x] **15.6** Cross-subsystem Integration & E2E failure-path suite (`tests/integration/test_e2e_comprehensive_matrix.c`: `fork` + `SCM_RIGHTS` + `epoll` + Batch-16 + shutdown, multi-process crash recovery across AoS/Packed/SoA, 2P-2C MPMC across all modes & wait policies) + TSan release/acquire happens-before fix (`7d65d57`) + retroactive No-Workarounds rule in `AGENTS.md`/`SKILL.md` (`7112ec6`) + C99/128B/LTO fixes (`4f8f502`, `c8976a2`, `4ac56bd`) — Commit: `c6356ed`
+  - **Verification Matrix**:
+    - `make coverage`: **74.04% (3,266/4,411) → 78.55% (3,467/4,414)** (+201 executable lines; `rbipc_hardware.c` 55.47% → 75.00%, `rbipc_batch.c` 67.69% → 82.39%, `rbipc_uring.c` 66.67% → 87.88%, `rbipc_audit.c` 87.20% → 90.85%, `rbipc_waitfree.c` 66.82% → 73.27%, `rbipc_simd.c` 66.17% → 73.61%).
+    - `make format-check` (LLVM 23): **0 violations**; `make clang-tidy` (LLVM 23): **0 errors** across 22 TUs; `python3 scripts/inspect_codebase.py`: **99/99 symbols, 0 internal leaks**; `make docs`: **0 warnings, 215 HTML pages, 0 broken links**.
+    - GCC 16 (`-std=c2y` & `-std=c99`), Clang 23 (`-std=c2y`), ASan/UBSan, TSan (0 data races): **44/44 test binaries PASS**.
+    - QEMU Cross-Arch (`librbipc-qemu`): `make qemu-x86-avx512`, `make qemu-arm64` (64 B), `make qemu-arm64-128b` (128 B): **all 3 targets 100% PASS**.

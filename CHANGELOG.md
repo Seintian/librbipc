@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased] - Added
 
-- **Phase 14 Post-Audit Parity, Probe Centralization & Docs Sync (`6674637`, `c7ffd8d`)**:
+- **Phase 15 Comprehensive Test Suite Overhaul & ThrowTheSwitch Unity v2.6.1 (`f01c42f`..`4ac56bd`)**:
+  - **Official ThrowTheSwitch Unity v2.6.1 (Dev-Only Vendored Dependency)**: Vendored MIT-licensed Unity v2.6.1 into `tests/vendor/unity/` (archived into `build/vendor/libunity.a` for selective test linking, keeping `librbipc.so`/`librbipc.a` 100% zero-dependency) with `tests/framework/rbipc_test.h` providing `TEST_ASSERT_RC` (`rbipc_strerror()` diagnostics) and SHM/timing helpers.
+  - **5 Exhaustive Unit, Integration & E2E Suites**: Added `test_unit_core_exhaustive.c`, `test_unit_io_exhaustive.c`, `test_unit_memory_exhaustive.c`, `test_unit_sync_ipc_audit_exhaustive.c`, and `test_e2e_comprehensive_matrix.c` (lifting total `gcov` line coverage from **74.04% → 78.55%**, with `rbipc_batch.c` +14.7%, `rbipc_hardware.c` +19.5%, and `rbipc_uring.c` +21.2%).
+  - **Direct Root-Cause Fixes Uncovered by Exhaustive Testing**: Validated `role_flags` before `shm_open()` in `rbipc_attach_ex()` (`src/core/rbipc_ring.c`), enforced `max_count <= RBIPC_IPC_MAX_FDS` in `rbipc_ipc_recv_fds()` (`src/ipc/rbipc_ipc.c`), and added TSan-tracked release/acquire atomics in `src/io/rbipc_batch.c` & `src/io/rbipc_simd.c` (`7d65d57`, 0 TSan races across 44/44 binaries).
+  - **Agent Governance**: Added the mandatory retroactive & forward **No Workarounds — Only Real, Direct Solutions** rule to `AGENTS.md` and `.agents/skills/librbipc-dev/SKILL.md` (`7112ec6`).
+- **Phase 14 Post-Audit Parity, Probe Centralization & Docs Sync (`6674637`, `c7ffd8d`, `3af452a`)**:
   - **FAA Batch Wait-Path Parity (`6674637`)**: Added `RBIPC_FLAG_WAIT_FREE` cooperative helping and Tier 1 hardware monitor-wait (`WAITPKG`/`WFET`, respecting `RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS` / `RBIPC_HW_WAIT_TIMEOUT_NS`) to the unbounded FAA write-batch fast path in `src/io/rbipc_batch.c`, and re-anchored `wait_t` after partial spin progress.
   - **Dead Handle Shadow Cleanup, Probe Centralization & TLS Shadow Tests (`c7ffd8d`)**: Removed the unused cache-line-aligned `cached_read_ticket`/`cached_write_ticket` fields from `struct rbipc_ring` (saving 128 B / 256 B per handle), centralized `rbipc_cpu_has_waitpkg()` / `rbipc_cpu_has_wfxt()` onto process-wide `RBIPC_INTERNAL` atomic caches in `src/platform/hw/rbipc_hardware.c` (closing `INC-08`), and added monotonic `handle_id` + 4-slot ABA-free TLS shadow eviction coverage in `tests/core/test_unit_abi_geometry.c`.
 - **Phase 13 SLURM Hardware & Benchmark Harness Remediation (`46463ca`, `fee1e86`, `1492e9c`, `834c184`, `35d14c2`)**:
