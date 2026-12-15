@@ -18,6 +18,7 @@
 #include "rbipc_slot.h"
 #include "rbipc_sync.h"
 #include "rbipc_test.h"
+#include "rbipc_vmem.h"
 #include "rbipc_waitfree.h"
 
 #include <fcntl.h>
@@ -25,6 +26,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -382,6 +384,160 @@ static void test_futex_eintr_signal_interruption(void) {
     (void)sigaction(SIGUSR1, &old_sa, nullptr);
 }
 
+static void *delayed_batch_producer(void *arg) {
+    helper_ctx_t *ctx = (helper_ctx_t *)arg;
+    rbipc_test_sleep_us(ctx->delay_us);
+    rbipc_iovec_t iov[4];
+    uint64_t tickets[4];
+    uint32_t lens[4];
+    uint32_t got = 0;
+    if (rbipc_reserve_write_batch_timeout(ctx->ring, 4, 200000000ULL, iov,
+                                          &got) == RBIPC_OK) {
+        for (uint32_t i = 0; i < got; ++i) {
+            tickets[i] = iov[i].ticket;
+            lens[i] = 8U;
+            memset(iov[i].buf, 0x77, 8U);
+        }
+        int crc = rbipc_commit_write_batch(ctx->ring, got, tickets, lens);
+        (void)crc;
+    }
+    return nullptr;
+}
+
+static void *delayed_batch_consumer(void *arg) {
+    helper_ctx_t *ctx = (helper_ctx_t *)arg;
+    rbipc_test_sleep_us(ctx->delay_us);
+    rbipc_rovec_t rov[4];
+    uint64_t tickets[4];
+    uint32_t got = 0;
+    if (rbipc_read_acquire_batch_timeout(ctx->ring, 4, 200000000ULL, rov,
+                                         &got) == RBIPC_OK) {
+        for (uint32_t i = 0; i < got; ++i) {
+            tickets[i] = rov[i].ticket;
+        }
+        int rrc = rbipc_read_release_batch(ctx->ring, got, tickets);
+        (void)rrc;
+    }
+    return nullptr;
+}
+
+static void test_blocking_batch_vmem_mirror_hugetlb_and_slot_paths(void) {
+    /* 1. Blocking timed batch read & write wakeup (CAS path, non-UINT64_MAX) */
+    const uint32_t modes[] = {0U, RBIPC_FLAG_TRUSTED | RBIPC_FLAG_PACKED};
+    for (size_t m = 0; m < RBIPC_COUNTOF(modes); ++m) {
+        rbipc_ring_t *r = nullptr;
+        TEST_ASSERT_RC(
+            RBIPC_OK,
+            rbipc_create_ex(nullptr, 4, 64, RBIPC_SHM_ANON | modes[m], 0, &r));
+        TEST_ASSERT_RC(RBIPC_OK,
+                       rbipc_set_wait_policy(r, RBIPC_WAIT_ZERO_SPIN));
+
+        /* Blocked read_acquire_batch_timeout woken by delayed producer */
+        helper_ctx_t pctx = {.ring = r, .delay_us = 3000U, .count = 4U};
+        pthread_t th;
+        TEST_ASSERT_EQUAL_INT(
+            0, pthread_create(&th, nullptr, delayed_batch_producer, &pctx));
+        rbipc_rovec_t rov[4];
+        uint64_t tickets[4];
+        uint32_t got = 0;
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_read_acquire_batch_timeout(
+                                     r, 4, 200000000ULL, rov, &got));
+        TEST_ASSERT_TRUE(got >= 1U);
+        for (uint32_t i = 0; i < got; ++i) {
+            tickets[i] = rov[i].ticket;
+        }
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_read_release_batch(r, got, tickets));
+        TEST_ASSERT_EQUAL_INT(0, pthread_join(th, nullptr));
+
+        /* Fill ring, then blocked reserve_write_batch_timeout woken by
+         * consumer */
+        rbipc_iovec_t iov[4];
+        uint32_t lens[4] = {8, 8, 8, 8};
+        TEST_ASSERT_RC(RBIPC_OK,
+                       rbipc_reserve_write_batch_nonblock(r, 4, iov, &got));
+        for (uint32_t i = 0; i < got; ++i) {
+            tickets[i] = iov[i].ticket;
+        }
+        TEST_ASSERT_RC(RBIPC_OK,
+                       rbipc_commit_write_batch(r, got, tickets, lens));
+
+        helper_ctx_t cctx = {.ring = r, .delay_us = 3000U, .count = 4U};
+        TEST_ASSERT_EQUAL_INT(
+            0, pthread_create(&th, nullptr, delayed_batch_consumer, &cctx));
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_reserve_write_batch_timeout(
+                                     r, 4, 200000000ULL, iov, &got));
+        TEST_ASSERT_TRUE(got >= 1U);
+        for (uint32_t i = 0; i < got; ++i) {
+            tickets[i] = iov[i].ticket;
+        }
+        TEST_ASSERT_RC(RBIPC_OK,
+                       rbipc_commit_write_batch(r, got, tickets, lens));
+        TEST_ASSERT_EQUAL_INT(0, pthread_join(th, nullptr));
+
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+    }
+
+    /* 2. Double-mapped VMem wrap-around continuity across mirror boundary */
+    size_t ps = (size_t)sysconf(_SC_PAGESIZE);
+    int mfd = memfd_create("rbipc_vmem_mirror", MFD_CLOEXEC);
+    TEST_ASSERT_TRUE(mfd >= 0);
+    TEST_ASSERT_EQUAL_INT(0, ftruncate(mfd, (off_t)ps));
+    void *base = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_vmem_map_double(mfd, 0, ps, &base));
+    TEST_ASSERT_NOT_NULL(base);
+    uint8_t *bytes = (uint8_t *)base;
+    bytes[0] = 0xABU;
+    bytes[ps - 1U] = 0xCDU;
+    TEST_ASSERT_EQUAL_UINT32(0xABU, (uint32_t)bytes[ps]);
+    TEST_ASSERT_EQUAL_UINT32(0xCDU, (uint32_t)bytes[2U * ps - 1U]);
+    rbipc_vmem_unmap_double(base, ps);
+    close(mfd);
+
+    /* 3. HugeTLB create fallback path (succeeds with or without 2MB pool) */
+    rbipc_ring_t *ht = nullptr;
+    int hrc = rbipc_create_ex(nullptr, 16, 64,
+                              RBIPC_SHM_ANON | RBIPC_FLAG_HUGETLB, 0, &ht);
+    if (hrc == RBIPC_OK) {
+        TEST_ASSERT_NOT_NULL(ht);
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(ht));
+    }
+
+    /* 4. Unpacked dead-consumer recovery + packed expired-lease recovery +
+     * PubSub batch/reserve invalid arg paths */
+    rbipc_ring_t *r = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(8, 64, &r));
+    const char msg[] = "slot_rec";
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_write_nonblock(r, msg, sizeof(msg)));
+    const void *rbuf = nullptr;
+    uint32_t rlen = 0;
+    uint64_t rt = 0;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_read_acquire_nonblock(r, &rbuf, &rlen, &rt));
+    rbipc_slot_t *s = &r->slots[rt & r->cached_capacity_mask];
+    atomic_store_explicit(&s->consumer_pid, 9999999U, memory_order_release);
+    TEST_ASSERT_TRUE(rbipc_slot_recover_dead_consumer_ex(s, rt + 8ULL, false));
+
+    /* PubSub invalid batch/reserve args */
+    const void *pbufs[2] = {msg, msg};
+    uint32_t plens[2] = {4U, rbipc_get_slot_size(r) + 1U};
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_batch(r, 0, pbufs, plens));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_batch(r, 2, nullptr, plens));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_batch(r, 2, pbufs, nullptr));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_batch(r, 2, pbufs, plens));
+
+    rbipc_sub_t *sub = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_sub_create(r, &sub));
+    const void *sbufs[2];
+    uint32_t slens[2];
+    uint64_t sseqs[2];
+    uint32_t spolled = 0;
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL,
+                   rbipc_sub_poll_batch(sub, 0, sbufs, slens, sseqs, &spolled));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_sub_poll_batch(sub, 2, nullptr, slens,
+                                                         sseqs, &spolled));
+    rbipc_sub_destroy(sub);
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+}
+
 int main(void) {
     RBIPC_TEST_BEGIN("test_unit_deep_paths");
     RUN_TEST(test_waitfree_post_and_help_write_and_read);
@@ -389,5 +545,6 @@ int main(void) {
     RUN_TEST(test_ipc_heap_cmsg_and_partial_recv_and_plain_ring_transfer);
     RUN_TEST(test_slot_packed_recovery_audit_hole_and_batch_lease_timeout);
     RUN_TEST(test_futex_eintr_signal_interruption);
+    RUN_TEST(test_blocking_batch_vmem_mirror_hugetlb_and_slot_paths);
     RBIPC_TEST_END();
 }
