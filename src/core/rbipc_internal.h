@@ -163,8 +163,9 @@ rbipc_ring_slot_idx(const rbipc_ring_t *ring, uint64_t ticket) {
         const uint32_t entries_per_line =
             (uint32_t)(RBIPC_CACHE_LINE / sizeof(uint64_t));
         const uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
-        return ((raw & (entries_per_line - 1U)) << ring->remap_shift_hi) |
-               (raw >> shift_lo);
+        const uint32_t shift_hi = ring->remap_shift_hi;
+        const uint32_t line_mask = (1U << shift_hi) - 1U;
+        return ((raw & line_mask) << shift_lo) | (raw >> shift_hi);
     }
     return raw;
 }
@@ -183,8 +184,8 @@ rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
         if (cap >= (2U * entries_per_line)) {
             const uint32_t shift_lo = rbipc_ctz_32(entries_per_line);
             const uint32_t shift_hi = rbipc_ctz_32(cap) - shift_lo;
-            return ((raw & (entries_per_line - 1U)) << shift_hi) |
-                   (raw >> shift_lo);
+            const uint32_t line_mask = (1U << shift_hi) - 1U;
+            return ((raw & line_mask) << shift_lo) | (raw >> shift_hi);
         }
     }
     return raw;
