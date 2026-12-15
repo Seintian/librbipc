@@ -617,6 +617,9 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                     return RBIPC_ERR_SHUTDOWN;
                 }
                 uint64_t wait_t = claimed + (uint64_t)ready;
+                if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+                    rbipc_waitfree_cooperative_help(ring);
+                }
                 if (!ring->is_trusted) {
                     rbipc_audit_recover_dead_consumer_range_ex(
                         hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr,
@@ -645,6 +648,43 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                     }
                     if (RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
                         continue;
+                    }
+                    if (claimed + (uint64_t)ready != wait_t) {
+                        continue;
+                    }
+                }
+                if ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
+                    (ring->wait_policy & RBIPC_WAIT_HW_MONITOR)) {
+                    if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
+                        bool is_adapt =
+                            (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                        uint32_t substate = is_adapt ? 1U : 0U;
+                        uint64_t hw_timeout =
+                            is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                     : RBIPC_HW_WAIT_TIMEOUT_NS;
+                        const RBIPC_ATOMIC(uint64_t) *seq_ptr =
+                            rbipc_ring_seq_ptr(
+                                ring, (uint32_t)(wait_t &
+                                                 ring->cached_capacity_mask));
+                        rbipc_batch_hw_pred_ctx_t hw_ctx = {
+                            .hdr = hdr,
+                            .seq_ptr = seq_ptr,
+                            .ticket = wait_t,
+                            .is_packed = ring->is_packed,
+                        };
+                        int hw_rc = rbipc_sync_hardware_wait_substate(
+                            seq_ptr, hw_timeout, rbipc_batch_pred_vacant,
+                            &hw_ctx, substate);
+                        if (hw_rc == RBIPC_OK ||
+                            RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
+                            continue;
+                        }
+                        uint32_t rec = rbipc_batch_scan_vacant(
+                            ring, slots, wait_t, count - ready);
+                        if (rec > 0) {
+                            ready += rec;
+                            continue;
+                        }
                     }
                 }
                 rbipc_sync_register_waiter(&hdr->write_waiters);
