@@ -433,11 +433,6 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                 atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
             rbipc_tls_shadow_t *shadow = rbipc_io_tls_shadow(ring);
             uint64_t rt = shadow->cached_read_ticket;
-            if (RBIPC_UNLIKELY(wt >= rt + (uint64_t)cap)) {
-                rt = atomic_load_explicit(&hdr->read_ticket,
-                                          memory_order_relaxed);
-                shadow->cached_read_ticket = rt;
-            }
 
             if (RBIPC_LIKELY(wt < rt + (uint64_t)cap)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->write_ticket, 1,
@@ -488,13 +483,50 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                 return RBIPC_OK;
             }
 
-            /* Ring is full: wait on oldest unvacant slot */
-            rbipc_slot_t *full_slot = &slots[rbipc_ring_slot_idx(ring, wt)];
-            uint64_t dummy_wt = wt;
-            int rc = rbipc_io_handle_write_backoff(
-                ring, &sync_state, hdr, full_slot, wt, timeout_ns, &dummy_wt);
-            if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-                return rc;
+            /* Shadow cache exhausted (wt >= rt + cap): inspect slot[wt]
+             * directly instead of immediately loading hdr->read_ticket, keeping
+             * hdr->read_ticket exclusive on the consumer core under full-ring
+             * saturation. Only refresh cached_read_ticket when slot[wt + 1] is
+             * also vacant (consumer has drained >= 2 slots ahead). */
+            uint32_t idx = rbipc_ring_slot_idx(ring, wt);
+            rbipc_slot_t *full_slot = &slots[idx];
+            uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                                memory_order_acquire);
+            if (RBIPC_LIKELY(
+                    rbipc_slot_is_vacant_any(seq, wt, ring->is_packed))) {
+                if (cap >= 2U) {
+                    uint32_t next_idx = rbipc_ring_slot_idx(ring, wt + 1);
+                    uint64_t next_seq =
+                        atomic_load_explicit(rbipc_ring_seq_ptr(ring, next_idx),
+                                             memory_order_relaxed);
+                    if (rbipc_slot_is_vacant_any(next_seq, wt + 1,
+                                                 ring->is_packed)) {
+                        shadow->cached_read_ticket = atomic_load_explicit(
+                            &hdr->read_ticket, memory_order_relaxed);
+                    }
+                }
+                if (RBIPC_LIKELY(
+                        rbipc_io_try_claim_write_ticket(hdr, &wt, 1))) {
+                    rbipc_io_complete_write_reservation(ring, full_slot, wt,
+                                                        out_buf, ticket);
+                    return RBIPC_OK;
+                }
+                rbipc_cpu_pause();
+            } else if (rbipc_seq_is_behind_any(seq, wt, ring->is_packed)) {
+                uint64_t dummy_wt = wt;
+                int rc = rbipc_io_handle_write_backoff(ring, &sync_state, hdr,
+                                                       full_slot, wt,
+                                                       timeout_ns, &dummy_wt);
+                if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+                    return rc;
+                }
+                if (cap >= 4U && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+                    rbipc_sync_spin_pause(rbipc_sync_spin_count());
+                    shadow->cached_read_ticket = atomic_load_explicit(
+                        &hdr->read_ticket, memory_order_relaxed);
+                }
+            } else {
+                rbipc_cpu_pause();
             }
         }
     }
@@ -742,11 +774,6 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
 
             rbipc_tls_shadow_t *shadow = rbipc_io_tls_shadow(ring);
             uint64_t wt = shadow->cached_write_ticket;
-            if (RBIPC_UNLIKELY(rt >= wt)) {
-                wt = atomic_load_explicit(&hdr->write_ticket,
-                                          memory_order_relaxed);
-                shadow->cached_write_ticket = wt;
-            }
 
             if (RBIPC_LIKELY(rt < wt)) {
                 uint64_t t = atomic_fetch_add_explicit(&hdr->read_ticket, 1,
@@ -783,13 +810,43 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                     ring, slot, t, seq, out_buf, out_len, ticket);
             }
 
-            /* Ring is empty: wait on current read slot */
-            rbipc_slot_t *empty_slot = &slots[rbipc_ring_slot_idx(ring, rt)];
-            uint64_t dummy_rt = rt;
-            int rc = rbipc_io_handle_read_backoff(
-                ring, &sync_state, hdr, empty_slot, rt, timeout_ns, &dummy_rt);
-            if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-                return rc;
+            /* Shadow cache exhausted (rt >= wt): inspect slot[rt] directly
+             * instead of immediately loading hdr->write_ticket, keeping
+             * hdr->write_ticket exclusive on the producer core under empty-ring
+             * saturation. Only refresh cached_write_ticket when slot[rt + 1] is
+             * also ready (producer is >= 2 slots ahead). */
+            uint32_t idx = rbipc_ring_slot_idx(ring, rt);
+            rbipc_slot_t *empty_slot = &slots[idx];
+            uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
+                                                memory_order_acquire);
+            if (RBIPC_LIKELY(
+                    rbipc_slot_is_ready_any(seq, rt, ring->is_packed))) {
+                if (ring->cached_capacity >= 2U) {
+                    uint32_t next_idx = rbipc_ring_slot_idx(ring, rt + 1);
+                    uint64_t next_seq =
+                        atomic_load_explicit(rbipc_ring_seq_ptr(ring, next_idx),
+                                             memory_order_relaxed);
+                    if (rbipc_slot_is_ready_any(next_seq, rt + 1,
+                                                ring->is_packed)) {
+                        shadow->cached_write_ticket = atomic_load_explicit(
+                            &hdr->write_ticket, memory_order_relaxed);
+                    }
+                }
+                if (RBIPC_LIKELY(rbipc_io_try_claim_read_ticket(hdr, &rt, 1))) {
+                    return rbipc_io_complete_read_acquisition(
+                        ring, empty_slot, rt, seq, out_buf, out_len, ticket);
+                }
+                rbipc_cpu_pause();
+            } else if (rbipc_seq_is_behind_any(seq, rt + 1, ring->is_packed)) {
+                uint64_t dummy_rt = rt;
+                int rc = rbipc_io_handle_read_backoff(ring, &sync_state, hdr,
+                                                      empty_slot, rt,
+                                                      timeout_ns, &dummy_rt);
+                if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+                    return rc;
+                }
+            } else {
+                rbipc_cpu_pause();
             }
         }
     }
