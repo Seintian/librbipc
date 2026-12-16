@@ -123,25 +123,17 @@ static void rbipc_ring_init_header_fields(
  * roles.
  * @details Shared by register (delta=+1) and deregister (delta=-1) paths.
  */
-static void rbipc_ring_adjust_roles(rbipc_shm_header_t *hdr, uint32_t roles,
-                                    int delta) {
+static void rbipc_ring_register_roles(rbipc_shm_header_t *hdr, uint32_t roles) {
     if (!hdr)
         return;
     if (roles & RBIPC_ROLE_PRODUCER) {
-        atomic_fetch_add_explicit(&hdr->active_producers, delta,
+        atomic_fetch_add_explicit(&hdr->active_producers, 1U,
                                   memory_order_relaxed);
     }
     if (roles & RBIPC_ROLE_CONSUMER) {
-        atomic_fetch_add_explicit(&hdr->active_consumers, delta,
+        atomic_fetch_add_explicit(&hdr->active_consumers, 1U,
                                   memory_order_relaxed);
     }
-}
-
-/**
- * @brief Atomically increment participant counters based on active roles.
- */
-static void rbipc_ring_register_roles(rbipc_shm_header_t *hdr, uint32_t roles) {
-    rbipc_ring_adjust_roles(hdr, roles, 1);
 }
 
 /**
@@ -149,7 +141,16 @@ static void rbipc_ring_register_roles(rbipc_shm_header_t *hdr, uint32_t roles) {
  */
 static void rbipc_ring_deregister_roles(rbipc_shm_header_t *hdr,
                                         uint32_t roles) {
-    rbipc_ring_adjust_roles(hdr, roles, -1);
+    if (!hdr)
+        return;
+    if (roles & RBIPC_ROLE_PRODUCER) {
+        atomic_fetch_sub_explicit(&hdr->active_producers, 1U,
+                                  memory_order_relaxed);
+    }
+    if (roles & RBIPC_ROLE_CONSUMER) {
+        atomic_fetch_sub_explicit(&hdr->active_consumers, 1U,
+                                  memory_order_relaxed);
+    }
 }
 
 /**
