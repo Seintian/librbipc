@@ -114,9 +114,14 @@ static void test_cxl_validation_and_file_backed_lifecycle(void) {
         return;
     }
 
-    /* Invalid arguments & disallowed flags (on CLWB-capable hardware) */
-    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_create_cxl(nullptr, 16, 64, 0, &r));
-    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_create_cxl("", 16, 64, 0, &r));
+    /* nullptr dax_path auto-probes RBIPC_CXL_DAX_PATH / /dev/dax0.0 and
+     * returns RBIPC_ERR_NOTSUP when no DAX device is present; empty path fails
+     * open(2) with RBIPC_ERR_SYS. */
+    if (!getenv("RBIPC_CXL_DAX_PATH") && access("/dev/dax0.0", F_OK) != 0) {
+        TEST_ASSERT_RC(RBIPC_ERR_NOTSUP,
+                       rbipc_create_cxl(nullptr, 16, 64, 0, &r));
+    }
+    TEST_ASSERT_RC(RBIPC_ERR_SYS, rbipc_create_cxl("", 16, 64, 0, &r));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_create_cxl("/tmp/rbipc_cxl_null_out",
                                                      16, 64, 0, nullptr));
     TEST_ASSERT_RC(RBIPC_ERR_INVAL,
