@@ -44,8 +44,33 @@ ifeq ($(strip $(CSTD)),)
 endif
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
+
+# Production security & reliability hardening flags (auto-probed per compiler/arch;
+# skipped automatically in sanitizer/coverage builds that override CFLAGS).
+ifeq ($(origin PROD_HARDEN_CFLAGS),undefined)
+  PROD_HARDEN_CFLAGS := $(shell \
+    out=""; \
+    for f in -fstack-protector-strong -fstack-clash-protection -fcf-protection=full; do \
+      if printf 'int rbipc_harden_probe(void){return 0;}\n' | $(CC) -O2 $$f -Werror -c -x c - -o /dev/null >/dev/null 2>&1; then \
+        out="$$out $$f"; \
+      fi; \
+    done; \
+    for lvl in 3 2; do \
+      if printf '#include <string.h>\nint rbipc_fort_probe(char *p){return (int)strlen(p);}\n' | $(CC) -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=$$lvl -Werror -c -x c - -o /dev/null >/dev/null 2>&1; then \
+        out="$$out -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=$$lvl"; break; \
+      fi; \
+    done; \
+    echo "$$out")
+endif
+ifeq ($(origin PROD_HARDEN_LDFLAGS),undefined)
+  PROD_HARDEN_LDFLAGS := $(shell \
+    if printf 'int main(void){return 0;}\n' | $(CC) -Wl,-z,relro,-z,now -Wl,-z,noexecstack -x c - -o /dev/null >/dev/null 2>&1; then \
+      echo "-Wl,-z,relro,-z,now -Wl,-z,noexecstack"; \
+    fi)
+endif
+
 INCLUDE_FLAGS = -Iinclude -Isrc -Isrc/abi -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -Isrc/platform/cstd -Isrc/platform/arch -Isrc/platform/hw
-COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) $(PROD_HARDEN_CFLAGS) -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
@@ -57,7 +82,7 @@ VERSION_PATCH ?= 0
 VERSION ?= $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_PATCH)
 
 VERSION_SCRIPT ?= scripts/librbipc.sym
-SO_LDFLAGS ?= $(LDFLAGS) -Wl,-soname,librbipc.so.$(VERSION_MAJOR) -Wl,--version-script=$(VERSION_SCRIPT)
+SO_LDFLAGS ?= $(LDFLAGS) $(PROD_HARDEN_LDFLAGS) -Wl,-soname,librbipc.so.$(VERSION_MAJOR) -Wl,--version-script=$(VERSION_SCRIPT)
 
 PREFIX ?= /usr/local
 EXEC_PREFIX ?= $(PREFIX)
@@ -93,7 +118,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan sanitize-all install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -117,7 +142,7 @@ $(SHARED_LIB): $(OBJS) $(VERSION_SCRIPT) | $(LIBDIR)
 
 $(UNITY_OBJ): $(UNITY_DIR)/unity.c $(UNITY_DIR)/unity.h $(UNITY_DIR)/unity_internals.h | $(BUILDDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(CSTD) -O2 $(ARCH_FLAGS) -fPIC -DUNITY_SUPPORT_64 -DUNITY_INCLUDE_DOUBLE -I$(UNITY_DIR) -c $< -o $@
+	$(CC) $(CSTD) -O2 $(ARCH_FLAGS) -fPIC $(UNITY_EXTRA_CFLAGS) -DUNITY_SUPPORT_64 -DUNITY_INCLUDE_DOUBLE -I$(UNITY_DIR) -c $< -o $@
 
 $(UNITY_LIB): $(UNITY_OBJ)
 	$(AR) rcs $@ $<
@@ -310,19 +335,57 @@ docs: | $(BUILDDIR)
 		exit 1; \
 	fi
 
-TSAN_WARN_FLAGS := $(shell printf '' | $(CC) -x c -Werror -Wno-error=tsan -fsyntax-only - >/dev/null 2>&1 && echo -Wno-error=tsan)
+# Exhaustive development sanitizer profiles (auto-probed per compiler).
+# Builds ALL library archives/shared objects, tools, benchmarks, Unity harness,
+# and runs ALL tests with -fno-sanitize-recover=all (zero silent UB/races).
+SAN_UBSAN_EXTRA = $(shell \
+  out=""; \
+  for f in -fsanitize=bounds-strict -fsanitize=implicit-conversion,nullability,local-bounds; do \
+    if printf 'int main(void){return 0;}\n' | $(CC) -O1 $$f -x c - -o /dev/null >/dev/null 2>&1; then \
+      out="$$out $$f"; \
+    fi; \
+  done; \
+  echo "$$out")
+
+# Probe whether -fsanitize=pointer-compare is compatible with -fsanitize=undefined
+# (Clang's pointer-overflow check emits synthetic UINTPTR_MAX-N pointer comparisons
+# that falsely trigger its own pointer-compare sanitizer at runtime; GCC is clean).
+SAN_PTR_CMP = $(shell \
+  if printf 'int main(void){char b[16]="kB";volatile int i=0;char *p=b+i;return !(p[0]==107&&p[1]==66&&p[2]==0);}\n' \
+     | $(CC) -O1 -fsanitize=address,pointer-compare,undefined -x c - -o /tmp/rbipc_pcmp_$$$$ >/dev/null 2>&1 \
+     && ASAN_OPTIONS=detect_invalid_pointer_pairs=2 /tmp/rbipc_pcmp_$$$$ >/dev/null 2>&1; then \
+    echo ",pointer-compare"; \
+  fi; \
+  rm -f /tmp/rbipc_pcmp_$$$$)
+
+SAN_UBSAN_BASE = -fsanitize=undefined,bounds,float-divide-by-zero,float-cast-overflow $(SAN_UBSAN_EXTRA) -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-optimize-sibling-calls
+SAN_ASAN_FLAGS = -fsanitize=address,pointer-subtract$(SAN_PTR_CMP) -fsanitize-address-use-after-scope $(SAN_UBSAN_BASE)
+SAN_TSAN_FLAGS = -fsanitize=thread $(SAN_UBSAN_BASE)
 
 tsan:
 	$(MAKE) clean
-	$(MAKE) test RUN_TEST="setarch $$(uname -m) -R" \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror $(TSAN_WARN_FLAGS) -O1 $(ARCH_FLAGS) -g -fsanitize=thread -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
-		LDFLAGS="-fsanitize=thread -pthread -lm"
+	@SAN_FLAGS="$(SAN_TSAN_FLAGS)"; \
+	echo "=== Development TSan+UBSan Build (CC=$(CC)): $$SAN_FLAGS ==="; \
+	TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1" \
+	UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+	$(MAKE) $(STATIC_LIB) $(SHARED_LIB) $(TOOL_BINS) $(BENCH_BINS) test \
+		RUN_TEST="setarch $$(uname -m) -R" \
+		UNITY_EXTRA_CFLAGS="$$SAN_FLAGS" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		LDFLAGS="$$SAN_FLAGS -pthread -lm"
 
 asan:
 	$(MAKE) clean
-	$(MAKE) test \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g -fsanitize=address,undefined -fPIC $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
-		LDFLAGS="-fsanitize=address,undefined -pthread -lm"
+	@SAN_FLAGS="$(SAN_ASAN_FLAGS)"; \
+	echo "=== Development ASan+LSan+UBSan Build (CC=$(CC)): $$SAN_FLAGS ==="; \
+	ASAN_OPTIONS="detect_leaks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:detect_invalid_pointer_pairs=2:halt_on_error=1" \
+	UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+	$(MAKE) $(STATIC_LIB) $(SHARED_LIB) $(TOOL_BINS) $(BENCH_BINS) test \
+		UNITY_EXTRA_CFLAGS="$$SAN_FLAGS" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		LDFLAGS="$$SAN_FLAGS -pthread -lm"
+
+sanitize-all: asan tsan
 
 # Docker targets: run build/test inside the CI-matching image (ubuntu:24.04,
 # gcc 13.3.0) as the invoking user. scripts/docker_build.sh maps the container
