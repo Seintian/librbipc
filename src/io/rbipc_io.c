@@ -196,21 +196,24 @@ RBIPC_INLINE bool rbipc_io_spin_wait_vacant(const rbipc_shm_header_t *hdr,
 /**
  * @brief Executes an inline adaptive user-space spin-wait loop for slot
  *        readiness without indirect predicate-call overhead.
+ * @return Number of spin iterations executed (1..budget) if ready/shutdown,
+ *         or 0 if the spin budget expired without readiness.
  */
-RBIPC_INLINE bool rbipc_io_spin_wait_ready(const rbipc_shm_header_t *hdr,
-                                           const RBIPC_ATOMIC(uint64_t) *
-                                               seq_ptr,
-                                           uint64_t ticket, bool is_packed) {
+RBIPC_INLINE uint32_t rbipc_io_spin_wait_ready(const rbipc_shm_header_t *hdr,
+                                               const RBIPC_ATOMIC(uint64_t) *
+                                                   seq_ptr,
+                                               uint64_t ticket,
+                                               bool is_packed) {
     uint32_t budget = rbipc_sync_spin_count();
     for (uint32_t spin = 0; spin < budget; ++spin) {
         rbipc_cpu_pause();
         uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
         if (rbipc_slot_is_ready_any(seq, ticket, is_packed) ||
             rbipc_ring_is_shutdown(hdr)) {
-            return true;
+            return spin + 1U;
         }
     }
-    return false;
+    return 0U;
 }
 
 /**
@@ -318,10 +321,14 @@ static int rbipc_io_handle_write_backoff(
  * @brief Handle backoff progression and futex suspension when reader encounters
  * empty ring.
  */
-static int rbipc_io_handle_read_backoff(
+static int rbipc_io_handle_read_backoff_ex(
     rbipc_ring_t *ring, rbipc_sync_state_t *RBIPC_RESTRICT sync_state,
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t t,
-    uint64_t timeout_ns, uint64_t *RBIPC_RESTRICT out_next_t) {
+    uint64_t timeout_ns, uint64_t *RBIPC_RESTRICT out_next_t,
+    bool *RBIPC_RESTRICT out_short_chase) {
+    if (out_short_chase) {
+        *out_short_chase = false;
+    }
     if (RBIPC_UNLIKELY(timeout_ns == 0)) {
         return RBIPC_ERR_EMPTY;
     }
@@ -350,7 +357,12 @@ static int rbipc_io_handle_read_backoff(
 
     /* Phase 1: Micro-spin if adaptive wait policy is configured */
     if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
-        if (rbipc_io_spin_wait_ready(hdr, seq_ptr, t, ring->is_packed)) {
+        uint32_t spins =
+            rbipc_io_spin_wait_ready(hdr, seq_ptr, t, ring->is_packed);
+        if (spins > 0U) {
+            if (out_short_chase && spins <= 8U) {
+                *out_short_chase = true;
+            }
             *out_next_t =
                 atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
             return RBIPC_OK;
@@ -395,6 +407,14 @@ static int rbipc_io_handle_read_backoff(
 
     *out_next_t = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
     return RBIPC_OK;
+}
+
+static int rbipc_io_handle_read_backoff(
+    rbipc_ring_t *ring, rbipc_sync_state_t *RBIPC_RESTRICT sync_state,
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t t,
+    uint64_t timeout_ns, uint64_t *RBIPC_RESTRICT out_next_t) {
+    return rbipc_io_handle_read_backoff_ex(ring, sync_state, hdr, slot, t,
+                                           timeout_ns, out_next_t, nullptr);
 }
 
 /* ============================================================================
@@ -839,11 +859,29 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 rbipc_cpu_pause();
             } else if (rbipc_seq_is_behind_any(seq, rt + 1, ring->is_packed)) {
                 uint64_t dummy_rt = rt;
-                int rc = rbipc_io_handle_read_backoff(ring, &sync_state, hdr,
-                                                      empty_slot, rt,
-                                                      timeout_ns, &dummy_rt);
+                bool short_chase = false;
+                int rc = rbipc_io_handle_read_backoff_ex(
+                    ring, &sync_state, hdr, empty_slot, rt, timeout_ns,
+                    &dummy_rt, &short_chase);
                 if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
                     return rc;
+                }
+                /* Streaming empty-ring hysteresis: only when the consumer
+                 * repeatedly catches the producer mid-commit (2+ consecutive
+                 * ultra-short spin wakeups <= 8 PAUSEs) yield a brief, bounded
+                 * pure-CPU window (~1 us) so the producer builds a mini-batch
+                 * uncontended. Ping-pong and idle wakeups never trigger this
+                 * path (0 ns latency overhead). */
+                if (short_chase && ring->cached_capacity >= 4U &&
+                    (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+                    if (++shadow->read_chase_streak >= 2U) {
+                        shadow->read_chase_streak = 0U;
+                        rbipc_sync_spin_pause(rbipc_sync_spin_count());
+                        shadow->cached_write_ticket = atomic_load_explicit(
+                            &hdr->write_ticket, memory_order_relaxed);
+                    }
+                } else {
+                    shadow->read_chase_streak = 0U;
                 }
             } else {
                 rbipc_cpu_pause();

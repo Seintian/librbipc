@@ -25,6 +25,8 @@ typedef struct {
     uint64_t handle_id;
     uint64_t cached_read_ticket;
     uint64_t cached_write_ticket;
+    uint32_t read_chase_streak;
+    uint32_t pad;
 } rbipc_tls_shadow_t;
 
 #define RBIPC_TLS_SHADOW_SLOTS 4U
@@ -38,6 +40,7 @@ RBIPC_INLINE rbipc_tls_shadow_t *rbipc_io_tls_shadow(const rbipc_ring_t *ring) {
         entry->handle_id = hid;
         entry->cached_read_ticket = 0ULL;
         entry->cached_write_ticket = 0ULL;
+        entry->read_chase_streak = 0U;
     }
     return entry;
 }
