@@ -29,14 +29,17 @@ benchmarks/results/
 │   ├── isolated_benchmark.json                # Standalone isolated harness
 │   ├── perf_c2c_batch.txt                     # Linux perf c2c cache-to-cache trace (batch)
 │   ├── perf_c2c_competitors.txt               # Linux perf c2c cache-to-cache trace (competitors)
+│   ├── v3_matrix.json                         # v3.0.0 AoS vs SOA vs SOA+REMAP matrix (i5-6300U AC)
 │   └── zero_spin_optimized.json               # Streaming, ping-pong, batching, payload scaling, MPMC
-└── laptop_powersave/                          # Intel Core i5-6300U (2C/4T, Battery Power-Save Mode)
-    ├── bench_crc32c.json                      # CRC32C under battery governor
-    ├── competitors_benchmark.json             # 5-transport comparison under battery governor
-    ├── deep_dive_features.json                # Feature suite under battery governor
-    ├── hardware_throttling_telemetry.json     # Thermal/frequency throttling trace
-    ├── idle_strategies_benchmark.json         # Idle wait strategies under battery governor
-    └── zero_spin_optimized.json               # Streaming, ping-pong, batching, MPMC under battery governor
+├── laptop_powersave/                          # Intel Core i5-6300U (2C/4T, Battery Power-Save Mode)
+│   ├── bench_crc32c.json                      # CRC32C under battery governor
+│   ├── competitors_benchmark.json             # 5-transport comparison under battery governor
+│   ├── deep_dive_features.json                # Feature suite under battery governor
+│   ├── hardware_throttling_telemetry.json     # Thermal/frequency throttling trace
+│   ├── idle_strategies_benchmark.json         # Idle wait strategies under battery governor
+│   └── zero_spin_optimized.json               # Streaming, ping-pong, batching, MPMC under battery governor
+└── slurm_i9_14900/                            # Intel Core i9-14900 (24C/32T, 8 pinned non-SMT P-cores)
+    └── v3_matrix.json                         # v3.0.0 AoS vs SOA vs SOA+REMAP 1P-1C/2P-2C/4P-4C matrix
 ```
 
 ---
@@ -57,8 +60,14 @@ benchmarks/results/
 - **Power State:** Plugged in (`AC/online = 1`); 2× thread oversubscription on 4P-4C (8 threads on 4 logical CPUs).
 
 ### Profile: `laptop_powersave`
-- **CPU Model / Topology:** Intel Core i5-6300U (2C/4T), Linux `7.2.9-2-cachyos` x86_64
+- **CPU Model / Topology:** Intel Core i5-6300U (2C/4T), Linux `7.2.9-2-cachyos` / `7.3.6-1-cachyos` x86_64
 - **Power State:** Battery power (`AC/online = 0`), power-saving frequency governor active.
+
+### Profile: `slurm_i9_14900`
+- **CPU Model:** Intel Core i9-14900 (Raptor Lake, 24 Physical Cores / 32 Logical Threads; 8 non-SMT P-cores `0,2,4,6,8,10,12,14` allocated per run)
+- **Caches:** 896 KiB L1d (24 instances), 32 MiB L2 (12 instances), 36 MiB shared L3
+- **OS & Kernel:** Linux `6.1.184-1.el9.elrepo.x86_64`, GCC `11.5.0`
+- **Hardware Features Active:** Real Intel `WAITPKG` (`UMONITOR`/`UMWAIT`), `PKU`/`OSPKE` (MPK), `CLWB`, `io_uring`, `sys_futex_waitv`.
 
 ---
 

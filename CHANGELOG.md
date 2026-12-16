@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Exhaustive Dev Sanitizers & Production Hardening (`6430972`, `05a0021`, `256a8ec`, `337ccf7`)**:
+  - Centralized `RBIPC_TSAN_ENABLED` and `rbipc_thread_fence()` in `src/platform/cstd/rbipc_cstd.h` (eliminating global `-Wno-error=tsan` from `Makefile`) and fixed `RBIPC_BATCH_SEQ_STORE_ORDER` in `rbipc_batch_release_slots()`.
+  - Fixed signed-to-unsigned implicit conversion in `rbipc_ring_register_roles()` / `rbipc_ring_deregister_roles()` caught by Clang `-fsanitize=implicit-conversion`.
+  - Upgraded `make asan`, `make tsan`, and `make sanitize-all` to instrument all modules, `.a`/`.so`, tools, benchmarks, Unity, and all 45 tests with `-fno-sanitize-recover=all` + compiler-probed extras; enabled auto-probed production hardening (`-fstack-protector-strong`, `-fstack-clash-protection`, `-fcf-protection=full`, `_FORTIFY_SOURCE=3`, Full RELRO `-Wl,-z,relro,-z,now`, NX stack) on `make all`.
+  - Refreshed `v3.0.0` empirical benchmark datasets & documentation across both the 2-core Skylake laptop (`benchmarks/results/laptop/v3_matrix.json`, up to **74.07 Mops/s** Batch-32 SOA) and 24-core Raptor Lake `i9-14900` (`benchmarks/results/slurm_i9_14900/v3_matrix.json`, up to **214.64 Mops/s** 2P-2C / **201.15 Mops/s** 4P-4C Batch-32 SOA and **+15.6%–23.9%** MPMC `Cache_Remap` speedup).
+
 ## [3.0.0] - 2026-12-15
 
 > **Breaking ABI / Wire-Protocol Release**: `v3.0.0` upgrades the shared-memory wire protocol from ABI v2 to **ABI v3** (`RBIPC_VERSION = 3`, 12-cache-line control header `12 * RBIPC_CACHE_LINE` = 768 B on 64 B hosts / 1,536 B on 128 B hosts) and bumps the shared library SONAME to **`librbipc.so.3`** (`LIBRBIPC_3.0`, **100/100** exported symbols). Processes attaching to the same live shared-memory ring must all use `librbipc >= 3.0.0`.
@@ -292,7 +298,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Comprehensive test suite (38 binaries) and benchmark suite.
 
 [Unreleased]: https://github.com/Seintian/librbipc/compare/v3.0.0...HEAD
-[3.0.0]: https://github.com/Seintian/librbipc/compare/v2.1.0...v3.0.0
+[3.0.0]: https://github.com/Seintian/librbipc/compare/v2.0.0...v3.0.0
 [2.1.0]: https://github.com/Seintian/librbipc/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Seintian/librbipc/releases/tag/v2.0.0
 [1.2.0]: https://github.com/Seintian/librbipc/releases/tag/v1.2.0

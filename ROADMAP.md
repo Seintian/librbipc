@@ -6,8 +6,8 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: `v2.1.0` release preparation complete (Phases `0`–`15` + `2.1.0` version bump)
-- **Active Phase**: All planned phases (`0`–`15`) complete; ready for `v2.1.0` tag
+- **Last Landed Commit**: `v3.0.0` published on GitHub (SHM ABI v3, SCQ `Cache_Remap`, Linux UINTR, exhaustive dev sanitizers, production hardening, 13/13 CI green, dual-host Laptop + `i9-14900` benchmarks)
+- **Active Phase**: All planned phases (`0`–`16`) complete on `v3.0.0` (100/100 ABI symbols, 45/45 test binaries)
 - **Next Uncompleted Iteration**: None
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)

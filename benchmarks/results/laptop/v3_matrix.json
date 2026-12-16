@@ -1,0 +1,157 @@
+{
+  "version": "3.0.0",
+  "host": "Intel Core i5-6300U (2C/4T Skylake)",
+  "governor": "performance",
+  "kernel": "7.3.6-1-cachyos",
+  "compiler": "gcc (GCC) 16.2.1 20261122",
+  "flags": "-std=c2y -O3 -march=native -flto=auto + production hardening",
+  "ring_capacity": 2048,
+  "slot_size": 128,
+  "wait_policy": "RBIPC_WAIT_ADAPTIVE",
+  "results": [
+    {
+      "workload": "Ptr-8B",
+      "topology": "1P-1C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 25.37,
+      "ns_per_op": 39.42
+    },
+    {
+      "workload": "Ptr-8B",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 13.71,
+      "ns_per_op": 72.94
+    },
+    {
+      "workload": "Ptr-8B",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 1000000,
+      "mops": 20.49,
+      "ns_per_op": 48.8
+    },
+    {
+      "workload": "Ptr-8B",
+      "topology": "2P-2C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 500000,
+      "mops": 10.72,
+      "ns_per_op": 93.28
+    },
+    {
+      "workload": "Ptr-8B",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 500000,
+      "mops": 9.81,
+      "ns_per_op": 101.94
+    },
+    {
+      "workload": "Ptr-8B",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 500000,
+      "mops": 11.06,
+      "ns_per_op": 90.42
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "1P-1C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 16.97,
+      "ns_per_op": 58.93
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 14.71,
+      "ns_per_op": 67.98
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 1000000,
+      "mops": 14.59,
+      "ns_per_op": 68.54
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "2P-2C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 500000,
+      "mops": 10.14,
+      "ns_per_op": 98.62
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 500000,
+      "mops": 12.43,
+      "ns_per_op": 80.45
+    },
+    {
+      "workload": "Copy-64B",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 500000,
+      "mops": 9.39,
+      "ns_per_op": 106.5
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "1P-1C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 2000000,
+      "mops": 61.04,
+      "ns_per_op": 16.38
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 2000000,
+      "mops": 74.07,
+      "ns_per_op": 13.5
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "1P-1C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 2000000,
+      "mops": 48.8,
+      "ns_per_op": 20.49
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "2P-2C",
+      "mode": "AoS_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 61.59,
+      "ns_per_op": 16.24
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed",
+      "iters": 1000000,
+      "mops": 67.36,
+      "ns_per_op": 14.85
+    },
+    {
+      "workload": "Batch-32",
+      "topology": "2P-2C",
+      "mode": "SOA_Trusted_Packed_Remap",
+      "iters": 1000000,
+      "mops": 55.4,
+      "ns_per_op": 18.05
+    }
+  ]
+}

@@ -4,9 +4,9 @@
 > [`AGENTS.md`](AGENTS.md) and [`ROADMAP.md`](ROADMAP.md), and run
 > `git status -s && git log --oneline -n 5`. Every change MUST land in atomic
 > conventional commits gated by the full pre-/post-iteration verification suite
-> (GCC/Clang, C99–C2y, ASan/UBSan, TSan, `clang-tidy`, LLVM 23 `clang-format`,
-> `scripts/inspect_codebase.py` 99/99 ABI parity, Docker/musl/Fedora matrices,
-> and `bin/bench_librbipc_isolated`).
+> (GCC/Clang, C99–C2y, exhaustive ASan/LSan/UBSan/TSan via `make sanitize-all`,
+> `clang-tidy`, LLVM 23 `clang-format`, `scripts/inspect_codebase.py` 100/100
+> ABI parity, Docker/musl/Fedora matrices, and `bin/bench_librbipc_isolated`).
 
 ---
 
