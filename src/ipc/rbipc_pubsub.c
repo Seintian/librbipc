@@ -63,7 +63,7 @@ RBIPC_INLINE void rbipc_pubsub_mark_in_progress(rbipc_ring_t *ring,
     /* Seqlock Store-Store barrier: ensure the in-progress sequence marker is
      * globally visible before subsequent payload writes on weak architectures
      * (ARM64/RISC-V). */
-    atomic_thread_fence(memory_order_release);
+    rbipc_thread_fence(memory_order_release);
 }
 
 /**
@@ -629,7 +629,7 @@ bool rbipc_sub_validate(const rbipc_sub_t *sub, uint64_t seq) {
     }
     const rbipc_ring_t *ring = sub->ring;
     uint32_t idx = rbipc_ring_slot_idx(ring, seq);
-    atomic_thread_fence(memory_order_acquire);
+    rbipc_thread_fence(memory_order_acquire);
     uint64_t cur = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
                                         memory_order_acquire);
     return rbipc_slot_is_ready_any(cur, seq, ring->is_packed);

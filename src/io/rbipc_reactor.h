@@ -83,7 +83,7 @@ RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
         /* Dekker Store-Load fence between slot->sequence publication and
          * checking the NAPI coalescing latch so a concurrent drain() cannot
          * miss an edge wakeup. */
-        atomic_thread_fence(memory_order_seq_cst);
+        rbipc_thread_fence(memory_order_seq_cst);
         if (atomic_load_explicit(&ring->hdr->eventfd_waiters,
                                  memory_order_relaxed) > 0U &&
             atomic_load_explicit(&ring->hdr->eventfd_signaled,

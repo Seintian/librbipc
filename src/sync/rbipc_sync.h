@@ -123,7 +123,7 @@ RBIPC_INLINE void rbipc_sync_fast_wake_fence(void) {
     if (RBIPC_LIKELY(rbipc_sync_has_asymmetric_barrier())) {
         atomic_signal_fence(memory_order_seq_cst);
     } else {
-        atomic_thread_fence(memory_order_seq_cst);
+        rbipc_thread_fence(memory_order_seq_cst);
     }
 }
 

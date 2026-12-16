@@ -139,7 +139,7 @@ void rbipc_sync_asymmetric_barrier(void) {
         }
     }
 #endif
-    atomic_thread_fence(memory_order_seq_cst);
+    rbipc_thread_fence(memory_order_seq_cst);
 }
 
 /**

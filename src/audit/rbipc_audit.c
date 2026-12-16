@@ -115,7 +115,7 @@ RBIPC_INLINE bool rbipc_audit_poison_slot(rbipc_shm_header_t *hdr,
     atomic_fetch_add_explicit(&hdr->poisoned_slots_count, 1,
                               memory_order_relaxed);
     atomic_fetch_add_explicit(recovery_counter, 1, memory_order_relaxed);
-    atomic_thread_fence(memory_order_seq_cst);
+    rbipc_thread_fence(memory_order_seq_cst);
     rbipc_sync_wake_all(&hdr->futex_seq, &hdr->futex_waiters);
     return true;
 }
@@ -197,7 +197,7 @@ RBIPC_INLINE void rbipc_audit_wake_write_waiters(rbipc_shm_header_t *hdr,
                                                  RBIPC_ATOMIC(uint64_t) *
                                                      counter) {
     atomic_fetch_add_explicit(counter, 1, memory_order_relaxed);
-    atomic_thread_fence(memory_order_seq_cst);
+    rbipc_thread_fence(memory_order_seq_cst);
     rbipc_sync_wake_all(&hdr->write_futex_seq, &hdr->write_waiters);
 }
 
@@ -348,7 +348,7 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
         atomic_fetch_add_explicit(&hdr->leases_revoked_count,
                                   (uint64_t)revoked_count,
                                   memory_order_relaxed);
-        atomic_thread_fence(memory_order_seq_cst);
+        rbipc_thread_fence(memory_order_seq_cst);
         rbipc_sync_wake_all(&hdr->write_futex_seq, &hdr->write_waiters);
     }
     return revoked_count;

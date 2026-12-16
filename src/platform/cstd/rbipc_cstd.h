@@ -130,6 +130,44 @@ typedef enum rbipc_memory_order {
 #endif /* RBIPC_CSTD_C23 / C11 / C99 */
 
 /**
+ * @def RBIPC_TSAN_ENABLED
+ * @brief Non-zero when compiled under ThreadSanitizer (GCC or Clang).
+ */
+#if defined(__SANITIZE_THREAD__)
+#define RBIPC_TSAN_ENABLED 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RBIPC_TSAN_ENABLED 1
+#else
+#define RBIPC_TSAN_ENABLED 0
+#endif
+#else
+#define RBIPC_TSAN_ENABLED 0
+#endif
+
+/**
+ * @brief Portable standalone memory fence with localized GCC `-Wtsan` scoping.
+ *
+ * @details Genuine Dekker Store-Load (`memory_order_seq_cst`) and seqlock
+ *          fences between distinct atomic objects require ISO C
+ *          `atomic_thread_fence()`. GCC emits `-Wtsan` on standalone fences
+ *          under `-fsanitize=thread` (whereas Clang compiles them silently);
+ *          localizing the pragma strictly to this single helper preserves
+ *          global `-Werror` / `-Werror=tsan` across the entire codebase with
+ *          zero compiler-specific warning-suppression flags in the Makefile.
+ */
+static inline void rbipc_thread_fence(memory_order mo) {
+#if defined(__GNUC__) && !defined(__clang__) && RBIPC_TSAN_ENABLED
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wtsan"
+    atomic_thread_fence(mo);
+#pragma GCC diagnostic pop
+#else
+    atomic_thread_fence(mo);
+#endif
+}
+
+/**
  * @def RBIPC_COUNTOF(arr)
  * @brief Layered compile-time array element count: ISO C2y `<stdcountof.h>`
  * `countof(arr)` (N3369) -> classic `sizeof(arr) / sizeof((arr)[0])`.

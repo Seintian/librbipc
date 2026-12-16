@@ -500,18 +500,6 @@ static uint32_t rbipc_simd_scan_soa_scalar(const RBIPC_ATOMIC(uint64_t) * seqs,
     return avail;
 }
 
-#if defined(__SANITIZE_THREAD__)
-#define RBIPC_TSAN_ENABLED 1
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define RBIPC_TSAN_ENABLED 1
-#else
-#define RBIPC_TSAN_ENABLED 0
-#endif
-#else
-#define RBIPC_TSAN_ENABLED 0
-#endif
-
 #if defined(__x86_64__) || defined(_M_X64)
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
@@ -564,13 +552,13 @@ __attribute__((target("avx512f"))) static uint32_t rbipc_simd_scan_soa_avx512(
         } else {
             uint32_t total = avail + rbipc_ctz_32(((uint32_t)(~match)) & 0xFFU);
             if (total > 0U) {
-                atomic_thread_fence(memory_order_acquire);
+                rbipc_thread_fence(memory_order_acquire);
             }
             return total;
         }
     }
     if (avail > 0U) {
-        atomic_thread_fence(memory_order_acquire);
+        rbipc_thread_fence(memory_order_acquire);
     }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
@@ -621,13 +609,13 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
         } else {
             uint32_t total = avail + rbipc_ctz_32((~match) & 0x0FU);
             if (total > 0U) {
-                atomic_thread_fence(memory_order_acquire);
+                rbipc_thread_fence(memory_order_acquire);
             }
             return total;
         }
     }
     if (avail > 0U) {
-        atomic_thread_fence(memory_order_acquire);
+        rbipc_thread_fence(memory_order_acquire);
     }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,
@@ -666,18 +654,18 @@ static uint32_t rbipc_simd_scan_soa_neon(const RBIPC_ATOMIC(uint64_t) * seqs,
         uint64x2_t cmp = vceqq_u64(vseq, vtgt);
         if (vgetq_lane_u64(cmp, 0) == 0) {
             if (avail > 0U) {
-                atomic_thread_fence(memory_order_acquire);
+                rbipc_thread_fence(memory_order_acquire);
             }
             return avail;
         }
         if (vgetq_lane_u64(cmp, 1) == 0) {
-            atomic_thread_fence(memory_order_acquire);
+            rbipc_thread_fence(memory_order_acquire);
             return avail + 1;
         }
         avail += 2;
     }
     if (avail > 0U) {
-        atomic_thread_fence(memory_order_acquire);
+        rbipc_thread_fence(memory_order_acquire);
     }
     if (avail < count) {
         avail += rbipc_simd_scan_soa_scalar(seqs, mask, t + avail,

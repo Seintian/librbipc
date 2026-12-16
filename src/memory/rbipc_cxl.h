@@ -140,7 +140,7 @@ static inline void rbipc_clwb_fence(void) {
 #elif defined(__aarch64__)
     __asm__ volatile("dsb sy" ::: "memory");
 #else
-    atomic_thread_fence(memory_order_seq_cst);
+    rbipc_thread_fence(memory_order_seq_cst);
 #endif
 }
 
