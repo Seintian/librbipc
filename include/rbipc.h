@@ -1895,6 +1895,57 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write_batch(
     const uint32_t *RBIPC_RESTRICT lens);
 
 /**
+ * @brief Commit a batch of previously reserved slots directly from @ref
+ * rbipc_iovec_t descriptors.
+ *
+ * @details Ergonomic zero-boilerplate sibling of @ref rbipc_commit_write_batch
+ * that reads each slot's @c ticket and written byte length (@c max_len)
+ * directly from the @p iovecs array populated by @ref
+ * rbipc_reserve_write_batch (eliminating auxiliary @c tickets[] and @c lens[]
+ * stack arrays and copy loops). Callers writing fewer bytes than the slot
+ * capacity simply update @c iovecs[i].max_len before calling this function.
+ *
+ * @param[in,out] ring   Ring buffer handle.
+ * @param[in]     count  Number of slots to commit.
+ * @param[in]     iovecs Array of at least @p count reserved descriptors.
+ *
+ * @return @ref RBIPC_OK on success.
+ * @retval RBIPC_ERR_INVAL if arguments are null, @p count is zero, or any
+ *         descriptor length exceeds the maximum allowed payload size.
+ *
+ * @see rbipc_reserve_write_batch
+ * @see rbipc_abort_write_batch
+ */
+RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write_iovecs(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+    const rbipc_iovec_t *RBIPC_RESTRICT iovecs);
+
+/**
+ * @brief Abort (poison) a batch of previously reserved slots directly from
+ * @ref rbipc_iovec_t descriptors.
+ *
+ * @details Safely poisons @p count reserved slots (for example, the uncommitted
+ * tail of a partially populated batch) so consumers never stall on a missing
+ * sequence number. Emits a single coalesced CXL fence, MPK write-deny, futex
+ * wake, and reactor signal for the entire batch.
+ *
+ * @param[in,out] ring   Ring buffer handle.
+ * @param[in]     count  Number of reserved slots to abort.
+ * @param[in]     iovecs Array of at least @p count reserved descriptors.
+ *
+ * @return @ref RBIPC_OK if every slot in the batch was aborted.
+ * @retval RBIPC_ERR_INVAL if arguments are null or @p count is zero.
+ * @retval RBIPC_ERR_BUSY  if one or more slots were already committed or
+ *         aborted (remaining valid reserved slots are still aborted).
+ *
+ * @see rbipc_reserve_write_batch
+ * @see rbipc_abort_write
+ */
+RBIPC_API RBIPC_COLD RBIPC_LEAF int rbipc_abort_write_batch(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+    const rbipc_iovec_t *RBIPC_RESTRICT iovecs);
+
+/**
  * @brief Acquire a batch of committed messages for reading (Zero-Copy, B-Queue
  * Batching).
  *
@@ -1983,6 +2034,31 @@ rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
 RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_batch(
     rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
     const uint64_t *RBIPC_RESTRICT tickets);
+
+/**
+ * @brief Release a batch of consumed slots directly from @ref rbipc_rovec_t
+ * descriptors.
+ *
+ * @details Ergonomic zero-boilerplate sibling of @ref rbipc_read_release_batch
+ * that reads each slot's @c ticket directly from the @p rovecs array populated
+ * by @ref rbipc_read_acquire_batch (eliminating auxiliary @c tickets[] arrays
+ * and extraction loops). Handles poisoned slots (@c buf == NULL) seamlessly.
+ *
+ * @param[in,out] ring   Ring buffer handle.
+ * @param[in]     count  Number of slots to release.
+ * @param[in]     rovecs Array of at least @p count acquired descriptors.
+ *
+ * @return @ref RBIPC_OK on success.
+ * @retval RBIPC_ERR_INVAL   if arguments are null or @p count is zero.
+ * @retval RBIPC_ERR_TIMEOUT if one or more slots had their consumer lease
+ *         revoked before release.
+ *
+ * @see rbipc_read_acquire_batch
+ * @see rbipc_read_release_batch
+ */
+RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_rovecs(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+    const rbipc_rovec_t *RBIPC_RESTRICT rovecs);
 
 /**
  * @defgroup rbipc_streaming Streaming & Cache-Bypassing I/O Operations
@@ -2166,6 +2242,16 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_eventfd_drain(
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF uint32_t
 rbipc_get_slot_size(const rbipc_ring_t *ring);
+
+/**
+ * @brief Retrieve configured ring buffer slot capacity (power-of-two slot
+ * count).
+ *
+ * @param[in] ring Pointer to active ring buffer handle.
+ * @return Ring slot capacity, or 0 if @p ring is null.
+ */
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF uint32_t
+rbipc_get_capacity(const rbipc_ring_t *ring);
 
 /**
  * @brief Retrieve underlying shared memory file descriptor.
@@ -2392,6 +2478,20 @@ RBIPC_NODISCARD RBIPC_API bool rbipc_dma_available(void);
  */
 RBIPC_NODISCARD RBIPC_API int rbipc_write_dma(rbipc_ring_t *ring,
                                               const void *buf, size_t len);
+
+/**
+ * @brief Writes payload non-blocking via asynchronous hardware DMA offload
+ * (Intel DSA) or streaming fallback.
+ *
+ * @param[in,out] ring Ring buffer handle.
+ * @param[in]     buf  Source payload buffer.
+ * @param[in]     len  Payload byte count.
+ * @return @ref RBIPC_OK on success, @ref RBIPC_ERR_FULL if ring is full, or
+ *         negative error code on failure.
+ */
+RBIPC_NODISCARD RBIPC_API int rbipc_write_dma_nonblock(rbipc_ring_t *ring,
+                                                       const void *buf,
+                                                       size_t len);
 
 /**
  * @brief Writes payload via asynchronous hardware DMA offload with bounded

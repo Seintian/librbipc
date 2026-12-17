@@ -762,6 +762,11 @@ uint32_t rbipc_get_slot_size(const rbipc_ring_t *ring) {
 }
 
 RBIPC_LEAF
+uint32_t rbipc_get_capacity(const rbipc_ring_t *ring) {
+    return ring ? ring->cached_capacity : 0;
+}
+
+RBIPC_LEAF
 int rbipc_get_fd(const rbipc_ring_t *ring) {
     return ring ? ring->fd : -1;
 }

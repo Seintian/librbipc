@@ -1,12 +1,14 @@
 LIBRBIPC_3.0 {
     global:
         rbipc_abort_write;
+        rbipc_abort_write_batch;
         rbipc_attach;
         rbipc_attach_ex;
         rbipc_attach_fd;
         rbipc_attach_fd_ex;
         rbipc_commit_write;
         rbipc_commit_write_batch;
+        rbipc_commit_write_iovecs;
         rbipc_create;
         rbipc_create_anon;
         rbipc_create_cxl;
@@ -17,6 +19,7 @@ LIBRBIPC_3.0 {
         rbipc_dma_available;
         rbipc_enable_eventfd;
         rbipc_eventfd_drain;
+        rbipc_get_capacity;
         rbipc_get_eventfd;
         rbipc_get_hardware_profile;
         rbipc_get_fd;
@@ -48,6 +51,7 @@ LIBRBIPC_3.0 {
         rbipc_read_nonblock;
         rbipc_read_release;
         rbipc_read_release_batch;
+        rbipc_read_release_rovecs;
         rbipc_read_timeout;
         rbipc_recv_fd;
         rbipc_recv_fd_auth;
@@ -94,6 +98,7 @@ LIBRBIPC_3.0 {
         rbipc_uring_register_ring;
         rbipc_write;
         rbipc_write_dma;
+        rbipc_write_dma_nonblock;
         rbipc_write_dma_timeout;
         rbipc_write_nonblock;
         rbipc_write_stream;

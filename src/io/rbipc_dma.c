@@ -249,6 +249,13 @@ int rbipc_write_dma(rbipc_ring_t *ring, const void *buf, size_t len) {
 }
 
 /**
+ * @brief Performs non-blocking asynchronous hardware DMA payload write.
+ */
+int rbipc_write_dma_nonblock(rbipc_ring_t *ring, const void *buf, size_t len) {
+    return rbipc_write_dma_timeout(ring, buf, len, 0);
+}
+
+/**
  * @brief Performs bounded-timeout asynchronous hardware DMA payload write.
  */
 int rbipc_write_dma_timeout(rbipc_ring_t *ring, const void *buf, size_t len,

@@ -105,6 +105,40 @@ static void test_dma_large_payload(void) {
     rbipc_detach(ring);
 }
 
+static void test_dma_nonblock(void) {
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create_anon(4, 256, &ring);
+    assert(rc == RBIPC_OK);
+    assert(rbipc_get_capacity(ring) == 4);
+
+    char msg[64];
+    memset(msg, 0x5B, sizeof(msg));
+
+    assert(rbipc_write_dma_nonblock(nullptr, msg, sizeof(msg)) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_write_dma_nonblock(ring, nullptr, sizeof(msg)) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_write_dma_nonblock(ring, msg, 0) == RBIPC_ERR_INVAL);
+    assert(rbipc_write_dma_nonblock(ring, msg, 512) == RBIPC_ERR_INVAL);
+
+    for (int i = 0; i < 4; ++i) {
+        msg[0] = (char)i;
+        assert(rbipc_write_dma_nonblock(ring, msg, sizeof(msg)) == RBIPC_OK);
+    }
+    assert(rbipc_write_dma_nonblock(ring, msg, sizeof(msg)) == RBIPC_ERR_FULL);
+
+    char out[64];
+    uint32_t out_len = 0;
+    assert(rbipc_read_nonblock(ring, out, sizeof(out), &out_len) == RBIPC_OK);
+    assert(out_len == sizeof(msg));
+    assert(out[0] == 0);
+
+    msg[0] = 42;
+    assert(rbipc_write_dma_nonblock(ring, msg, sizeof(msg)) == RBIPC_OK);
+
+    rbipc_detach(ring);
+}
+
 int main(void) {
     printf("[test_unit_dma] Running Intel DSA hardware DMA offload tests...\n");
 
@@ -112,6 +146,7 @@ int main(void) {
     test_dma_param_validation();
     test_dma_small_payload();
     test_dma_large_payload();
+    test_dma_nonblock();
 
     printf("[test_unit_dma] All DMA offload tests passed successfully.\n");
     return 0;

@@ -257,11 +257,25 @@ static bool rbipc_batch_validate_lengths(uint32_t max_len, uint32_t count,
     return true;
 }
 
+static bool rbipc_batch_validate_iovec_lengths(
+    uint32_t max_len, uint32_t count,
+    const rbipc_iovec_t *RBIPC_RESTRICT iovecs) {
+    for (uint32_t i = 0; i < count; ++i) {
+        if (RBIPC_UNLIKELY(iovecs[i].max_len > max_len)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /**
- * @brief Commit written payloads across a batch of slots.
+ * @brief Commit written payloads across a batch of slots (compile-time
+ * specialized for either parallel ticket/length arrays or direct @ref
+ * rbipc_iovec_t descriptors).
  */
-static void rbipc_batch_commit_slots(
-    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+RBIPC_INLINE void rbipc_batch_commit_slots_impl(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count, bool from_iovecs,
+    const rbipc_iovec_t *RBIPC_RESTRICT iovecs,
     const uint64_t *RBIPC_RESTRICT tickets,
     const uint32_t *RBIPC_RESTRICT written_lens) {
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
@@ -287,30 +301,36 @@ static void rbipc_batch_commit_slots(
         if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+                uint32_t wlen =
+                    from_iovecs ? iovecs[i].max_len : written_lens[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
-                uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
-                                                  RBIPC_SLOT_COMMITTED);
+                uint64_t packed =
+                    rbipc_slot_pack(ticket + 1, wlen, RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&soa[idx], packed,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else if (RBIPC_UNLIKELY(ring->is_soa)) {
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+                uint32_t wlen =
+                    from_iovecs ? iovecs[i].max_len : written_lens[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
-                uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
-                                                  RBIPC_SLOT_COMMITTED);
+                uint64_t packed =
+                    rbipc_slot_pack(ticket + 1, wlen, RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&slots[idx].sequence, packed,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
                 atomic_store_explicit(&soa[idx], packed, memory_order_release);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+                uint32_t wlen =
+                    from_iovecs ? iovecs[i].max_len : written_lens[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
-                uint64_t packed = rbipc_slot_pack(ticket + 1, written_lens[i],
-                                                  RBIPC_SLOT_COMMITTED);
+                uint64_t packed =
+                    rbipc_slot_pack(ticket + 1, wlen, RBIPC_SLOT_COMMITTED);
                 atomic_store_explicit(&slots[idx].sequence, packed,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }
@@ -320,37 +340,41 @@ static void rbipc_batch_commit_slots(
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
             RBIPC_ATOMIC(uint32_t) *soa_lens = ring->soa_lens;
             for (uint32_t i = 0; i < count; ++i) {
-                uint32_t idx = rbipc_ring_slot_idx(ring, tickets[i]);
-                atomic_store_explicit(&soa_lens[idx], written_lens[i],
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+                uint32_t wlen =
+                    from_iovecs ? iovecs[i].max_len : written_lens[i];
+                uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+                atomic_store_explicit(&soa_lens[idx], wlen,
                                       memory_order_relaxed);
             }
 #if !RBIPC_TSAN_ENABLED
             atomic_thread_fence(memory_order_release);
 #endif
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 atomic_store_explicit(&soa[idx], ticket + 1,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+                uint32_t wlen =
+                    from_iovecs ? iovecs[i].max_len : written_lens[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 rbipc_slot_t *slot = &slots[idx];
-                atomic_store_explicit(&slot->len, written_lens[i],
-                                      memory_order_relaxed);
+                atomic_store_explicit(&slot->len, wlen, memory_order_relaxed);
                 atomic_store_explicit(&slot->sequence, ticket + 1,
                                       memory_order_release);
             }
         }
     } else {
         for (uint32_t i = 0; i < count; ++i) {
-            uint64_t ticket = tickets[i];
+            uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+            uint32_t wlen = from_iovecs ? iovecs[i].max_len : written_lens[i];
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_slot_t *slot = &slots[idx];
-            atomic_store_explicit(&slot->len, written_lens[i],
-                                  memory_order_relaxed);
+            atomic_store_explicit(&slot->len, wlen, memory_order_relaxed);
             atomic_store_explicit(&slot->state, RBIPC_SLOT_COMMITTED,
                                   memory_order_relaxed);
             atomic_store_explicit(&slot->sequence, ticket + 1,
@@ -364,7 +388,8 @@ static void rbipc_batch_commit_slots(
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         for (uint32_t i = 0; i < count; ++i) {
-            uint32_t idx = rbipc_ring_slot_idx(ring, tickets[i]);
+            uint64_t ticket = from_iovecs ? iovecs[i].ticket : tickets[i];
+            uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
                 rbipc_clwb(&ring->soa_lens[idx]);
             }
@@ -388,11 +413,13 @@ RBIPC_INLINE void rbipc_batch_clear_slot_fields(rbipc_slot_t *slot) {
 }
 
 /**
- * @brief Release consumed read slots across a batch.
+ * @brief Release consumed read slots across a batch (compile-time specialized
+ * for either ticket arrays or direct @ref rbipc_rovec_t descriptors).
  */
-static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
-                                     uint32_t count,
-                                     const uint64_t *RBIPC_RESTRICT tickets) {
+RBIPC_INLINE int rbipc_batch_release_slots_impl(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count, bool from_rovecs,
+    const rbipc_rovec_t *RBIPC_RESTRICT rovecs,
+    const uint64_t *RBIPC_RESTRICT tickets) {
     rbipc_shm_header_t *hdr = ring->hdr;
     const uint32_t cap = ring->cached_capacity;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
@@ -416,7 +443,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
@@ -425,7 +452,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
@@ -435,7 +462,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
         }
     } else if (ring->is_packed) {
         for (uint32_t i = 0; i < count; ++i) {
-            uint64_t ticket = tickets[i];
+            uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_slot_t *slot = &slots[idx];
             if (my_pid > 0) {
@@ -470,14 +497,14 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             RBIPC_ATOMIC(uint64_t) *soa = ring->soa_seqs;
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 atomic_store_explicit(&soa[idx], ticket + cap,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }
         } else {
             for (uint32_t i = 0; i < count; ++i) {
-                uint64_t ticket = tickets[i];
+                uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
                 atomic_store_explicit(&slots[idx].sequence, ticket + cap,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
@@ -485,7 +512,7 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
         }
     } else {
         for (uint32_t i = 0; i < count; ++i) {
-            uint64_t ticket = tickets[i];
+            uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_slot_t *slot = &slots[idx];
             if (my_pid > 0) {
@@ -517,7 +544,8 @@ static int rbipc_batch_release_slots(rbipc_ring_t *RBIPC_RESTRICT ring,
 
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         for (uint32_t i = 0; i < count; ++i) {
-            uint32_t idx = rbipc_ring_slot_idx(ring, tickets[i]);
+            uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
+            uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
             if (ring->is_soa && !ring->is_trusted) {
                 rbipc_clwb(&ring->soa_seqs[idx]);
@@ -907,28 +935,9 @@ int rbipc_reserve_write_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
                                              out_reserved);
 }
 
-RBIPC_LEAF
-int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
-                             const uint64_t *RBIPC_RESTRICT tickets,
-                             const uint32_t *RBIPC_RESTRICT written_lens) {
-    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !tickets || !written_lens ||
-                       count == 0)) {
-        return RBIPC_ERR_INVAL;
-    }
-
+RBIPC_INLINE void rbipc_batch_commit_finalize(rbipc_ring_t *RBIPC_RESTRICT ring,
+                                              uint32_t count) {
     rbipc_shm_header_t *hdr = ring->hdr;
-    uint32_t cached_slot = ring->cached_slot_size;
-    uint32_t max_len = ring->is_packed ? ((cached_slot < RBIPC_PACKED_MAX_LEN)
-                                              ? cached_slot
-                                              : RBIPC_PACKED_MAX_LEN)
-                                       : cached_slot;
-    if (RBIPC_UNLIKELY(
-            !rbipc_batch_validate_lengths(max_len, count, written_lens))) {
-        return RBIPC_ERR_INVAL;
-    }
-
-    rbipc_batch_commit_slots(ring, count, tickets, written_lens);
-
     if (RBIPC_UNLIKELY(ring->is_isolated)) {
         rbipc_mpk_deny_write(ring);
     }
@@ -941,8 +950,145 @@ int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
         rbipc_sync_wake_n(&hdr->futex_seq, &hdr->futex_waiters, count);
     }
     rbipc_reactor_signal(ring);
+}
 
+RBIPC_LEAF
+int rbipc_commit_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+                             const uint64_t *RBIPC_RESTRICT tickets,
+                             const uint32_t *RBIPC_RESTRICT written_lens) {
+    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !tickets || !written_lens ||
+                       count == 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    uint32_t cached_slot = ring->cached_slot_size;
+    uint32_t max_len = ring->is_packed ? ((cached_slot < RBIPC_PACKED_MAX_LEN)
+                                              ? cached_slot
+                                              : RBIPC_PACKED_MAX_LEN)
+                                       : cached_slot;
+    if (RBIPC_UNLIKELY(
+            !rbipc_batch_validate_lengths(max_len, count, written_lens))) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    rbipc_batch_commit_slots_impl(ring, count, false, nullptr, tickets,
+                                  written_lens);
+    rbipc_batch_commit_finalize(ring, count);
     return RBIPC_OK;
+}
+
+RBIPC_LEAF
+int rbipc_commit_write_iovecs(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+                              const rbipc_iovec_t *RBIPC_RESTRICT iovecs) {
+    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !iovecs || count == 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    uint32_t cached_slot = ring->cached_slot_size;
+    uint32_t max_len = ring->is_packed ? ((cached_slot < RBIPC_PACKED_MAX_LEN)
+                                              ? cached_slot
+                                              : RBIPC_PACKED_MAX_LEN)
+                                       : cached_slot;
+    if (RBIPC_UNLIKELY(
+            !rbipc_batch_validate_iovec_lengths(max_len, count, iovecs))) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    rbipc_batch_commit_slots_impl(ring, count, true, iovecs, nullptr, nullptr);
+    rbipc_batch_commit_finalize(ring, count);
+    return RBIPC_OK;
+}
+
+RBIPC_LEAF
+int rbipc_abort_write_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+                            const rbipc_iovec_t *RBIPC_RESTRICT iovecs) {
+    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !iovecs || count == 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    rbipc_shm_header_t *hdr = ring->hdr;
+    rbipc_slot_t *slots = RBIPC_SLOTS(ring);
+    uint32_t aborted_count = 0;
+
+    for (uint32_t i = 0; i < count; ++i) {
+        uint64_t ticket = iovecs[i].ticket;
+        uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+        rbipc_slot_t *slot = &slots[idx];
+        bool aborted = false;
+
+        if (RBIPC_UNLIKELY(ring->is_trusted && !ring->is_packed)) {
+            RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+            uint64_t expected = ticket;
+            if (atomic_load_explicit(seq_ptr, memory_order_acquire) ==
+                expected) {
+                atomic_store_explicit(rbipc_ring_len_ptr(ring, idx), UINT32_MAX,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
+                                      memory_order_relaxed);
+                aborted = atomic_compare_exchange_strong_explicit(
+                    seq_ptr, &expected, ticket + 1, memory_order_release,
+                    memory_order_relaxed);
+            }
+        } else if (RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)) {
+            RBIPC_ATOMIC(uint64_t) *seq_ptr = &ring->soa_seqs[idx];
+            uint64_t expected = rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY);
+            uint64_t poisoned =
+                rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED);
+            aborted = atomic_compare_exchange_strong_explicit(
+                seq_ptr, &expected, poisoned, memory_order_release,
+                memory_order_relaxed);
+        } else if (RBIPC_UNLIKELY(ring->is_packed)) {
+            aborted = rbipc_slot_poison_packed(slot, ticket);
+            if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
+                atomic_store_explicit(
+                    &ring->soa_seqs[idx],
+                    rbipc_slot_pack(ticket + 1, 0, RBIPC_SLOT_POISONED),
+                    memory_order_release);
+            }
+        } else {
+            aborted = rbipc_slot_poison(slot, ticket);
+            if (aborted && RBIPC_UNLIKELY(ring->is_soa)) {
+                atomic_store_explicit(&ring->soa_seqs[idx], ticket + 1,
+                                      memory_order_release);
+            }
+        }
+
+        if (aborted) {
+            aborted_count++;
+            if (RBIPC_UNLIKELY(ring->is_cxl)) {
+                if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
+                    rbipc_clwb(&ring->soa_lens[idx]);
+                }
+                rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
+                if (ring->is_soa && !ring->is_trusted) {
+                    rbipc_clwb(&ring->soa_seqs[idx]);
+                }
+            }
+        }
+    }
+
+    if (RBIPC_UNLIKELY(ring->is_cxl) && aborted_count > 0) {
+        rbipc_clwb_fence();
+    }
+    if (RBIPC_UNLIKELY(ring->is_isolated)) {
+        rbipc_mpk_deny_write(ring);
+    }
+    if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+        rbipc_waitfree_cooperative_help(ring);
+    }
+
+    if (aborted_count > 0) {
+        atomic_fetch_add_explicit(&hdr->poisoned_slots_count, aborted_count,
+                                  memory_order_relaxed);
+        rbipc_sync_fast_wake_fence();
+        if (RBIPC_UNLIKELY(rbipc_sync_has_waiters(&hdr->futex_waiters))) {
+            rbipc_sync_wake_n(&hdr->futex_seq, &hdr->futex_waiters,
+                              aborted_count);
+        }
+        rbipc_reactor_signal(ring);
+    }
+
+    return (aborted_count == count) ? RBIPC_OK : RBIPC_ERR_BUSY;
 }
 
 RBIPC_LEAF
@@ -1110,16 +1256,9 @@ int rbipc_read_acquire_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
                                             out_acquired);
 }
 
-RBIPC_LEAF
-int rbipc_read_release_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
-                             const uint64_t *RBIPC_RESTRICT tickets) {
-    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !tickets || count == 0)) {
-        return RBIPC_ERR_INVAL;
-    }
-
+RBIPC_INLINE void rbipc_batch_release_finalize(
+    rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count) {
     rbipc_shm_header_t *hdr = ring->hdr;
-    int rc = rbipc_batch_release_slots(ring, count, tickets);
-
     if (RBIPC_UNLIKELY(ring->is_wait_free)) {
         rbipc_waitfree_cooperative_help(ring);
     }
@@ -1129,6 +1268,29 @@ int rbipc_read_release_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
         rbipc_sync_wake_n(&hdr->write_futex_seq, &hdr->write_waiters, count);
     }
     rbipc_reactor_signal(ring);
+}
 
+RBIPC_LEAF
+int rbipc_read_release_batch(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+                             const uint64_t *RBIPC_RESTRICT tickets) {
+    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !tickets || count == 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    int rc =
+        rbipc_batch_release_slots_impl(ring, count, false, nullptr, tickets);
+    rbipc_batch_release_finalize(ring, count);
+    return rc;
+}
+
+RBIPC_LEAF
+int rbipc_read_release_rovecs(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t count,
+                              const rbipc_rovec_t *RBIPC_RESTRICT rovecs) {
+    if (RBIPC_UNLIKELY(!ring || !ring->hdr || !rovecs || count == 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+
+    int rc = rbipc_batch_release_slots_impl(ring, count, true, rovecs, nullptr);
+    rbipc_batch_release_finalize(ring, count);
     return rc;
 }
