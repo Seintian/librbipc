@@ -7,8 +7,8 @@
 ## Session Resume State
 
 - **Last Landed Commit**: `v3.0.0` published on GitHub (SHM ABI v3, SCQ `Cache_Remap`, Linux UINTR, exhaustive dev sanitizers, production hardening, 13/13 CI green, dual-host Laptop + `i9-14900` benchmarks)
-- **Active Phase**: All planned phases (`0`–`16`) complete on `v3.0.0` (100/100 ABI symbols, 45/45 test binaries)
-- **Next Uncompleted Iteration**: None
+- **Active Phase**: Phases `0`–`17` complete on `v3.0.0`; **Phase 18 audit-remediation queue pending** (2026-12-17 deep audit: security, docs, housekeeping, SLURM threading study)
+- **Next Uncompleted Iteration**: Phase **18.1** (first `[ ]` item below)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
   - Batch-32 `[TRUSTED][PACKED]` 1P-1C: **90.72 Mops/s** (11.02 ns/op)
   - Ptr-8B `[TRUSTED][PACKED]` 1P-1C: **21.00 Mops/s** (47.62 ns/op)
@@ -555,3 +555,25 @@
     - `make CC=gcc CSTD=-std=c99 clean all test`: **PASS**; `make CC=gcc asan` (ASan+LSan+UBSan exhaustive): **PASS** (46/46); `make CC=gcc tsan` (TSan+UBSan exhaustive): **PASS** (46/46, 0 TSan warnings).
     - `make format-check` (LLVM 23): **0 violations**; `python3 scripts/inspect_codebase.py`: **105/105 symbols, 0 internal leaks**. `clang-tidy`: N/A (no `src/` changes; matches the pre-push hook's changed-file policy).
     - Targeted reproduction: `clang -std=c99 -Wall -Wextra -Wpedantic -Werror -O3 -D_GNU_SOURCE` on a minimal `strstr` TU reproduces `-Wc11-extensions` (fails without the fix, compiles clean with it).
+
+---
+
+### Phase 18 — 2026-12-17 Deep Audit Remediation Queue (interruption-safe resume point)
+
+> Resumed from a three-track audit (incomplete-features, docs-incongruence, security/concurrency) at tree `dfec3ef`, CI run `50062803847` 13/13 green, ABI parity 105/105 (0 leaks), GCC build+test and `format-check` PASS locally. **Run items strictly sequentially (shared working tree); each code item needs the full ladder (`make CC=gcc clean all test`, `make CC=clang clean all test`, `make asan`, `make tsan`, `make clang-tidy`, `make format-check`, `python3 scripts/inspect_codebase.py` 105/105) and ROADMAP/CHANGELOG parity in the same commit.**
+
+- [ ] **18.1** `fix(audit,core): index audit and stats paths with validated cached capacity (completes SEC-04)` — **HIGH security**
+  - Root cause: post-attach re-read of live shared `hdr->capacity` indexes arrays sized by validated `cached_capacity`; Zero-Trust peer can inflate capacity (CRC-forged) → OOB read **and OOB write**.
+  - Sites: `src/core/rbipc_ring.c:933,949-953` (`rbipc_get_slot_stats`), `src/audit/rbipc_audit.c:162-180` (`rbipc_audit_recover_range`, `rbipc_hdr_slot_idx` live-cap mask), `src/audit/rbipc_audit.c:315,318-341` (`rbipc_audit_revoke_expired_leases_ex`); reached from `src/io/rbipc_batch.c:711,839,901,1149,1210` and public `rbipc_revoke_expired_leases` (`rbipc_ring.c:1011`).
+  - Fix: add capacity-parameterized `rbipc_hdr_slot_idx_cap(hdr, cap, ticket)` in `src/core/rbipc_internal.h` (keep `rbipc_hdr_slot_idx` delegating — create path `rbipc_ring.c:353,377` and `tests/core/test_unit_abi_v3.c:117,392-398` stay valid); thread `cap` through `rbipc_audit_recover_range` + both `_range_ex` (update `src/audit/rbipc_audit.h`) and `rbipc_audit_revoke_expired_leases_ex`; pass `ring->cached_capacity` at all call sites; `rbipc_get_slot_stats` uses `ring->cached_capacity` (also stops publishing attacker-controlled capacity).
+  - Tests: forged-larger-capacity regression tests following `tests/core/test_unit_abi_v3.c:392` pattern (check `rbipc_header_is_valid` CRC to forge correctly).
+- [ ] **18.2** `fix(core): re-check SHM file size after mmap in rbipc_attach_fd_ex (completes SEC-03)` — **MEDIUM**
+  - `src/core/rbipc_ring.c:565-570` fstats only *before* mapping; named POSIX shm cannot be sealed → peer `ftruncate` shrink race → SIGBUS DoS. Add post-map `fstat(fd)` re-check (size >= `layout.total_shm_size`) after the live-header re-validation at `rbipc_ring.c:608-620`; on shrink: unmap both regions, return `RBIPC_ERR_INVAL`. Best-effort narrowing (document residual race); no deterministic unit test required.
+- [ ] **18.3** `fix(pubsub,uintr): restore MPK read window on all poll exits and make uintr_peer_count delta-atomic` — **LOW** (two atomic commits: `fix(pubsub)` + `fix(sync)`)
+  - `src/ipc/rbipc_pubsub.c:498-505`: `rbipc_mpk_allow_read` issued when `count == 0`, but poisoned/overflow `break` with `count > 0` exits without `rbipc_mpk_deny_read` — audit ALL `allow_read` sites in the file for missing deny on exits.
+  - `src/sync/rbipc_uintr.c:192-216`: popcount store of `next` is a torn non-atomic RMW of `uintr_peer_count` under concurrent set/clear; replace with delta-based `atomic_fetch_add/sub(±1)` keyed on the `(prev & bit)` transition (count stays consistent as all mask transitions go through these two functions).
+- [ ] **18.4** `docs: synchronize stale counts, ARCHITECTURE new-API sections, and ABI v3 labels`
+  - Real state: **105/105 ABI symbols** (`inspect_codebase.py`), **46/46 test binaries** (`Makefile` `TEST_BINS` wildcard). Stale: `AGENTS.md:15` (100/100), `ROADMAP.md` historical entries (fine), `TODO.md:8`, `README.md:240` (39/39), `ARCHITECTURE.md:521-522` (38/38), `CHANGELOG.md:20` (45); `CHANGELOG.md:31` v3.0.0 header says 100/100 while `:10` Unreleased says 105/105 (5 symbols from `a50d7ae` joined the same `LIBRBIPC_3.0` node — annotate, don't rewrite history).
+  - `ARCHITECTURE.md` missing the 5 APIs from `a50d7ae` (`rbipc_commit_write_iovecs`, `rbioc_abort_write_batch`→`rbipc_abort_write_batch`, `rbipc_read_release_rovecs`, `rbipc_get_capacity`, `rbipc_write_dma_nonblock`); stale "ABI v2" comment labels: `include/rbipc.h:906,2431`, `src/io/rbipc_simd.h:94`, `src/io/rbipc_simd.c:478`.
+- [ ] **18.5** `chore(ci,repo): housekeeping` — delete fully-merged local branch `agents/model-inquiry` (0 unique commits); remove stray untracked `librbipc-1.1.0.tar.gz`; bump `actions/checkout@v4` → current major in `.github/workflows/*.yml` (Node 20 deprecation annotation on CI run `50062803847`).
+- [ ] **18.6** `chore(scripts): SLURM job harness for exp/threads-* ADR-1 threading study` — prepare (execute **off-hours only**): scripts must take the cluster host from an environment variable (e.g. `LIBRBIPC_SLURM_HOST`) — **never embed the address/credentials in the repo**; stage builds in `/tmp` or `$TMPDIR` only, `quota -v` before/after, mandatory `rm -rf` cleanup on frontend and compute nodes, GPUs not required. Compare `exp/threads-c11` (`cfe412b`) vs `exp/threads-clone-futex` (`e197df1`) per `TODO.md` §1 / ARCHITECTURE ADR-1.
