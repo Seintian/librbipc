@@ -2,12 +2,64 @@
 # Pre-push hook for librbipc: mirror core CI verification (GCC, Clang, tests, pkg-config, clang-tidy).
 set -euo pipefail
 
-echo "[pre-push] Building and testing with GCC..."
-make CC=gcc clean all test >/dev/null
+ZERO_OID="0000000000000000000000000000000000000000"
+HAS_NON_DELETE_PUSH=0
+FULL_TIDY=0
+CHANGED_FILES=()
+
+# Always drain stdin per githooks(5) when invoked by git push to avoid SIGPIPE
+# and skip heavy build/test verification for pure branch/tag deletion pushes.
+if [ ! -t 0 ]; then
+    SAW_STDIN=0
+    while read -r _local_ref local_oid _remote_ref remote_oid; do
+        [ -z "${local_oid:-}" ] && continue
+        SAW_STDIN=1
+        if [ "$local_oid" != "$ZERO_OID" ]; then
+            HAS_NON_DELETE_PUSH=1
+            if [ "${remote_oid:-$ZERO_OID}" = "$ZERO_OID" ] || ! git cat-file -e "${remote_oid}^{commit}" 2>/dev/null; then
+                FULL_TIDY=1
+            else
+                while IFS= read -r f; do
+                    [ -n "$f" ] && CHANGED_FILES+=("$f")
+                done < <(git diff --name-only "$remote_oid".."$local_oid")
+            fi
+        fi
+    done
+    if [ "$SAW_STDIN" -eq 1 ] && [ "$HAS_NON_DELETE_PUSH" -eq 0 ]; then
+        echo "[pre-push] Deletion-only push detected; skipping build/test checks."
+        exit 0
+    fi
+else
+    FULL_TIDY=1
+fi
+
+GIT_DIR=$(git rev-parse --git-dir)
+STAMP_FILE="$GIT_DIR/pre-push-verified"
+HEAD_OID=$(git rev-parse HEAD)
+IS_CLEAN=0
+if [ -z "$(git status --porcelain)" ]; then
+    IS_CLEAN=1
+fi
+
+if [ "${RBIPC_PRE_PUSH_FORCE:-0}" != "1" ] && [ "$IS_CLEAN" -eq 1 ] && [ -f "$STAMP_FILE" ]; then
+    if [ "$(cat "$STAMP_FILE")" = "$HEAD_OID" ]; then
+        echo "[pre-push] Commit ${HEAD_OID:0:7} already verified; skipping redundant run."
+        exit 0
+    fi
+fi
+
+JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+
+echo "[pre-push] Building and testing with GCC (-j${JOBS})..."
+make CC=gcc clean >/dev/null
+make -j"$JOBS" CC=gcc all >/dev/null
+make CC=gcc test >/dev/null
 
 if command -v clang >/dev/null 2>&1; then
-    echo "[pre-push] Building and testing with Clang..."
-    make CC=clang clean all test >/dev/null
+    echo "[pre-push] Building and testing with Clang (-j${JOBS})..."
+    make CC=clang clean >/dev/null
+    make -j"$JOBS" CC=clang all >/dev/null
+    make CC=clang test >/dev/null
 fi
 
 if command -v pkg-config >/dev/null 2>&1; then
@@ -19,8 +71,35 @@ if command -v pkg-config >/dev/null 2>&1; then
 fi
 
 if command -v clang-tidy >/dev/null 2>&1; then
-    echo "[pre-push] Running clang-tidy..."
-    make clang-tidy >/dev/null
+    TIDY_SRCS=()
+    if [ "$FULL_TIDY" -eq 0 ]; then
+        for f in "${CHANGED_FILES[@]}"; do
+            case "$f" in
+                *.h|Makefile|.clang-tidy)
+                    FULL_TIDY=1
+                    break
+                    ;;
+                src/*.c|src/*/*.c|src/*/*/*.c)
+                    [ -f "$f" ] && TIDY_SRCS+=("$f")
+                    ;;
+            esac
+        done
+    fi
+
+    if [ "$FULL_TIDY" -eq 1 ]; then
+        echo "[pre-push] Running clang-tidy across all sources (-j${JOBS})..."
+        make CLANG_TIDY_JOBS="$JOBS" clang-tidy >/dev/null
+    elif [ "${#TIDY_SRCS[@]}" -gt 0 ]; then
+        mapfile -t TIDY_SRCS < <(printf '%s\n' "${TIDY_SRCS[@]}" | sort -u)
+        echo "[pre-push] Running clang-tidy on ${#TIDY_SRCS[@]} changed source(s) (-j${JOBS})..."
+        make CLANG_TIDY_JOBS="$JOBS" CLANG_TIDY_SRCS="${TIDY_SRCS[*]}" clang-tidy >/dev/null
+    else
+        echo "[pre-push] No src/ or header changes; skipping clang-tidy."
+    fi
+fi
+
+if [ "$IS_CLEAN" -eq 1 ]; then
+    printf '%s\n' "$HEAD_OID" > "$STAMP_FILE"
 fi
 
 echo "[pre-push] All checks passed."

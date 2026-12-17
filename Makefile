@@ -312,12 +312,14 @@ valgrind: $(STATIC_LIB) $(BINDIR)/core/test_unit_lifecycle $(BINDIR)/io/test_io_
 	fi
 
 CLANG_TIDY ?= clang-tidy
+CLANG_TIDY_JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+CLANG_TIDY_SRCS ?= $(SRCS)
 
 clang-tidy:
 	@echo "=================================================="
 	@echo "           Running Clang-Tidy Static Analysis     "
 	@echo "=================================================="
-	$(CLANG_TIDY) --config-file=.clang-tidy $(SRCS) -- $(CSTD) $(INCLUDE_FLAGS) -D_GNU_SOURCE
+	@printf '%s\n' $(CLANG_TIDY_SRCS) | xargs -P $(CLANG_TIDY_JOBS) -I{} $(CLANG_TIDY) --config-file=.clang-tidy {} -- $(CSTD) $(INCLUDE_FLAGS) -D_GNU_SOURCE
 	@echo "Clang-Tidy analysis passed with 0 errors."
 
 compile_commands.json: Makefile $(SRCS) $(TEST_SRCS) $(BENCH_SRCS) $(wildcard $(BENCHDIR)/*/*.c) $(TOOL_SRCS)
