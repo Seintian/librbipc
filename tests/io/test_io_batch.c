@@ -7,7 +7,6 @@
 #include "rbipc_cstd.h"
 #include <assert.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -585,18 +584,18 @@ typedef struct {
     uint32_t base_id;
     uint32_t total_slots;
     bool inject_aborts;
-    _Atomic uint64_t *expected_valid;
-    _Atomic uint64_t *expected_poison;
-    _Atomic uint64_t *expected_sum;
+    RBIPC_ATOMIC(uint64_t) * expected_valid;
+    RBIPC_ATOMIC(uint64_t) * expected_poison;
+    RBIPC_ATOMIC(uint64_t) * expected_sum;
 } ergonomic_prod_ctx_t;
 
 typedef struct {
     rbipc_ring_t *ring;
     uint32_t total_slots;
-    _Atomic uint32_t *seen_bitmap;
-    _Atomic uint64_t *actual_valid;
-    _Atomic uint64_t *actual_poison;
-    _Atomic uint64_t *actual_sum;
+    RBIPC_ATOMIC(uint32_t) * seen_bitmap;
+    RBIPC_ATOMIC(uint64_t) * actual_valid;
+    RBIPC_ATOMIC(uint64_t) * actual_poison;
+    RBIPC_ATOMIC(uint64_t) * actual_sum;
 } ergonomic_cons_ctx_t;
 
 static void *ergonomic_mpmc_producer(void *arg) {
@@ -689,10 +688,11 @@ static void test_batch_ergonomic_mpmc_formal_conservation(void) {
                                RBIPC_FLAG_CACHE_REMAP,
                            0, &ring) == RBIPC_OK);
 
-    _Atomic uint32_t *seen = calloc(total, sizeof(_Atomic uint32_t));
+    RBIPC_ATOMIC(uint32_t) *seen =
+        calloc(total, sizeof(RBIPC_ATOMIC(uint32_t)));
     assert(seen != nullptr);
-    _Atomic uint64_t exp_valid = 0, exp_poison = 0, exp_sum = 0;
-    _Atomic uint64_t act_valid = 0, act_poison = 0, act_sum = 0;
+    RBIPC_ATOMIC(uint64_t) exp_valid = 0, exp_poison = 0, exp_sum = 0;
+    RBIPC_ATOMIC(uint64_t) act_valid = 0, act_poison = 0, act_sum = 0;
 
     ergonomic_prod_ctx_t pctx[2] = {
         {ring, 0, per_worker, true, &exp_valid, &exp_poison, &exp_sum},
