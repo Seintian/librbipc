@@ -2325,6 +2325,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_get_stats(
  * loads, categorizing slots into lifecycle states and computing the maximum
  * elapsed lease age. Because this function only performs read-only inspection
  * on demand, it incurs zero overhead during normal producer/consumer operation.
+ * Zero-Trust invariant: iteration and the reported @c capacity field are
+ * bounded by the attach-time validated cached capacity; the live shared
+ * @c hdr->capacity is never re-read for array indexing (an attached peer can
+ * rewrite it, CRC included).
  *
  * @param[in]  ring            Ring buffer handle.
  * @param[out] out_slot_stats  Destination structure to receive the slot
@@ -2369,6 +2373,11 @@ rbipc_get_lease_timeout(const rbipc_ring_t *ring);
 
 /**
  * @brief Audit ring buffer and proactively revoke expired consumer leases.
+ *
+ * @details Zero-Trust invariant: slot iteration and index computations are
+ * bounded by the attach-time validated cached capacity; the live shared
+ * @c hdr->capacity is never re-read for array indexing (an attached peer can
+ * rewrite it, CRC included).
  *
  * @param[in,out] ring Ring buffer handle.
  *

@@ -10,6 +10,7 @@
 
 #include "rbipc.h"
 #include "rbipc_abi.h"
+#include "rbipc_audit.h"
 #include "rbipc_internal.h"
 #include "rbipc_reactor.h"
 #include "rbipc_test.h"
@@ -400,6 +401,78 @@ static void test_abi_v3_security_and_telemetry_invariants(void) {
     TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(base));
 }
 
+/**
+ * @brief SEC-04 proof: post-attach audit/stats paths must index slot arrays
+ * with the attach-time validated cached capacity, never the live shared
+ * hdr->capacity, which a Zero-Trust attached peer can inflate (with a
+ * recomputed header CRC) to drive out-of-bounds slot/SoA reads and writes.
+ */
+static void test_abi_v3_sec04_forged_capacity_indexing(void) {
+    const uint32_t modes[] = {
+        0U, RBIPC_FLAG_PACKED, RBIPC_FLAG_SOA,
+        RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA | RBIPC_FLAG_CACHE_REMAP};
+
+    for (size_t m = 0; m < RBIPC_COUNTOF(modes); ++m) {
+        rbipc_ring_t *r = nullptr;
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_create_ex(nullptr, 32, 64,
+                                                 RBIPC_SHM_ANON | modes[m],
+                                                 RBIPC_DEFAULT_SHM_MODE, &r));
+        TEST_ASSERT_EQUAL_UINT32(32U, r->cached_capacity);
+
+        /* Zero-Trust attacker: inflate the live shared header capacity to a
+         * larger power of two with a consistent mask and recomputed CRC32C. */
+        rbipc_shm_header_t *hdr = r->hdr;
+        hdr->capacity = htole32(256U);
+        hdr->capacity_mask = htole32(255U);
+        hdr->header_crc = htole32(rbipc_header_calc_crc(hdr));
+        /* The forged header passes rbipc_header_is_valid(); the ring's
+         * attach-time cached capacity is the only trusted bound left. */
+        TEST_ASSERT_TRUE(rbipc_header_is_valid(hdr));
+
+        /* 1. rbipc_get_slot_stats must stay within cached_capacity and
+         * report the cached (not the forged) capacity. */
+        rbipc_slot_stats_t ss;
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_get_slot_stats(r, &ss));
+        TEST_ASSERT_EQUAL_UINT32(32U, ss.capacity);
+        if ((modes[m] & RBIPC_FLAG_PACKED) == 0U) {
+            TEST_ASSERT_EQUAL_UINT32(32U, ss.empty_count);
+            TEST_ASSERT_EQUAL_UINT32(0U, ss.committed_count);
+        }
+
+        /* 2. Expired-lease revocation must loop over cached_capacity only
+         * (zero-trust modes only: trusted rings do not stamp leases). */
+        if ((modes[m] & RBIPC_FLAG_TRUSTED) == 0U) {
+            TEST_ASSERT_RC(RBIPC_OK, rbipc_set_lease_timeout(r, 1000000ULL));
+            uint64_t msg = 0xC0FFEEULL;
+            TEST_ASSERT_RC(RBIPC_OK,
+                           rbipc_write_nonblock(r, &msg, sizeof(msg)));
+            const void *rbuf = nullptr;
+            uint32_t rlen = 0;
+            uint64_t rticket = 0;
+            TEST_ASSERT_RC(RBIPC_OK, rbipc_read_acquire_nonblock(
+                                         r, &rbuf, &rlen, &rticket));
+            struct timespec ts = {.tv_sec = 0, .tv_nsec = 5000000L};
+            nanosleep(&ts, nullptr);
+            TEST_ASSERT_EQUAL_INT(1, rbipc_revoke_expired_leases(r));
+            TEST_ASSERT_RC(RBIPC_ERR_TIMEOUT, rbipc_read_release(r, rticket));
+            TEST_ASSERT_RC(RBIPC_OK, rbipc_get_slot_stats(r, &ss));
+            TEST_ASSERT_EQUAL_UINT32(32U, ss.capacity);
+        }
+
+        /* 3. Range recovery helpers must honor the caller-passed cached
+         * capacity: with the forged live capacity (256) they would otherwise
+         * index slots/soa_seqs 0..255 (count 64 covers two wrap passes). */
+        rbipc_audit_recover_dead_producer_range_ex(
+            hdr, r->slots, r->is_soa ? r->soa_seqs : nullptr, 0U, 64U,
+            r->cached_capacity);
+        rbipc_audit_recover_dead_consumer_range_ex(
+            hdr, r->slots, r->is_soa ? r->soa_seqs : nullptr, 0U, 64U,
+            r->cached_capacity);
+
+        TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_abi_v3_line11_field_isolation);
@@ -408,5 +481,6 @@ int main(void) {
     RUN_TEST(test_cache_remap_pubsub_waitfree_and_lease_revocation);
     RUN_TEST(test_cache_remap_mpmc_stress);
     RUN_TEST(test_abi_v3_security_and_telemetry_invariants);
+    RUN_TEST(test_abi_v3_sec04_forged_capacity_indexing);
     return UNITY_END();
 }

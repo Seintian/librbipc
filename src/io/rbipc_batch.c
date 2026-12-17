@@ -710,7 +710,7 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                 if (!ring->is_trusted) {
                     rbipc_audit_recover_dead_consumer_range_ex(
                         hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr,
-                        wait_t, count - ready);
+                        wait_t, count - ready, ring->cached_capacity);
                     uint32_t rec = rbipc_batch_scan_vacant(ring, slots, wait_t,
                                                            count - ready);
                     if (rec > 0) {
@@ -838,7 +838,7 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_consumer_range_ex(
                     hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
-                    count);
+                    count, ring->cached_capacity);
                 avail = rbipc_batch_scan_vacant(ring, slots, t, count);
                 if (avail > 0) {
                     continue;
@@ -900,7 +900,7 @@ int rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_consumer_range_ex(
                     hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
-                    count);
+                    count, ring->cached_capacity);
             }
             avail = rbipc_batch_scan_vacant(ring, slots, t, count);
             if (avail > 0 || RBIPC_UNLIKELY(rbipc_ring_is_shutdown(hdr))) {
@@ -1148,7 +1148,7 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_producer_range_ex(
                     hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
-                    count);
+                    count, ring->cached_capacity);
                 avail = rbipc_batch_scan_ready(ring, slots, t, count);
                 if (avail > 0) {
                     continue;
@@ -1209,7 +1209,7 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             if (!ring->is_trusted) {
                 rbipc_audit_recover_dead_producer_range_ex(
                     hdr, slots, ring->is_soa ? ring->soa_seqs : nullptr, t,
-                    count);
+                    count, ring->cached_capacity);
             }
             avail = rbipc_batch_scan_ready(ring, slots, t, count);
             if (avail > 0 ||

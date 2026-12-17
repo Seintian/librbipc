@@ -161,14 +161,16 @@ bool rbipc_audit_recover_dead_producer(rbipc_shm_header_t *hdr,
 
 RBIPC_INLINE void rbipc_audit_recover_range(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count,
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count, uint32_t cap,
     bool is_packed,
     bool (*skip_pred)(uint64_t seq, uint64_t ticket, bool is_packed),
     bool (*recover)(rbipc_shm_header_t *hdr, rbipc_slot_t *slot,
                     uint64_t ticket, RBIPC_ATOMIC(uint64_t) * soa_seq)) {
     for (uint32_t i = 0; i < count; ++i) {
         uint64_t ticket_i = t + (uint64_t)i;
-        uint32_t idx = rbipc_hdr_slot_idx(hdr, ticket_i);
+        /* Zero-Trust: index with the validated cached capacity, never the
+         * live shared hdr->capacity an attached peer may have inflated. */
+        uint32_t idx = rbipc_hdr_slot_idx_cap(hdr, cap, ticket_i);
         rbipc_slot_t *slot_i = &slots[idx];
         uint64_t seq =
             atomic_load_explicit(&slot_i->sequence, memory_order_acquire);
@@ -184,11 +186,12 @@ void rbipc_audit_recover_dead_producer_range_ex(rbipc_shm_header_t *hdr,
                                                 rbipc_slot_t *slots,
                                                 RBIPC_ATOMIC(uint64_t) *
                                                     soa_seqs,
-                                                uint64_t t, uint32_t count) {
+                                                uint64_t t, uint32_t count,
+                                                uint32_t cap) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
         return;
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
-    rbipc_audit_recover_range(hdr, slots, soa_seqs, t, count, is_packed,
+    rbipc_audit_recover_range(hdr, slots, soa_seqs, t, count, cap, is_packed,
                               rbipc_slot_is_ready_any,
                               rbipc_audit_recover_dead_producer_ex);
 }
@@ -238,11 +241,12 @@ void rbipc_audit_recover_dead_consumer_range_ex(rbipc_shm_header_t *hdr,
                                                 rbipc_slot_t *slots,
                                                 RBIPC_ATOMIC(uint64_t) *
                                                     soa_seqs,
-                                                uint64_t t, uint32_t count) {
+                                                uint64_t t, uint32_t count,
+                                                uint32_t cap) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
         return;
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
-    rbipc_audit_recover_range(hdr, slots, soa_seqs, t, count, is_packed,
+    rbipc_audit_recover_range(hdr, slots, soa_seqs, t, count, cap, is_packed,
                               rbipc_slot_is_vacant_any,
                               rbipc_audit_recover_dead_consumer_ex);
 }
@@ -301,7 +305,8 @@ bool rbipc_audit_check_and_heal_ticket_hole(rbipc_shm_header_t *hdr,
 RBIPC_LEAF
 int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                                          rbipc_slot_t *slots,
-                                         RBIPC_ATOMIC(uint64_t) * soa_seqs) {
+                                         RBIPC_ATOMIC(uint64_t) * soa_seqs,
+                                         uint32_t cap) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
         return RBIPC_ERR_INVAL;
 
@@ -312,7 +317,9 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
 
     bool is_packed = (le32toh(hdr->flags) & RBIPC_FLAG_PACKED) != 0;
     uint64_t now = rbipc_clock_monotonic_ns();
-    uint32_t cap = le32toh(hdr->capacity);
+    /* Zero-Trust: iterate and index only with the validated cached capacity;
+     * never re-read the live shared hdr->capacity, which an attached peer can
+     * inflate (CRC included) to drive out-of-bounds slot access. */
     int revoked_count = 0;
 
     for (uint32_t i = 0; i < cap; ++i) {
@@ -330,7 +337,7 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                 uint64_t prev_ticket =
                     is_packed ? ((turn - 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
                               : (turn - 1ULL);
-                if (rbipc_hdr_slot_idx(hdr, prev_ticket) != i) {
+                if (rbipc_hdr_slot_idx_cap(hdr, cap, prev_ticket) != i) {
                     continue;
                 }
                 uint64_t target_ticket = prev_ticket + (uint64_t)cap;

@@ -617,9 +617,9 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
     TEST_ASSERT_TRUE(
         rbipc_audit_recover_dead_producer_ex(r->hdr, ws, wt, nullptr));
     rbipc_audit_recover_dead_producer_range_ex(r->hdr, r->slots, nullptr, wt,
-                                               2U);
+                                               2U, r->cached_capacity);
     rbipc_audit_recover_dead_consumer_range_ex(r->hdr, r->slots, nullptr, wt,
-                                               2U);
+                                               2U, r->cached_capacity);
     TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
 
     /* 4. rbipc_str_copy defensive edge cases */

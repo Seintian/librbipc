@@ -65,9 +65,26 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer_ex(
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
 
+/**
+ * @brief Recover a contiguous ticket range poisoned by dead producers.
+ *
+ * @details Zero-Trust invariant: slot/SoA indices are derived exclusively
+ *          from the caller-supplied @p cap (the attach-time validated cached
+ *          capacity). The live shared @c hdr->capacity is never re-read for
+ *          array indexing because an attached peer can rewrite it.
+ *
+ * @param[in,out] hdr      Shared memory control header.
+ * @param[in,out] slots    Slot array sized by @p cap.
+ * @param[in,out] soa_seqs Optional SoA sequence array sized by @p cap (or
+ * NULL).
+ * @param[in]     t        First ticket of the range.
+ * @param[in]     count    Number of tickets in the range.
+ * @param[in]     cap      Validated slot capacity (cached_capacity).
+ */
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range_ex(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count);
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count,
+    uint32_t cap);
 
 /**
  * @brief Inspect slot for dead consumer crash or expired lease and recycle
@@ -87,9 +104,48 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer_ex(
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
 
+/**
+ * @brief Recover a contiguous ticket range blocked by dead consumers or
+ * expired leases.
+ *
+ * @details Zero-Trust invariant: slot/SoA indices are derived exclusively
+ *          from the caller-supplied @p cap (the attach-time validated cached
+ *          capacity). The live shared @c hdr->capacity is never re-read for
+ *          array indexing because an attached peer can rewrite it.
+ *
+ * @param[in,out] hdr      Shared memory control header.
+ * @param[in,out] slots    Slot array sized by @p cap.
+ * @param[in,out] soa_seqs Optional SoA sequence array sized by @p cap (or
+ * NULL).
+ * @param[in]     t        First ticket of the range.
+ * @param[in]     count    Number of tickets in the range.
+ * @param[in]     cap      Validated slot capacity (cached_capacity).
+ */
 RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range_ex(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count);
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count,
+    uint32_t cap);
+
+/**
+ * @brief Reclaim all slots whose consumer leases have expired.
+ *
+ * @details Zero-Trust invariant: the slot loop and index computations use
+ *          exclusively the caller-supplied @p cap (the attach-time validated
+ *          cached capacity). The live shared @c hdr->capacity is never
+ *          re-read for array indexing because an attached peer can rewrite
+ *          it (CRC included) to drive out-of-bounds slot writes.
+ *
+ * @param[in,out] hdr      Shared memory control header.
+ * @param[in,out] slots    Slot array sized by @p cap.
+ * @param[in,out] soa_seqs Optional SoA sequence array sized by @p cap (or
+ * NULL).
+ * @param[in]     cap      Validated slot capacity (cached_capacity).
+ *
+ * @return Number of expired leases revoked (>= 0), or negative error code.
+ */
+RBIPC_INTERNAL RBIPC_LEAF int rbipc_audit_revoke_expired_leases_ex(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint32_t cap);
 
 /**
  * @brief Detect and heal orphaned ticket allocations (ticket holes) where
@@ -114,9 +170,5 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole_ex(
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
     rbipc_sync_state_t *sync_state);
-
-RBIPC_INTERNAL RBIPC_LEAF int rbipc_audit_revoke_expired_leases_ex(
-    rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t) * soa_seqs);
 
 #endif /* RBIPC_AUDIT_H */

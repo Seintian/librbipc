@@ -930,7 +930,12 @@ int rbipc_get_slot_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_ERR_INVAL;
     }
 
-    uint32_t cap = le32toh(ring->hdr->capacity);
+    /* Zero-Trust: iterate only over the attach-time validated cached
+     * capacity. Re-reading the live shared hdr->capacity would let an
+     * attached peer (who can rewrite it, CRC included) drive this loop out
+     * of the bounds of the arrays sized by cached_capacity — and would
+     * publish the attacker-controlled value in out_slot_stats->capacity. */
+    uint32_t cap = ring->cached_capacity;
     memset(out_slot_stats, 0, sizeof(*out_slot_stats));
     out_slot_stats->capacity = cap;
 
@@ -1009,5 +1014,6 @@ int rbipc_revoke_expired_leases(rbipc_ring_t *ring) {
         return RBIPC_ERR_INVAL;
     }
     return rbipc_audit_revoke_expired_leases_ex(
-        ring->hdr, ring->slots, ring->is_soa ? ring->soa_seqs : nullptr);
+        ring->hdr, ring->slots, ring->is_soa ? ring->soa_seqs : nullptr,
+        ring->cached_capacity);
 }

@@ -169,12 +169,25 @@ rbipc_ring_slot_idx(const rbipc_ring_t *ring, uint64_t ticket) {
 }
 
 /**
- * @brief Header-only variant of @ref rbipc_ring_slot_idx for audit helpers
- *        that operate directly on @ref rbipc_shm_header_t.
+ * @brief Capacity-parameterized variant of @ref rbipc_hdr_slot_idx.
+ *
+ * @details Maps @p ticket to its physical slot/SoA index exactly like
+ *          @ref rbipc_hdr_slot_idx, but masks with the caller-supplied
+ *          capacity instead of re-reading the live shared
+ *          @c hdr->capacity. Zero-Trust invariant: audit and statistics
+ *          paths MUST index arrays sized by the attach-time validated
+ *          cached capacity — never re-read the live header field for array
+ *          indexing, because an attached peer can rewrite it (even with a
+ *          recomputed CRC) to inflate the index space out of bounds.
+ *
+ * @param[in] hdr    Shared memory control header (flags read for CACHE_REMAP).
+ * @param[in] cap    Validated slot capacity (attach-time cached value).
+ * @param[in] ticket Monotonic logical ticket.
+ * @return Physical slot index in [0, cap), or 0 if @p cap is 0 or not a
+ *         power of two.
  */
-RBIPC_NODISCARD RBIPC_INLINE uint32_t
-rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
-    uint32_t cap = le32toh(hdr->capacity);
+RBIPC_NODISCARD RBIPC_INLINE uint32_t rbipc_hdr_slot_idx_cap(
+    const rbipc_shm_header_t *hdr, uint32_t cap, uint64_t ticket) {
     if (RBIPC_UNLIKELY(cap == 0U || (cap & (cap - 1U)) != 0U)) {
         return 0U;
     }
@@ -190,6 +203,21 @@ rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
         }
     }
     return raw;
+}
+
+/**
+ * @brief Header-only variant of @ref rbipc_ring_slot_idx for audit helpers
+ *        that operate directly on @ref rbipc_shm_header_t.
+ *
+ * @details Delegates to @ref rbipc_hdr_slot_idx_cap using the live header
+ *          capacity. Only safe for callers holding a freshly initialized
+ *          local header (e.g. the create path); post-attach audit/stats
+ *          paths must use @ref rbipc_hdr_slot_idx_cap with the validated
+ *          cached capacity instead.
+ */
+RBIPC_NODISCARD RBIPC_INLINE uint32_t
+rbipc_hdr_slot_idx(const rbipc_shm_header_t *hdr, uint64_t ticket) {
+    return rbipc_hdr_slot_idx_cap(hdr, le32toh(hdr->capacity), ticket);
 }
 
 RBIPC_INLINE RBIPC_ATOMIC(uint64_t) *
