@@ -136,11 +136,14 @@ librbipc/
 | Function | Description |
 | :--- | :--- |
 | `rbipc_reserve_write_batch` / `_nonblock` / `_timeout` | Reserve up to `count` contiguous slots in a single atomic step, populating an array of `rbipc_iovec_t`. |
-| `rbipc_commit_write_batch` | Atomically commit a batch of reserved slots with a single memory fence and batched waiter notification. |
+| `rbipc_commit_write_iovecs` / `rbipc_commit_write_batch` | Atomically commit a batch directly from `rbipc_iovec_t[]` (zero boilerplate) or parallel `tickets[]`/`lens[]` arrays with a single fence and coalesced wakeup. |
+| `rbipc_abort_write_batch` | Safely poison a batch (or uncommitted tail) of reserved `rbipc_iovec_t[]` slots with a single coalesced fence and wakeup. |
 | `rbipc_read_acquire_batch` / `_nonblock` / `_timeout` | Acquire up to `count` ready slots in a single atomic step, populating an array of `rbipc_rovec_t`. |
-| `rbipc_read_release_batch` | Recycle a batch of consumed read slots in a single atomic pass. |
+| `rbipc_read_release_rovecs` / `rbipc_read_release_batch` | Recycle a batch of consumed read slots directly from `rbipc_rovec_t[]` or a `tickets[]` array in a single atomic pass. |
 | `rbipc_stream_copy` | Transfer data using AVX-512 (`_mm512_stream_si512`) / AVX2 (`_mm256_stream_si256`) / SSE2 non-temporal stores + `_mm_sfence()`. |
 | `rbipc_write_stream` / `_nonblock` / `_timeout` | Reserve slot, stream payload directly to DRAM bypassing caches, and commit. |
+| `rbipc_write_dma` / `_nonblock` / `_timeout` | Hardware DMA offload (Intel DSA) or streaming fallback with blocking, non-blocking, and bounded-timeout variants. |
+| `rbipc_get_capacity` / `rbipc_get_slot_size` | O(1) pure getters for ring slot capacity and per-slot payload byte size. |
 
 ### 4. Reactor, Leases, Multicast Pub-Sub, & IPC Passing
 

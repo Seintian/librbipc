@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Ergonomic Batch, Getter & DMA Non-Blocking APIs (`LIBRBIPC_3.0`, 105/105 exported symbols)**:
+  - Added `rbipc_commit_write_iovecs()`, `rbipc_abort_write_batch()`, and `rbipc_read_release_rovecs()` in `include/rbipc.h` / `src/io/rbipc_batch.c`, enabling direct `rbipc_iovec_t` / `rbipc_rovec_t` batch commit, partial-batch abort (with coalesced CXL fence, MPK deny, futex wake, and reactor signal), and release without auxiliary `tickets[]` / `lens[]` arrays or extraction loops.
+  - Added `rbipc_get_capacity()` in `src/core/rbipc_ring.c` (matching `rbipc_get_slot_size()`) and `rbipc_write_dma_nonblock()` in `src/io/rbipc_dma.c` (completing the DMA blocking/non-blocking/timeout triplet).
+  - Verified on `Intel Core i9-14900` (8 P-cores, GCC 11.5.0 `-O3 -march=native -flto=auto`, 2,048-slot ring, `RBIPC_WAIT_ADAPTIVE`, Batch-32, 8M msgs × 3 trials): `rbipc_commit_write_iovecs` + `rbipc_read_release_rovecs` achieves **+3.70%** (`140.09` vs `135.09 Mops/s`) on 1P-1C `SOA_Trusted_Packed`, **+1.69%** (`153.02` vs `150.48 Mops/s`) on 1P-1C `AoS_Trusted_Packed`, and parity across 2P-2C / 4P-4C (`207.87–213.42 Mops/s`).
+  - Added exhaustive unit tests across all 9 layout/tier flag combinations and a formal 2P-2C MPMC conservation test (with injected partial-batch aborts) in `tests/io/test_io_batch.c` and `tests/io/test_unit_dma.c`.
+- **Single-Slot Boundary Ticket Isolation & Hysteresis (`5115769`, `cee99c4`)**:
+  - Eliminated Tier 2 (`RBIPC_FLAG_TRUSTED`) and Combined (`TRUSTED | PACKED`) saturation regressions by isolating `hdr->read_ticket` / `hdr->write_ticket` cache lines at ring boundaries and adding bounded full-ring + streak-gated empty-ring hysteresis (`Copy-64B` 1P-1C `[TRUSTED][PACKED]` on `i9-14900`: `13.08` → **70.31–72.09 Mops/s**, **5.5×**; `2P-2C`: `13.54` → **69.68–70.23 Mops/s**, **5.2×**; `0 ns` ping-pong latency overhead).
 - **Exhaustive Dev Sanitizers & Production Hardening (`6430972`, `05a0021`, `256a8ec`, `337ccf7`)**:
   - Centralized `RBIPC_TSAN_ENABLED` and `rbipc_thread_fence()` in `src/platform/cstd/rbipc_cstd.h` (eliminating global `-Wno-error=tsan` from `Makefile`) and fixed `RBIPC_BATCH_SEQ_STORE_ORDER` in `rbipc_batch_release_slots()`.
   - Fixed signed-to-unsigned implicit conversion in `rbipc_ring_register_roles()` / `rbipc_ring_deregister_roles()` caught by Clang `-fsanitize=implicit-conversion`.
