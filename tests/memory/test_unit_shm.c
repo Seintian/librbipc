@@ -6,6 +6,7 @@
 #include "rbipc.h"
 #include "rbipc_arch.h"
 #include "rbipc_shm.h"
+#include "rbipc_test.h"
 #include <assert.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -292,7 +293,7 @@ static void test_shm_thp_dynamic_hugepages(void) {
         bool in_rbipc = false;
         unsigned long shmem_pmd_kb = 0;
         while (fgets(line, sizeof(line), f)) {
-            if (strstr(line, "/memfd:rbipc_anon")) {
+            if (rbipc_test_contains(line, "/memfd:rbipc_anon")) {
                 in_rbipc = true;
             } else if (in_rbipc) {
                 if (sscanf(line, "ShmemPmdMapped: %lu kB", &shmem_pmd_kb) ==
@@ -301,7 +302,7 @@ static void test_shm_thp_dynamic_hugepages(void) {
                            "/proc/self/smaps\n",
                            shmem_pmd_kb);
                 }
-                if (strstr(line, "VmFlags:")) {
+                if (rbipc_test_contains(line, "VmFlags:")) {
                     in_rbipc = false;
                 }
             }

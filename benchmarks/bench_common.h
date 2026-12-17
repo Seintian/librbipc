@@ -24,6 +24,63 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 
+/**
+ * @brief Portable C99 substring search returning non-zero when @p needle
+ *        occurs within @p haystack.
+ *
+ * @details glibc >= 2.44 expands `strstr(3)` into a C23 `_Generic`
+ *          const-detection macro whenever `_GNU_SOURCE` is defined — even
+ *          under `-std=c99` — which Clang rejects as `-Wc11-extensions` at
+ *          the user-code expansion site under `-Werror`. Benchmark code
+ *          therefore must not depend on the platform `strstr`/`strchr`
+ *          implementation; this helper performs a plain `strncmp` scan that
+ *          is valid ISO C99.
+ *
+ * @param haystack NUL-terminated string to search (may be nullptr).
+ * @param needle NUL-terminated substring to locate (may be nullptr).
+ * @return Non-zero when @p needle occurs in @p haystack; zero otherwise. An
+ *         empty @p needle always matches; nullptr arguments never match.
+ */
+static inline int bench_str_contains(const char *haystack, const char *needle) {
+    size_t needle_len;
+    if (haystack == nullptr || needle == nullptr) {
+        return 0;
+    }
+    needle_len = strlen(needle);
+    if (needle_len == 0) {
+        return 1;
+    }
+    for (; *haystack != '\0'; haystack++) {
+        if (strncmp(haystack, needle, needle_len) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * @brief Portable C99 first-occurrence character search (like `strchr(3)`).
+ *
+ * @details Avoids glibc >= 2.44's `_Generic`-based `strchr(3)` macro, which
+ *          Clang rejects under `-std=c99 -Werror -Wc11-extensions` whenever
+ *          `_GNU_SOURCE` is defined.
+ *
+ * @param s NUL-terminated string to search (may be nullptr).
+ * @param c Character to locate.
+ * @return Pointer to the first occurrence of @p c in @p s, or nullptr.
+ */
+static inline char *bench_str_find_char(char *s, char c) {
+    if (s == nullptr) {
+        return nullptr;
+    }
+    for (; *s != '\0'; s++) {
+        if (*s == c) {
+            return s;
+        }
+    }
+    return nullptr;
+}
+
 typedef struct {
     char cpu_model[256];
     int physical_cores;
@@ -53,7 +110,7 @@ static inline bool bench_is_on_battery(void) {
         char status[32] = RBIPC_ZERO_INIT;
         if (fgets(status, sizeof(status), f)) {
             fclose(f);
-            if (strstr(status, "Discharging")) {
+            if (bench_str_contains(status, "Discharging")) {
                 return true;
             }
         } else {
@@ -76,7 +133,8 @@ static inline const char *bench_detect_profile(void) {
     bool is_laptop_hw = false;
     char host[64] = RBIPC_ZERO_INIT;
     if (gethostname(host, sizeof(host) - 1) == 0) {
-        if (strstr(host, "LAPTOP") || strstr(host, "laptop")) {
+        if (bench_str_contains(host, "LAPTOP") ||
+            bench_str_contains(host, "laptop")) {
             is_laptop_hw = true;
         }
     }
@@ -93,8 +151,9 @@ static inline const char *bench_detect_profile(void) {
         if (f) {
             char line[256];
             while (fgets(line, sizeof(line), f)) {
-                if (strstr(line, "model name") &&
-                    (strstr(line, "Mobile") || strstr(line, "Laptop"))) {
+                if (bench_str_contains(line, "model name") &&
+                    (bench_str_contains(line, "Mobile") ||
+                     bench_str_contains(line, "Laptop"))) {
                     is_laptop_hw = true;
                     break;
                 }
@@ -144,12 +203,12 @@ static inline void bench_get_hardware_info(bench_hardware_info_t *info) {
         char line[256];
         while (fgets(line, sizeof(line), f)) {
             if (strncmp(line, "model name", 10) == 0) {
-                char *colon = strchr(line, ':');
+                char *colon = bench_str_find_char(line, ':');
                 if (colon) {
                     colon++;
                     while (*colon == ' ' || *colon == '\t')
                         colon++;
-                    char *nl = strchr(colon, '\n');
+                    char *nl = bench_str_find_char(colon, '\n');
                     if (nl)
                         *nl = '\0';
                     strncpy(info->cpu_model, colon,

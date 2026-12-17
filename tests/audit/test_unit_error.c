@@ -5,6 +5,7 @@
 
 #include "rbipc.h"
 #include "rbipc_error.h"
+#include "rbipc_test.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -62,8 +63,8 @@ int main(void) {
     assert(strcmp(buf, "Shared memory object already exists") == 0);
 
     assert(rbipc_error_format(RBIPC_ERR_SYS, ENOENT, buf, sizeof(buf)) == buf);
-    assert(strstr(buf, "System call error") != nullptr);
-    assert(strstr(buf, "No such file") != nullptr);
+    assert(rbipc_test_contains(buf, "System call error"));
+    assert(rbipc_test_contains(buf, "No such file"));
 
     /* NULL / zero size buffer safety */
     assert(rbipc_error_format(RBIPC_ERR_SYS, 0, nullptr, 0) == nullptr);

@@ -13,14 +13,14 @@ static unsigned long get_smaps_pmd_mapped_kb(void) {
     bool in_shm = false;
     unsigned long kb = 0;
     while (fgets(line, sizeof(line), f)) {
-        if (strstr(line, "/memfd:rbipc")) {
+        if (bench_str_contains(line, "/memfd:rbipc")) {
             in_shm = true;
         } else if (in_shm) {
             unsigned long v = 0;
             if (sscanf(line, "ShmemPmdMapped: %lu kB", &v) == 1) {
                 kb += v;
             }
-            if (strstr(line, "VmFlags:")) {
+            if (bench_str_contains(line, "VmFlags:")) {
                 in_shm = false;
             }
         }
