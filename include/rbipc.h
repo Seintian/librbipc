@@ -953,7 +953,13 @@ typedef struct {
     uintr_waiter_mask; /**< 64-peer bitmask of threads awaiting Intel UINTR
                           SENDUIPI wakeups (0 = receiver awake, skip IPI). */
     RBIPC_ATOMIC(uint32_t)
-    uintr_peer_count; /**< Number of peers registered for UINTR delivery. */
+    uintr_peer_count; /**< Number of armed UINTR waiter peers. Invariant:
+                         count == popcount(uintr_waiter_mask); both fields
+                         start at 0 at ring creation and every mask transition
+                         goes through rbipc_uintr_set_waiter_bit /
+                         rbipc_uintr_clear_waiter_bit, which maintain the
+                         count via delta atomic fetch_add/fetch_sub updates
+                         (never a torn popcount re-store). */
 } rbipc_shm_header_t;
 
 /* Enforce compile-time header alignment and cache-line separation for atomic

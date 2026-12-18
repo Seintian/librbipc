@@ -196,10 +196,19 @@ bool rbipc_uintr_set_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
     uint64_t bit = 1ULL << peer_slot;
     uint64_t prev = atomic_fetch_or_explicit(&hdr->uintr_waiter_mask, bit,
                                              memory_order_acq_rel);
-    uint64_t next = prev | bit;
-    atomic_store_explicit(&hdr->uintr_peer_count, rbipc_popcount_64(next),
-                          memory_order_relaxed);
-    return (prev & bit) == 0ULL;
+    if ((prev & bit) != 0ULL) {
+        return false;
+    }
+    /* Delta update (not a popcount store): only the thread whose fetch_or
+     * transitioned the bit 0->1 increments, so concurrent arming/clearing of
+     * overlapping bits can never publish a stale popcount derived from a lost
+     * mask update. Together with the symmetric decrement in
+     * rbipc_uintr_clear_waiter_bit() this maintains the invariant
+     * uintr_peer_count == popcount(uintr_waiter_mask): both fields are
+     * zero-initialized at ring creation (rbipc_ring_init_header_defaults) and
+     * every mask transition goes through these two functions. */
+    atomic_fetch_add_explicit(&hdr->uintr_peer_count, 1U, memory_order_relaxed);
+    return true;
 }
 
 bool rbipc_uintr_clear_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
@@ -209,10 +218,23 @@ bool rbipc_uintr_clear_waiter_bit(rbipc_shm_header_t *hdr, uint32_t peer_slot) {
     uint64_t bit = 1ULL << peer_slot;
     uint64_t prev = atomic_fetch_and_explicit(&hdr->uintr_waiter_mask, ~bit,
                                               memory_order_acq_rel);
-    uint64_t next = prev & ~bit;
-    atomic_store_explicit(&hdr->uintr_peer_count, rbipc_popcount_64(next),
-                          memory_order_relaxed);
-    return (prev & bit) != 0ULL;
+    if ((prev & bit) == 0ULL) {
+        return false;
+    }
+    /* Symmetric delta decrement: exactly one decrement per 1->0 mask
+     * transition keeps count == popcount(uintr_waiter_mask) under concurrent
+     * set/clear. The non-zero guard only fires on externally corrupted SHM
+     * (a set bit with an already-zero count): skipping the decrement keeps
+     * the counter non-negative and equal to the remaining popcount instead of
+     * wrapping to UINT32_MAX; under the invariant it is unreachable because
+     * count == popcount(mask) >= 1 whenever a bit is set. */
+    uint32_t prev_count =
+        atomic_load_explicit(&hdr->uintr_peer_count, memory_order_relaxed);
+    if (prev_count != 0U) {
+        atomic_fetch_sub_explicit(&hdr->uintr_peer_count, 1U,
+                                  memory_order_relaxed);
+    }
+    return true;
 }
 
 uint64_t rbipc_uintr_get_waiter_mask(const rbipc_shm_header_t *hdr) {
