@@ -154,6 +154,7 @@ librbipc/
 | `rbipc_publish` / `rbipc_publish_batch` | `rbipc_pubsub.h` | Publish single or batched topic messages in 1-to-N lock-free multicast mode. |
 | `rbipc_sub_create` / `rbipc_sub_poll` / `rbipc_sub_read` | `rbipc_pubsub.h` | Manage subscriber handles with independent cursors and automatic cursor lag clamping. |
 | `rbipc_ipc_send_fds` / `rbipc_ipc_recv_fds` | `rbipc_ipc.h` | Transmit up to 253 file descriptors (`RBIPC_IPC_MAX_FDS`, stack fast path up to 8) across `AF_UNIX` sockets via `SCM_RIGHTS`. |
+| `rbipc_strerror` / `rbipc_errno_to_status` / `rbipc_error_format` | `rbipc.h` | Diagnostics: human-readable status descriptions, errno$\to$status normalization for custom wait/I/O loops, and composite one-line diagnostics (`"<status> (system errno N: <errno description>)"`, thread-safe via `strerror_r`) for application logging. |
 
 ---
 

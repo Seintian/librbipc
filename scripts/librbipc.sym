@@ -18,6 +18,8 @@ LIBRBIPC_3.0 {
         rbipc_detach;
         rbipc_dma_available;
         rbipc_enable_eventfd;
+        rbipc_errno_to_status;
+        rbipc_error_format;
         rbipc_eventfd_drain;
         rbipc_get_capacity;
         rbipc_get_eventfd;

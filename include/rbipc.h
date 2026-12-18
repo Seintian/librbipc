@@ -2406,6 +2406,66 @@ RBIPC_API RBIPC_RETURNS_NONNULL RBIPC_CONST RBIPC_COLD RBIPC_LEAF const char *
 rbipc_strerror(int err);
 
 /**
+ * @brief Map a standard Linux system errno value to the corresponding librbipc
+ * status code.
+ *
+ * @details Integrators implementing custom wait or I/O loops around the
+ * low-level librbipc primitives can normalize raw system errno values (e.g.
+ * from futex(2), read(2), or their own syscalls) into the same status domain
+ * every librbipc API function returns, and feed the result to @ref
+ * rbipc_strerror or @ref rbipc_error_format for reporting. Unrecognized errno
+ * values map to @ref RBIPC_ERR_SYS.
+ *
+ * Mapping table: 0 → @ref RBIPC_OK, <tt>EINVAL</tt> → @ref RBIPC_ERR_INVAL,
+ * <tt>ENOMEM</tt> → @ref RBIPC_ERR_NOMEM, <tt>EEXIST</tt> → @ref
+ * RBIPC_ERR_EXISTS, <tt>ETIMEDOUT</tt> → @ref RBIPC_ERR_TIMEOUT,
+ * <tt>EBUSY</tt>/<tt>EAGAIN</tt> → @ref RBIPC_ERR_BUSY,
+ * <tt>EOPNOTSUPP</tt>/<tt>ENOSYS</tt> → @ref RBIPC_ERR_NOTSUP, anything else →
+ * @ref RBIPC_ERR_SYS.
+ *
+ * @param[in] err System errno value (e.g. the <tt>errno</tt> variable after a
+ * failed syscall, or the negative value negated back).
+ *
+ * @return The librbipc status code corresponding to @p err.
+ *
+ * @note Thread-safe and signal-safe: pure classification, no global state.
+ */
+RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF int rbipc_errno_to_status(
+    int err);
+
+/**
+ * @brief Format a composite human-readable diagnostic combining a librbipc
+ * status code and an optional system errno.
+ *
+ * @details Produces a single-line diagnostic string of the form
+ * <tt>"&lt;status description&gt; (system errno &lt;N&gt;: &lt;errno
+ * description&gt;)"</tt> when @p sys_errno is non-zero, or just the status
+ * description otherwise. Intended for logging and error reporting paths in
+ * applications built on librbipc.
+ *
+ * The implementation is thread-safe: it composes via strerror_r() into a
+ * per-thread buffer and never touches shared static storage, so concurrent
+ * callers from multiple threads/processes cannot corrupt each other's
+ * messages.
+ *
+ * @param[in]  status    librbipc status code (e.g. a return value of any
+ * librbipc API function).
+ * @param[in]  sys_errno System errno value, or 0 if no system error is
+ * associated with @p status.
+ * @param[out] buf       Destination buffer for the NUL-terminated diagnostic
+ * string.
+ * @param[in]  buf_size  Capacity of @p buf in bytes.
+ *
+ * @return Pointer to @p buf on success; @p buf unchanged (and typically NULL)
+ * when @p buf is NULL or @p buf_size is 0. The string is truncated to fit
+ * @p buf_size.
+ */
+RBIPC_NODISCARD RBIPC_API RBIPC_LEAF char *rbipc_error_format(int status,
+                                                              int sys_errno,
+                                                              char *buf,
+                                                              size_t buf_size);
+
+/**
  * @defgroup rbipc_nextgen Next-Generation Architectural Innovations & Hardware
  * Accelerators
  * @brief Public APIs for Wait-Free wCQ, Intel MPK/mseal, Intel DSA, UINTR, CXL,
