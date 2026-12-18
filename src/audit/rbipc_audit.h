@@ -161,4 +161,8 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole_ex(
     RBIPC_ATOMIC(uint64_t) * soa_seq, uint64_t ticket,
     rbipc_sync_state_t *sync_state);
 
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_check_and_heal_ticket_hole(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
+    rbipc_sync_state_t *sync_state);
+
 #endif /* RBIPC_AUDIT_H */

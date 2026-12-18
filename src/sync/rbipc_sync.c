@@ -253,6 +253,21 @@ int rbipc_sync_wait_registered_val_or_shutdown(
 }
 
 RBIPC_LEAF
+int rbipc_sync_wait_registered_or_shutdown(
+    rbipc_sync_state_t *RBIPC_RESTRICT state,
+    RBIPC_ATOMIC(uint32_t) * futex_word, RBIPC_ATOMIC(uint32_t) * futex_waiters,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag) {
+    if (RBIPC_UNLIKELY(!state || !futex_word)) {
+        rbipc_sync_deregister_waiter(futex_waiters);
+        return RBIPC_ERR_INVAL;
+    }
+    uint32_t current_val =
+        atomic_load_explicit(futex_word, memory_order_relaxed);
+    return rbipc_sync_wait_registered_val_or_shutdown(
+        state, futex_word, current_val, futex_waiters, shutdown_flag);
+}
+
+RBIPC_LEAF
 int rbipc_sync_wait_slot_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
                                     const RBIPC_ATOMIC(uint64_t) * slot_seq,
                                     uint64_t expected_seq,
@@ -284,6 +299,31 @@ int rbipc_sync_wait_slot_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
         }
     }
     return (rc == RBIPC_ERR_TIMEOUT) ? 0 : rc;
+}
+
+/**
+ * @brief Execute futex wait when waiter is already registered.
+ */
+RBIPC_LEAF
+int rbipc_sync_wait_registered(rbipc_sync_state_t *RBIPC_RESTRICT state,
+                               RBIPC_ATOMIC(uint32_t) * futex_word,
+                               RBIPC_ATOMIC(uint32_t) * futex_waiters) {
+    return rbipc_sync_wait_registered_or_shutdown(state, futex_word,
+                                                  futex_waiters, nullptr);
+}
+
+/**
+ * @brief Passive futex backoff step with automatic waiter registration.
+ */
+RBIPC_LEAF
+int rbipc_sync_backoff(rbipc_sync_state_t *RBIPC_RESTRICT state,
+                       RBIPC_ATOMIC(uint32_t) * futex_word,
+                       RBIPC_ATOMIC(uint32_t) * futex_waiters) {
+    if (RBIPC_UNLIKELY(!state || !futex_word)) {
+        return RBIPC_ERR_INVAL;
+    }
+    rbipc_sync_register_waiter(futex_waiters);
+    return rbipc_sync_wait_registered(state, futex_word, futex_waiters);
 }
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) ||             \
@@ -364,6 +404,69 @@ int rbipc_sync_hardware_wait_substate(
 #endif
 
     return -ENOSYS;
+}
+
+/**
+ * @brief Execute a hardware-assisted monitor-wait (Tier 1: Intel WAITPKG /
+ * ARM64 WFET).
+ */
+int rbipc_sync_hardware_wait(const void *monitored_addr, uint64_t timeout_ns,
+                             rbipc_spin_pred_t predicate, void *arg) {
+    return rbipc_sync_hardware_wait_substate(monitored_addr, timeout_ns,
+                                             predicate, arg, 1);
+}
+
+/**
+ * @brief Adaptive two-phase spin-then-wait backoff engine.
+ */
+int rbipc_sync_backoff_adaptive(rbipc_sync_state_t *RBIPC_RESTRICT state,
+                                RBIPC_ATOMIC(uint32_t) * futex_word,
+                                RBIPC_ATOMIC(uint32_t) * futex_waiters,
+                                uint32_t policy, uint32_t spin_budget,
+                                rbipc_spin_pred_t predicate, void *arg) {
+    if (RBIPC_UNLIKELY(!state || !futex_word)) {
+        return RBIPC_ERR_INVAL;
+    }
+    if (state->has_deadline &&
+        (state->deadline_ns == 0 ||
+         rbipc_clock_monotonic_ns() >= state->deadline_ns)) {
+        return RBIPC_ERR_TIMEOUT;
+    }
+    if ((policy & RBIPC_WAIT_ADAPTIVE) && predicate) {
+        uint32_t budget =
+            (spin_budget > 0) ? spin_budget : rbipc_sync_spin_count();
+        for (uint32_t i = 0; i < budget; ++i) {
+            rbipc_cpu_pause();
+            if (predicate(arg)) {
+                return 0;
+            }
+        }
+    }
+    if (((policy & RBIPC_WAIT_ADAPTIVE) || (policy & RBIPC_WAIT_HW_MONITOR)) &&
+        predicate) {
+        if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
+            uint64_t hw_timeout = (policy & RBIPC_WAIT_ADAPTIVE)
+                                      ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
+                                      : RBIPC_HW_WAIT_TIMEOUT_NS;
+            if (state->has_deadline) {
+                uint64_t now = rbipc_clock_monotonic_ns();
+                if (now >= state->deadline_ns) {
+                    return RBIPC_ERR_TIMEOUT;
+                }
+                uint64_t rem = state->deadline_ns - now;
+                if (rem < hw_timeout) {
+                    hw_timeout = rem;
+                }
+            }
+            uint32_t substate = (policy & RBIPC_WAIT_ADAPTIVE) ? 1 : 0;
+            int hw_rc = rbipc_sync_hardware_wait_substate(
+                futex_word, hw_timeout, predicate, arg, substate);
+            if (hw_rc == 0) {
+                return 0;
+            }
+        }
+    }
+    return rbipc_sync_backoff(state, futex_word, futex_waiters);
 }
 
 /**

@@ -152,6 +152,17 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wake_slot(
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_futex_has_waitv(void);
 
 /**
+ * @brief Checks if Linux 5.16+ sys_futex_waitv supports 64-bit futex words
+ * (FUTEX2_SIZE_U64).
+ *
+ * @details Probes kernel capability via non-blocking sys_futex_waitv probe and
+ * memoizes the result to eliminate repeated kernel syscall overhead.
+ *
+ * @return true if FUTEX2_SIZE_U64 is supported by the kernel, false otherwise.
+ */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_futex2_has_u64(void);
+
+/**
  * @brief Wait on multiple futex words via Linux 5.16+ sys_futex_waitv.
  *
  * @param[in] waiters    Array of futex_waitv descriptors.
@@ -192,6 +203,30 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_waitv(
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex_wait_or_shutdown(
     RBIPC_ATOMIC(uint32_t) * uaddr, uint32_t val,
+    const RBIPC_ATOMIC(uint32_t) * shutdown_flag, uint64_t timeout_ns);
+
+/**
+ * @brief Wait directly on 64-bit slot sequence or shutdown flag via Linux 5.16+
+ * futex_waitv.
+ *
+ * @details Probes kernel support for FUTEX2_SIZE_U64. If supported, passes
+ * 64-bit slot sequence. If FUTEX2_SIZE_U64 returns -EINVAL (current upstream
+ * Linux), monitors the low 32-bit word of slot sequence and the 32-bit shutdown
+ * flag using FUTEX2_SIZE_U32. If sys_futex_waitv is unsupported (-ENOSYS),
+ * falls back to legacy sys_futex on low 32 bits.
+ *
+ * @param[in] slot_seq      Pointer to 64-bit atomic sequence word.
+ * @param[in] expected_seq  Expected 64-bit sequence value.
+ * @param[in] shutdown_flag Pointer to 32-bit cooperative shutdown flag
+ * (expected 0).
+ * @param[in] timeout_ns    Relative timeout in nanoseconds (UINT64_MAX for
+ * unbounded).
+ *
+ * @return 0 on success / condition satisfied, RBIPC_ERR_TIMEOUT on expiration,
+ * or error.
+ */
+RBIPC_INTERNAL RBIPC_LEAF int rbipc_futex2_wait_slot_or_shutdown(
+    const RBIPC_ATOMIC(uint64_t) * slot_seq, uint64_t expected_seq,
     const RBIPC_ATOMIC(uint32_t) * shutdown_flag, uint64_t timeout_ns);
 
 /**

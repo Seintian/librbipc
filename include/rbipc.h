@@ -466,9 +466,8 @@ extern "C" {
  *      - *Paired Functions & Features*:
  *        - Bounded Consumer Leases: @ref rbipc_set_lease_timeout, @ref
  * rbipc_revoke_expired_leases
- *        - Crash Audit & Slot Healing: automatic ticket-hole healing and
- * dead-peer recovery performed by the internal audit subsystem on the I/O
- * paths (no public call; forensic inspection via @ref rbipc_get_slot_stats)
+ *        - Crash Audit & Slot Healing: @ref
+ * rbipc_audit_check_and_heal_ticket_hole, @ref rbipc_audit_is_peer_alive
  *        - Safe Reservation Rollback: @ref rbipc_abort_write
  *        - Forensic Inspection: @ref rbipc_get_slot_stats, CLI utility @c
  * bin/rbipc_stat

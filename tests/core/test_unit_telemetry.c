@@ -221,8 +221,8 @@ static void test_audit_recovery_counters(void) {
     atomic_init(&hdr.write_ticket, 5);
     atomic_init(&hdr.active_producers, 0); /* Triggers immediate hole healing */
 
-    bool healed = rbipc_audit_check_and_heal_ticket_hole_ex(
-        &hdr, &slot, nullptr, 0, &sync_state);
+    bool healed =
+        rbipc_audit_check_and_heal_ticket_hole(&hdr, &slot, 0, &sync_state);
     assert(healed == true);
     assert(atomic_load_explicit(&hdr.poisoned_slots_count,
                                 memory_order_relaxed) == 2);

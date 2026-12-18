@@ -283,6 +283,14 @@ bool rbipc_audit_check_and_heal_ticket_hole_ex(rbipc_shm_header_t *hdr,
 }
 
 RBIPC_LEAF
+bool rbipc_audit_check_and_heal_ticket_hole(rbipc_shm_header_t *hdr,
+                                            rbipc_slot_t *slot, uint64_t ticket,
+                                            rbipc_sync_state_t *sync_state) {
+    return rbipc_audit_check_and_heal_ticket_hole_ex(hdr, slot, nullptr, ticket,
+                                                     sync_state);
+}
+
+RBIPC_LEAF
 int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                                          rbipc_slot_t *slots,
                                          RBIPC_ATOMIC(uint64_t) * soa_seqs,

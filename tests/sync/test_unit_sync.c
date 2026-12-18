@@ -50,12 +50,10 @@ static void test_asymmetric_waiter_registration(void) {
 
     rbipc_sync_register_waiter(&waiters);
     assert(atomic_load(&waiters) == 1);
-    int rc = rbipc_sync_wait_registered_val_or_shutdown(
-        &state, &futex_word, atomic_load(&futex_word), &waiters, nullptr);
+    int rc = rbipc_sync_wait_registered(&state, &futex_word, &waiters);
     while (rc == 0) {
         rbipc_sync_register_waiter(&waiters);
-        rc = rbipc_sync_wait_registered_val_or_shutdown(
-            &state, &futex_word, atomic_load(&futex_word), &waiters, nullptr);
+        rc = rbipc_sync_wait_registered(&state, &futex_word, &waiters);
     }
     assert(rc == RBIPC_ERR_TIMEOUT);
     /* Upon timeout return, waiter must be deregistered */
@@ -72,28 +70,23 @@ static void test_sync_backoff_and_timeout(void) {
     /* Timeout of 1 nanosecond to trigger immediate expiration */
     rbipc_sync_state_init(&state, 1);
 
-    /* Production wait entry point: deadline wait + waiter bookkeeping */
-    int rc = 0;
+    int rc = rbipc_sync_backoff(&state, &futex_word, &futex_waiters);
+    /* Should either wait or immediately timeout */
     while (rc == 0) {
-        rbipc_sync_register_waiter(&futex_waiters);
-        rc = rbipc_sync_wait_registered_val_or_shutdown(
-            &state, &futex_word, atomic_load(&futex_word), &futex_waiters,
-            nullptr);
+        rc = rbipc_sync_backoff(&state, &futex_word, &futex_waiters);
     }
     assert(rc == RBIPC_ERR_TIMEOUT);
 
     /* NULL argument checks */
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               nullptr, &futex_word, 0, &futex_waiters, nullptr) ==
+    assert(rbipc_sync_backoff(nullptr, &futex_word, &futex_waiters) ==
            RBIPC_ERR_INVAL);
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               &state, nullptr, 0, &futex_waiters, nullptr) == RBIPC_ERR_INVAL);
-    /* NULL waiters should also work */
+    assert(rbipc_sync_backoff(&state, nullptr, &futex_waiters) ==
+           RBIPC_ERR_INVAL);
+    /* Backoff with NULL waiters should also work */
     rbipc_sync_state_init(&state, 1);
     rc = 0;
     while (rc == 0) {
-        rc = rbipc_sync_wait_registered_val_or_shutdown(
-            &state, &futex_word, atomic_load(&futex_word), nullptr, nullptr);
+        rc = rbipc_sync_backoff(&state, &futex_word, nullptr);
     }
     assert(rc == RBIPC_ERR_TIMEOUT);
 
@@ -102,11 +95,11 @@ static void test_sync_backoff_and_timeout(void) {
     assert(state.has_deadline);
     assert(state.deadline_ns == UINT64_MAX);
 
-    /* Zero-timeout deadline must expire immediately without blocking */
+    /* Zero-timeout adaptive backoff must expire immediately without spinning */
     rbipc_sync_state_init(&state, 0);
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               &state, &futex_word, atomic_load(&futex_word), &futex_waiters,
-               nullptr) == RBIPC_ERR_TIMEOUT);
+    assert(rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                       RBIPC_WAIT_ADAPTIVE, 32, nullptr,
+                                       nullptr) == RBIPC_ERR_TIMEOUT);
 
     /* Waking without waiters (conditional bypass) */
     rbipc_sync_wake_one(&futex_word, &futex_waiters);
@@ -143,6 +136,65 @@ static bool dummy_pred_countdown(void *arg) {
         return false;
     }
     return true;
+}
+
+static void test_adaptive_spin_backoff(void) {
+    RBIPC_ATOMIC(uint32_t) futex_word;
+    atomic_init(&futex_word, 0);
+    RBIPC_ATOMIC(uint32_t) futex_waiters;
+    atomic_init(&futex_waiters, 0);
+
+    rbipc_sync_state_t state;
+    rbipc_sync_state_init(&state, 100000000ULL /* 100 ms */);
+
+    /* Spin pause check */
+    rbipc_sync_spin_pause(32);
+
+    /* Adaptive backoff with predicate returning true immediately */
+    int rc = rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                         RBIPC_WAIT_ADAPTIVE, 64,
+                                         dummy_pred_true, nullptr);
+    assert(rc == 0);
+    /* No waiter registered or left behind */
+    assert(atomic_load(&futex_waiters) == 0);
+
+    /* Adaptive backoff with countdown predicate satisfying within spin budget
+     */
+    int countdown = 10;
+    rc = rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                     RBIPC_WAIT_ADAPTIVE, 64,
+                                     dummy_pred_countdown, &countdown);
+    assert(rc == 0);
+    assert(countdown == 0);
+    assert(atomic_load(&futex_waiters) == 0);
+
+    /* Adaptive backoff with NULL predicate falls back to standard backoff
+     * (immediate timeout) */
+    rbipc_sync_state_init(&state, 1);
+    while (rc == 0) {
+        rc = rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                         RBIPC_WAIT_ADAPTIVE, 64, nullptr,
+                                         nullptr);
+    }
+    assert(rc == RBIPC_ERR_TIMEOUT);
+
+    /* Zero-spin policy ignores predicate and falls back to futex wait */
+    rbipc_sync_state_init(&state, 1);
+    rc = 0;
+    while (rc == 0) {
+        rc = rbipc_sync_backoff_adaptive(&state, &futex_word, &futex_waiters,
+                                         RBIPC_WAIT_ZERO_SPIN, 64,
+                                         dummy_pred_true, nullptr);
+    }
+    assert(rc == RBIPC_ERR_TIMEOUT);
+
+    /* NULL error checking */
+    assert(rbipc_sync_backoff_adaptive(nullptr, &futex_word, &futex_waiters,
+                                       RBIPC_WAIT_ADAPTIVE, 64, dummy_pred_true,
+                                       nullptr) == RBIPC_ERR_INVAL);
+    assert(rbipc_sync_backoff_adaptive(&state, nullptr, &futex_waiters,
+                                       RBIPC_WAIT_ADAPTIVE, 64, dummy_pred_true,
+                                       nullptr) == RBIPC_ERR_INVAL);
 }
 
 static void test_wait_policy_api(void) {
@@ -216,22 +268,22 @@ static void test_hardware_wait(void) {
     atomic_init(&dummy_word, 42);
 
     /* Invalid pointer check */
-    assert(rbipc_sync_hardware_wait_substate(nullptr, 1000, nullptr, nullptr,
-                                             1) == RBIPC_ERR_INVAL);
+    assert(rbipc_sync_hardware_wait(nullptr, 1000, nullptr, nullptr) ==
+           RBIPC_ERR_INVAL);
 
     /* Zero timeout with no satisfied predicate */
-    assert(rbipc_sync_hardware_wait_substate(&dummy_word, 0, nullptr, nullptr,
-                                             1) == RBIPC_ERR_TIMEOUT);
+    assert(rbipc_sync_hardware_wait(&dummy_word, 0, nullptr, nullptr) ==
+           RBIPC_ERR_TIMEOUT);
 
     /* Immediate predicate match */
-    assert(rbipc_sync_hardware_wait_substate(&dummy_word, 1000, dummy_pred_true,
-                                             nullptr, 1) == RBIPC_OK);
+    assert(rbipc_sync_hardware_wait(&dummy_word, 1000, dummy_pred_true,
+                                    nullptr) == RBIPC_OK);
 
     /* Non-satisfied predicate returns OK if satisfied, or timeout/ENOSYS
      * depending on CPU support */
     int countdown = 3;
-    int rc_pred = rbipc_sync_hardware_wait_substate(
-        &dummy_word, 1000, dummy_pred_countdown, &countdown, 1);
+    int rc_pred = rbipc_sync_hardware_wait(&dummy_word, 1000,
+                                           dummy_pred_countdown, &countdown);
     if (has_waitpkg || has_wfxt) {
         assert(rc_pred == RBIPC_OK || rc_pred == RBIPC_ERR_TIMEOUT);
     } else {
@@ -239,16 +291,15 @@ static void test_hardware_wait(void) {
     }
 
     /* Hardware wait execution edge cases */
-    assert(rbipc_sync_hardware_wait_substate(nullptr, 500, nullptr, nullptr,
-                                             1) == RBIPC_ERR_INVAL);
-    assert(rbipc_sync_hardware_wait_substate(&dummy_word, 500, dummy_pred_true,
-                                             nullptr, 1) == RBIPC_OK);
-    assert(rbipc_sync_hardware_wait_substate(&dummy_word, 0, nullptr, nullptr,
-                                             1) == RBIPC_ERR_TIMEOUT);
+    assert(rbipc_sync_hardware_wait(nullptr, 500, nullptr, nullptr) ==
+           RBIPC_ERR_INVAL);
+    assert(rbipc_sync_hardware_wait(&dummy_word, 500, dummy_pred_true,
+                                    nullptr) == RBIPC_OK);
+    assert(rbipc_sync_hardware_wait(&dummy_word, 0, nullptr, nullptr) ==
+           RBIPC_ERR_TIMEOUT);
 
     /* Hardware wait execution or fallback behavior without predicate */
-    int rc = rbipc_sync_hardware_wait_substate(&dummy_word, 6000, nullptr,
-                                               nullptr, 1);
+    int rc = rbipc_sync_hardware_wait(&dummy_word, 6000, nullptr, nullptr);
     if (has_waitpkg || has_wfxt) {
         assert(rc == RBIPC_ERR_TIMEOUT);
     } else {
@@ -268,6 +319,12 @@ static void test_futex2_waitv(void) {
     bool has_waitv = rbipc_futex_has_waitv();
     printf("  [test_futex2_waitv] Kernel sys_futex_waitv support: %d\n",
            (int)has_waitv);
+    bool has_u64 = rbipc_futex2_has_u64();
+    printf("  [test_futex2_waitv] Kernel sys_futex_waitv 64-bit support: %d\n",
+           (int)has_u64);
+    /* Verify memoization returns consistent state in O(1) */
+    assert(rbipc_futex2_has_u64() == has_u64);
+
     /* Parameter validation */
     assert(rbipc_futex_waitv(nullptr, 1, 1000) == -EINVAL);
     struct futex_waitv w_dummy = RBIPC_ZERO_INIT;
@@ -322,65 +379,62 @@ static void test_futex2_waitv(void) {
 
     /* Test rbipc_futex2_wait_slot_or_shutdown */
     RBIPC_ATOMIC(uint64_t) slot_seq = 200;
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               nullptr, 200, nullptr, &sflag, 1000) == RBIPC_ERR_INVAL);
+    assert(rbipc_futex2_wait_slot_or_shutdown(nullptr, 200, &sflag, 1000) ==
+           RBIPC_ERR_INVAL);
     /* Immediate return on mismatch */
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               &slot_seq, 199, nullptr, &sflag, 1000000) == RBIPC_OK);
+    assert(rbipc_futex2_wait_slot_or_shutdown(&slot_seq, 199, &sflag,
+                                              1000000) == RBIPC_OK);
     /* Immediate return when shutdown flag is non-zero */
     atomic_store(&sflag, 1);
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               &slot_seq, 200, nullptr, &sflag, 1000000) == RBIPC_OK);
+    assert(rbipc_futex2_wait_slot_or_shutdown(&slot_seq, 200, &sflag,
+                                              1000000) == RBIPC_OK);
     atomic_store(&sflag, 0);
 
     /* Timeout */
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               &slot_seq, 200, nullptr, &sflag, 50000) == RBIPC_ERR_TIMEOUT);
+    assert(rbipc_futex2_wait_slot_or_shutdown(&slot_seq, 200, &sflag, 50000) ==
+           RBIPC_ERR_TIMEOUT);
     /* Test with NULL shutdown_flag */
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               &slot_seq, 199, nullptr, nullptr, 50000) == RBIPC_OK);
-    assert(rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-               &slot_seq, 200, nullptr, nullptr, 50000) == RBIPC_ERR_TIMEOUT);
+    assert(rbipc_futex2_wait_slot_or_shutdown(&slot_seq, 199, nullptr, 50000) ==
+           RBIPC_OK);
+    assert(rbipc_futex2_wait_slot_or_shutdown(&slot_seq, 200, nullptr, 50000) ==
+           RBIPC_ERR_TIMEOUT);
 
-    /* Test rbipc_sync_wait_registered_val_or_shutdown */
+    /* Test rbipc_sync_wait_registered_or_shutdown */
     RBIPC_ATOMIC(uint32_t) sync_waiters = 0;
     rbipc_sync_state_t state;
     rbipc_sync_state_init(&state, 1); /* 1ns */
     rbipc_sync_register_waiter(&sync_waiters);
     assert(atomic_load(&sync_waiters) == 1);
-    rc = rbipc_sync_wait_registered_val_or_shutdown(
-        &state, &fword, atomic_load(&fword), &sync_waiters, &sflag);
+    rc = rbipc_sync_wait_registered_or_shutdown(&state, &fword, &sync_waiters,
+                                                &sflag);
     while (rc == 0) {
         rbipc_sync_register_waiter(&sync_waiters);
-        rc = rbipc_sync_wait_registered_val_or_shutdown(
-            &state, &fword, atomic_load(&fword), &sync_waiters, &sflag);
+        rc = rbipc_sync_wait_registered_or_shutdown(&state, &fword,
+                                                    &sync_waiters, &sflag);
     }
     assert(rc == RBIPC_ERR_TIMEOUT);
     assert(atomic_load(&sync_waiters) == 0);
 
     /* Pre-expired state */
     rbipc_sync_register_waiter(&sync_waiters);
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               &state, &fword, atomic_load(&fword), &sync_waiters, &sflag) ==
-           RBIPC_ERR_TIMEOUT);
+    assert(rbipc_sync_wait_registered_or_shutdown(&state, &fword, &sync_waiters,
+                                                  &sflag) == RBIPC_ERR_TIMEOUT);
     assert(atomic_load(&sync_waiters) == 0);
 
     /* Shutdown flag active returns immediately */
     atomic_store(&sflag, 1);
     rbipc_sync_state_init(&state, UINT64_MAX);
     rbipc_sync_register_waiter(&sync_waiters);
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               &state, &fword, atomic_load(&fword), &sync_waiters, &sflag) ==
-           RBIPC_OK);
+    assert(rbipc_sync_wait_registered_or_shutdown(&state, &fword, &sync_waiters,
+                                                  &sflag) == RBIPC_OK);
     assert(atomic_load(&sync_waiters) == 0);
     atomic_store(&sflag, 0);
 
     /* NULL validation */
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               nullptr, &fword, atomic_load(&fword), &sync_waiters, &sflag) ==
-           RBIPC_ERR_INVAL);
-    assert(rbipc_sync_wait_registered_val_or_shutdown(
-               &state, nullptr, 0, &sync_waiters, &sflag) == RBIPC_ERR_INVAL);
+    assert(rbipc_sync_wait_registered_or_shutdown(
+               nullptr, &fword, &sync_waiters, &sflag) == RBIPC_ERR_INVAL);
+    assert(rbipc_sync_wait_registered_or_shutdown(
+               &state, nullptr, &sync_waiters, &sflag) == RBIPC_ERR_INVAL);
     rbipc_sync_deregister_waiter(nullptr); /* NULL safety check */
 }
 
@@ -544,6 +598,7 @@ int main(void) {
     test_sync_state();
     test_sync_backoff_and_timeout();
     test_asymmetric_waiter_registration();
+    test_adaptive_spin_backoff();
     test_wait_policy_api();
     test_hardware_wait();
     test_futex2_waitv();
