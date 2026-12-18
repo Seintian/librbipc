@@ -142,9 +142,15 @@ done
 # Each stream appends rows to its OWN summary file; the parent assembles
 # SUMMARY.tsv after all streams finish (race-free).
 #
-# run_stream <name> <cc> [phase1 goals] -- [phase2 goals]
-#   phase1 runs serially (typically `clean`), phase2 runs with MAKEFLAGS=-j.
-run_stream() {
+# Determinism rule (mirrors BENCHMARKS.md 2.3): timing-sensitive tests require
+# a quiet machine. Therefore BUILDS run in parallel but `nice`d (lowest
+# priority), while TEST phases are serialized by an flock and run un-niced —
+# an un-niced test always preempts niced builds. The fused sanitizer targets
+# (asan/tsan build+test in one make invocation) hold the test lock for their
+# whole duration so their internal test phase never overlaps another stream's.
+#
+# build_stream <name> <cc> [serial goals] -- [parallel goals]
+build_stream() {
 	local name="$1" cc="$2"
 	shift 2
 	local phase1=() phase2=() in2=0 arg
@@ -162,10 +168,46 @@ run_stream() {
 		if [ "${#phase1[@]}" -gt 0 ]; then
 			make -C "$STAGE/wt-$name" CC="$cc" "${phase1[@]}"
 		fi
-		MAKEFLAGS="-j$JOBS" make -C "$STAGE/wt-$name" CC="$cc" "${phase2[@]}"
-	} >"$STAGE/logs/$name.log" 2>&1 || rc=$?
+		nice -n 19 env MAKEFLAGS="-j$JOBS" make -C "$STAGE/wt-$name" CC="$cc" "${phase2[@]}"
+	} >"$STAGE/logs/$name-build.log" 2>&1 || rc=$?
 	if [ "$rc" -eq 0 ]; then
-		printf 'gate\t%s\tcc=%s\trc=0\tstatus=PASS\n' "$name" "$cc" >"$STAGE/logs/$name.summary"
+		printf 'gate\t%s-build\tcc=%s\trc=0\tstatus=PASS\n' "$name" "$cc" \
+			>"$STAGE/logs/$name-build.summary"
+	else
+		printf 'gate\t%s-build\tcc=%s\trc=%s\tstatus=FAIL\treason=see logs/%s-build.log\n' \
+			"$name" "$cc" "$rc" "$name" >"$STAGE/logs/$name-build.summary"
+	fi
+	log "stream $name-build finished rc=$rc"
+}
+
+# test_stream <name> <cc> — exclusive, un-niced test phase (quiet machine).
+test_stream() {
+	local name="$1" cc="$2"
+	local rc=0
+	flock "$STAGE/test.lock" \
+		make -C "$STAGE/wt-$name" CC="$cc" test \
+		>"$STAGE/logs/$name-test.log" 2>&1 || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		printf 'gate\t%s\tcc=%s\trc=0\tstatus=PASS\n' "$name" "$cc" \
+			>"$STAGE/logs/$name.summary"
+	else
+		printf 'gate\t%s\tcc=%s\trc=%s\tstatus=FAIL\treason=see logs/%s-test.log\n' \
+			"$name" "$cc" "$rc" "$name" >"$STAGE/logs/$name.summary"
+	fi
+	log "stream $name-test finished rc=$rc"
+}
+
+# fused_stream <name> <cc> <target> — build+test in one make invocation;
+# holds the test lock for the whole duration (its test phase is exclusive).
+fused_stream() {
+	local name="$1" cc="$2" target="$3"
+	local rc=0
+	flock "$STAGE/test.lock" \
+		make -C "$STAGE/wt-$name" CC="$cc" "$target" \
+		>"$STAGE/logs/$name.log" 2>&1 || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		printf 'gate\t%s\tcc=%s\trc=0\tstatus=PASS\n' "$name" "$cc" \
+			>"$STAGE/logs/$name.summary"
 	else
 		printf 'gate\t%s\tcc=%s\trc=%s\tstatus=FAIL\treason=see logs/%s.log\n' \
 			"$name" "$cc" "$rc" "$name" >"$STAGE/logs/$name.summary"
@@ -245,39 +287,54 @@ analysis_stream() {
 
 # --- run the ladder ---------------------------------------------------------------
 log "starting verification ladder (parallel=$PARALLEL jobs=$JOBS)"
+if ! have flock; then
+	log "flock not installed — falling back to fully sequential mode"
+	PARALLEL=0
+fi
 if [ "$PARALLEL" = "1" ]; then
-	run_stream gcc gcc clean -- all test &
+	# Phase 1 — parallel builds (niced) + lock-holding fused sanitizer streams
+	# + analysis. asan/tsan keep the test lock for their whole fused
+	# build+test duration, so their internal tests never overlap others'.
+	build_stream gcc gcc clean -- all &
 	if have clang; then
-		run_stream clang clang clean -- all test &
+		build_stream clang clang clean -- all &
 	else
 		skip_stream clang "clang not installed"
 	fi
 	if [ "$SAN_ASAN_OK" = "1" ]; then
-		run_stream asan gcc -- asan &
+		fused_stream asan gcc asan &
 	else
 		skip_stream asan "sanitizer runtime not linkable (see context.txt san_asan_link_probe)"
 	fi
 	if [ "$SAN_TSAN_OK" = "1" ]; then
-		run_stream tsan gcc -- tsan &
+		fused_stream tsan gcc tsan &
 	else
 		skip_stream tsan "sanitizer runtime not linkable (see context.txt san_tsan_link_probe)"
 	fi
 	analysis_stream &
 	wait
-else
-	run_stream gcc gcc clean -- all test
+	# Phase 2 — sequential, un-niced test phases on a quiet machine (all
+	# phase-1 jobs have joined; nothing else is running).
+	test_stream gcc gcc
 	if have clang; then
-		run_stream clang clang clean -- all test
+		test_stream clang clang
+	fi
+else
+	build_stream gcc gcc clean -- all
+	test_stream gcc gcc
+	if have clang; then
+		build_stream clang clang clean -- all
+		test_stream clang clang
 	else
 		skip_stream clang "clang not installed"
 	fi
 	if [ "$SAN_ASAN_OK" = "1" ]; then
-		run_stream asan gcc -- asan
+		fused_stream asan gcc asan
 	else
 		skip_stream asan "sanitizer runtime not linkable (see context.txt san_asan_link_probe)"
 	fi
 	if [ "$SAN_TSAN_OK" = "1" ]; then
-		run_stream tsan gcc -- tsan
+		fused_stream tsan gcc tsan
 	else
 		skip_stream tsan "sanitizer runtime not linkable (see context.txt san_tsan_link_probe)"
 	fi
@@ -286,7 +343,7 @@ fi
 
 # --- assemble summary ---------------------------------------------------------------
 printf 'gate\tcc\trc\tstatus\treason\n' >"$STAGE/SUMMARY.tsv"
-for s in gcc clang asan tsan analysis; do
+for s in gcc-build gcc clang-build clang asan tsan analysis; do
 	[ -f "$STAGE/logs/$s.summary" ] && cat "$STAGE/logs/$s.summary" >>"$STAGE/SUMMARY.tsv"
 done
 if command -v quota >/dev/null 2>&1; then
