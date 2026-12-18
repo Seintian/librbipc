@@ -618,5 +618,22 @@
   - `verify_ladder_job.sh` + `verify_ladder_collect.sh` + `make slurm-ladder` + `AGENTS.md` §2 policy. Ladder = gcc/clang builds+tests, ASan, TSan, clang-tidy, format-check, ABI parity, docs — parallel streams on isolated detached work trees (`make -j` throughout; serial `make clean` before parallel goals — `make -j clean all` is a goal-ordering race), per-stream logs + SUMMARY.tsv + SHA256SUMS tarball, SKIPPED-with-reason for unavailable tools (never silently dropped), `sbcast` into node `/tmp` (never `$HOME`), base64-fenced tarball fetch outside the repo, mandatory cleanup with leftover verification on login AND compute nodes even after failures. Gates: `bash -n` + `shellcheck` 0 findings on both scripts; `make -n slurm-ladder` PASS; gitleaks no leaks.
 - [x] **19.6** `docs(benchmarks): determinism & reproducibility protocol (§2.3) + dataset compliance` — Commit: `4dbf92f`
   - `BENCHMARKS.md` §2.3 (protocol + tooling + SLURM policy), `benchmarks/results/README.md` §4 dataset-compliance policy, `CHANGELOG.md` `[Unreleased]` bullets for the full change set.
-- [/] **19.7** Cluster ladder validation run on `4dbf92f` — IN PROGRESS (executed via `make slurm-ladder`; results to be recorded here with the full gate table).
+- [x] **19.7** Cluster ladder validation run — Commit: `b846c71` + `d26e83e` + `8f2f12a` + `d2a73d8` (harness fixes surfaced by the runs themselves)
+  - The first three runs exposed real defects and were red (correctly — after fixing the verdict bug); the fourth run on `d2a73d8` was **LADDER_PASSED**. Fixes, each atomic:
+    - `b846c71`: verdict awk matched column 4 instead of 5 → run 1 printed `LADDER_PASSED` while gcc/asan/tsan had failed (worst failure mode for a gate); abi-parity ran from the staging root instead of the worktree; sanitizer link probe added.
+    - `d26e83e`: run 1's silent `test_e2e_comprehensive_matrix` death reproduced **PASS standalone** — root cause: the test phase ran while two other `-j8` build streams hammered the same 8 CPUs. Restructured: builds parallel + niced (19), test phases serialized by `flock` and un-niced (phase 2 on a fully quiet machine); flock-less nodes degrade to sequential (logged).
+    - `8f2f12a`: `inspect_codebase.py` `set[str]` return annotations evaluated at def time crashed on the cluster's Python 3.9.25 → `from __future__ import annotations`; tarball now fetched on failure too (diagnosability).
+    - `d2a73d8`: analysis work tree never built `lib/librbipc.so` → nm failed on a missing artifact; build it (niced) before the parity sub-gate.
+  - **Gate table, HEAD `d2a73d8`** — cluster portion (dijkstra04, SLURM allocation, 8 CPUs, `make -j8` builds, gcc 11.5.0 / glibc 2.34 / Python 3.9.25 / kernel 6.17.0-1032-oem; results tarball decoded and preserved under `/tmp/opencode/ladder4/`):
+    | Gate | Result |
+    |---|---|
+    | gcc build (`clean` + `all`, parallel, niced) | **PASS** rc=0 |
+    | gcc test (exclusive, un-niced, quiet machine) | **PASS** rc=0 |
+    | abi-parity (`inspect_codebase.py`) | **PASS** — 105/105 symbols, 0 internal leaks |
+    | clang build+test | SKIPPED — clang not installed on node |
+    | asan / tsan | SKIPPED — sanitizer runtime not linkable on node (probe: `libasan.so.6.0.0`/`libtsan.so.0.0.0` absent) |
+    | clang-tidy / format-check / docs | SKIPPED — tools not installed on node |
+  - Laptop coverage of the cluster-skipped gates (none hardware-bound; laptop toolchain LLVM 23 / clang c2y, same HEAD `d2a73d8`): `make CC=clang clean all test` **PASS** (full suite incl. `test_e2e_comprehensive_matrix` 3/3); `make asan` **PASS**; `make tsan` **PASS** (0 races); `make clang-tidy` **0 errors**; `make format-check` **0 violations**; `make docs` **0 warnings** (222 HTML pages, 0 broken links).
+  - Cleanup protocol verified on every run: `node_leftover_count=0`, `login_leftover_count=0`, quota unchanged (450,896 blocks / 5,417 inodes of 20 GB / 22,000).
+  - Context note: the cluster node exposes 8 CPUs per allocation with an uncontrolled hybrid P+E-core slice and `powersave` governor — build/test gates are unaffected, but per §2.3 this is exactly why benchmarks (not tests) belong off this slice or on `--exclusive` with the 19.4 warmup protocol.
 - [ ] **19.8** ADR-1 re-collection under the protocol — the 2026-12-18 pre-protocol cluster collection (powersave governor, single-shot runs, no warmup, uncontrolled 8-CPU slice on the hybrid P+E-core i9-14900; 18/18 data points) is **withheld from publication** (BENCHMARKS.md §2.3 honesty note) and must be re-collected with 19.4's warmup+repetition job before any ADR-1 multi-core table is recorded. Supersedes the 18.6 "execution pending" note: the harness *was* executed pre-protocol; its dataset is not publishable.
