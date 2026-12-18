@@ -118,7 +118,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc slurm-adr1 monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan sanitize-all install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc bench-env-check bench-env-prepare slurm-adr1 monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan sanitize-all install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -246,6 +246,15 @@ bench-home-pc: $(STATIC_LIB) $(BENCH_BINS)
 		RBIPC_BENCH_PROFILE=home_pc $$b || exit 1; \
 		echo ""; \
 	done
+
+# Benchmark environment determinism controller (scripts/bench_env.py):
+# validates (check) or best-effort fixes (prepare) governor/power/load/frequency
+# conditions so benchmarks stay 100% deterministic, controlled and reproducible.
+bench-env-check:
+	@python3 scripts/bench_env.py check
+
+bench-env-prepare:
+	@python3 scripts/bench_env.py prepare
 
 # SLURM ADR-1 threading-study harness (ROADMAP 18.6; off-hours execution only).
 # The cluster endpoint comes exclusively from the LIBRBIPC_SLURM_HOST
