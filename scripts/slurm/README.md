@@ -33,6 +33,8 @@ On the frontend (operator machine / login node):
 On the compute nodes (checked by the job script and reported in the logs):
 
 - `git`, `gcc`, `make`, `nproc`, and ideally `lscpu` + `quota`.
+- `taskset` (optional) — the in-job CPU warmup pins one burner per allocated
+  CPU when it is present, and runs unpinned burners otherwise.
 - Write access to `${TMPDIR:-/tmp}` (node-local or shared scratch) and to
   `/dev/shm` (the isolated harness creates the `/rbench_isolated` named ring).
 - **No GPUs required** for this study.
@@ -131,6 +133,8 @@ Useful environment knobs (all optional, forwarded to the job):
 | `LIBRBIPC_ADR1_POLICIES` | `adaptive` | Wait-policy sweep: space-separated `adaptive zero-spin hw-monitor`. |
 | `LIBRBIPC_ADR1_TOPOS` | `1x1 2x2 4x4 8x8` | MPMC topologies; configs exceeding the allocated core count are skipped and logged. |
 | `LIBRBIPC_ADR1_EXTRA_FLAGS` | — | Extra flags per run, e.g. `"--trusted --packed --soa"` for tier sweeps, `--remap` for `Cache_Remap`. |
+| `LIBRBIPC_ADR1_WARMUP_MS` | `2000` | In-job CPU warmup duration in milliseconds before the matrix (minimum clamps to `100`). See §7.1. |
+| `LIBRBIPC_ADR1_REPS` | `3` | Repetitions per (branch, mode, policy, topo) config; median/min/max throughput reported per config (minimum clamps to `1`). See §7.1. |
 | `LIBRBIPC_ADR1_CPUS` | `16` | `srun`/`sbatch` `-c` value (covers 8P-8C). |
 | `LIBRBIPC_ADR1_TIMELIMIT` | `01:00:00` | `-t` value. |
 | `LIBRBIPC_ADR1_PARTITION` | — | `-p` value. |
@@ -155,7 +159,47 @@ Per branch (`threads-c11` @ `cfe412b`, `clone-futex` @ `e197df1`), built with
 - **Wait policy**: `--adaptive` by default (matches the published v3 matrix
   baselines); `LIBRBIPC_ADR1_POLICIES="adaptive zero-spin"` extends the sweep.
 - **Result**: throughput (Mops/s) + mean latency (ns/op) per config, in both
-  the streamed log and a per-config JSON snapshot.
+  the streamed log and one per-repetition JSON snapshot
+  (`<mode>_<policy>_<P>x<C>_r<K>.json`); per-config median/min/max throughput
+  rows are appended to `results/<branch>/SUMMARY.tsv` (TAB-separated:
+  `branch mode policy topo reps median_mops min_mops max_mops`).
+
+### 7.1 Determinism protocol
+
+The job implements the determinism requirements of
+`BENCHMARKS.md` §2.3 (Benchmark Environment, Determinism & Reproducibility
+Protocol) on the compute node:
+
+1. **In-job CPU warmup before the matrix.** After both branches are built and
+   before the first timed run, the job spawns one pure-bash busy-spin burner
+   per allocated CPU (pinned with `taskset -c` when available), keeps them
+   running for `LIBRBIPC_ADR1_WARMUP_MS` (default `2000`, minimum `100`), then
+   kills and reaps them. This drives the cpufreq governor to its steady
+   high-P-state so the first (timed) runs are not measured on idle-down clocks.
+   The `scaling_cur_freq` minimum before and maximum after the warmup (kHz →
+   integer MHz) are recorded as `freq_warmup_before_mhz_min` /
+   `freq_warmup_after_mhz_max` in **each** branch's `build_context.txt`.
+2. **≥ 3 repetitions with median reporting.** Every
+   (branch, mode, policy, topo) config runs `LIBRBIPC_ADR1_REPS` times
+   (default `3`, minimum `1`); each rep is captured separately
+   (`<mode>_<policy>_<P>x<C>_r<K>.log` + `_r<K>.json`). The job extracts
+   `throughput_mops` from each rep JSON (plain sed/awk — no python/jq assumed
+   on nodes), computes median/min/max, appends one row per config to
+   `results/<branch>/SUMMARY.tsv`, and logs
+   `result <key> <mode> <policy> <P>P-<C>C: median=<m> Mops/s over <reps> runs (min=<a>, max=<b>)`.
+   A config whose reps do not all succeed gets **no** summary row (partial
+   data is never median-reported); the per-rep artifacts remain in the
+   tarball. **Published tables must quote the median**, with min/max as the
+   observed spread.
+3. **Controlled allocation strongly recommended.** Request `--exclusive`
+   allocations (or `salloc`/`srun -c` covering **all cores of one socket**)
+   so the warmup burners and the matrix own the machine: co-located jobs
+   invalidate both the warmup and the measurements. `LIBRBIPC_ADR1_CPUS=16`
+   (default) already covers the largest default topology (8P-8C).
+4. **Dataset provenance.** Only datasets that satisfy the `BENCHMARKS.md` §2.3
+   protocol (full context per §9 below) may back rows in published
+   `BENCHMARKS.md` tables; the tarball is the backing dataset and its path
+   must be recorded with the results.
 
 Mapping to TODO.md §1 deliverables: **MPMC throughput under contention**
 (modes × topologies), **CPU affinity control** (`--pin`), and **payload-size
@@ -180,8 +224,11 @@ host_context.txt            date, uname -a, gcc --version/-dumpmachine, libc,
 quota_before.txt/.after     quota -v captures (or "unavailable" markers)
 results/SHA256SUMS          manifest of all result files
 results/threads-c11/        build.log, build_context.txt (exact auto-probed
-results/clone-futex/        CSTD/MARCH/flags), and per-config
-                            <mode>_<policy>_<P>x<C>.log + .json
+results/clone-futex/        CSTD/MARCH/flags + freq_warmup_before_mhz_min /
+                            freq_warmup_after_mhz_max from the in-job CPU
+                            warmup), SUMMARY.tsv (per-config
+                            reps/median/min/max throughput rows), and
+                            per-rep <mode>_<policy>_<P>x<C>_r<K>.log + .json
 ```
 
 ## 9. Flowing results into `BENCHMARKS.md` / ADR-1
@@ -191,7 +238,9 @@ recorded with its **complete context — zero invented metrics**:
 
 - enabled `librbipc` flags/features per run (`build_context.txt` +
   `LIBRBIPC_ADR1_EXTRA_FLAGS` actually used),
-- payload size, ring capacity (2,048), wait policy, iterations,
+- payload size, ring capacity (2,048), wait policy, iterations, repetitions
+  and the reported median/min/max (`SUMMARY.tsv`), plus the warmup cpufreq
+  capture (`freq_warmup_before_mhz_min` / `freq_warmup_after_mhz_max`),
 - host CPU model, core count, kernel, cpufreq governor, `uname -a`
   (`host_context.txt`; sanitize node hostnames out — they must never be
   committed),
