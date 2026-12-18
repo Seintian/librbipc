@@ -8,6 +8,16 @@ These rules apply automatically to all agent sessions in `/home/chrst/repos/libr
 - **Atomic Conventional Commits**: Every logical fix, feature, refactor, or optimization MUST be its own atomic conventional commit (`fix(scope): ...`, `perf(scope): ...`, `refactor(scope): ...`, `build(scope): ...`, `docs(scope): ...`, `chore(scope): ...`).
 
 ## 2. Pre- & Post-Iteration Verification Gates
+- **Cluster-primary ladder policy (reliability WITH speed)**: the full verification
+  ladder below runs on the **SLURM cluster for every code iteration** via
+  `make slurm-ladder` (endpoint exclusively via `LIBRBIPC_SLURM_HOST`; parallel
+  gate streams on isolated work trees, `make -j` throughout, no gate ever
+  silently skipped — unavailable tools are recorded as `SKIPPED` with their
+  reason). The laptop runs heavy ladder gates **only when a laptop-hardware-
+  specific check is needed** (battery/powersave governor paths, 2C/4T topology,
+  laptop-only toolchain behavior); non-hardware-bound static gates (bash -n,
+  shellcheck, py_compile, gitleaks, clang-format dry-run) run anywhere at any
+  time. See `scripts/slurm/README.md` for the runbook.
 - Every code iteration MUST be tested and validated **before and after** changes:
   - Build & unit/E2E tests: `make CC=gcc clean all test` and `make CC=clang clean all test`
   - Sanitizers (Exhaustive Development Policy): `make CC=gcc sanitize-all` and `make CC=clang sanitize-all` (`make asan` + `make tsan` compiling ALL modules, `.a`/`.so`, tools, benchmarks, Unity, and all tests with `-fno-sanitize-recover=all`, `undefined,bounds,float-divide-by-zero,float-cast-overflow`, `bounds-strict`/`pointer-compare` on GCC, `implicit-conversion,nullability,local-bounds` on Clang, and zero global `-Wno-error=tsan`). Production builds (`make all`) enable auto-probed hardening (`-fstack-protector-strong`, `-fstack-clash-protection`, `-fcf-protection=full`, `_FORTIFY_SOURCE=3`, Full RELRO `-Wl,-z,relro,-z,now`, NX stack `-Wl,-z,noexecstack`).
