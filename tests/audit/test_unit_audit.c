@@ -39,7 +39,8 @@ int main(void) {
     atomic_init(&slot.consumer_pid, 0);
     atomic_init(&slot.acquire_timestamp_ns, 0);
 
-    bool recovered = rbipc_audit_recover_dead_producer(&hdr, &slot, 0);
+    bool recovered =
+        rbipc_audit_recover_dead_producer_ex(&hdr, &slot, 0, nullptr);
     assert(recovered == true);
     assert(atomic_load_explicit(&slot.state, memory_order_relaxed) ==
            RBIPC_SLOT_POISONED);
@@ -48,7 +49,8 @@ int main(void) {
     atomic_init(&slot.state, RBIPC_SLOT_COMMITTED);
     atomic_init(&slot.consumer_pid, 9999999);
     atomic_init(&slot.acquire_timestamp_ns, 100);
-    bool c_recovered = rbipc_audit_recover_dead_consumer(&hdr, &slot, 0);
+    bool c_recovered =
+        rbipc_audit_recover_dead_consumer_ex(&hdr, &slot, 0, nullptr);
     assert(c_recovered == true);
     assert(atomic_load_explicit(&slot.state, memory_order_relaxed) ==
            RBIPC_SLOT_EMPTY);
@@ -84,8 +86,8 @@ int main(void) {
     atomic_init(&packed_slot.consumer_pid, 0);
     atomic_init(&packed_slot.acquire_timestamp_ns, 0);
 
-    bool p_recovered =
-        rbipc_audit_recover_dead_producer(&packed_hdr, &packed_slot, 0);
+    bool p_recovered = rbipc_audit_recover_dead_producer_ex(
+        &packed_hdr, &packed_slot, 0, nullptr);
     assert(p_recovered == true);
     uint64_t p_seq =
         atomic_load_explicit(&packed_slot.sequence, memory_order_relaxed);
@@ -95,8 +97,8 @@ int main(void) {
     /* 6. Dead consumer recovery on packed ring */
     atomic_init(&packed_slot.consumer_pid, 9999999);
     atomic_init(&packed_slot.acquire_timestamp_ns, 100);
-    bool p_crecovered =
-        rbipc_audit_recover_dead_consumer(&packed_hdr, &packed_slot, 4);
+    bool p_crecovered = rbipc_audit_recover_dead_consumer_ex(
+        &packed_hdr, &packed_slot, 4, nullptr);
     assert(p_crecovered == true);
     uint64_t c_seq =
         atomic_load_explicit(&packed_slot.sequence, memory_order_relaxed);

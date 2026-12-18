@@ -153,12 +153,6 @@ bool rbipc_audit_recover_dead_producer_ex(rbipc_shm_header_t *hdr,
     return false;
 }
 
-RBIPC_LEAF
-bool rbipc_audit_recover_dead_producer(rbipc_shm_header_t *hdr,
-                                       rbipc_slot_t *slot, uint64_t ticket) {
-    return rbipc_audit_recover_dead_producer_ex(hdr, slot, ticket, nullptr);
-}
-
 RBIPC_INLINE void rbipc_audit_recover_range(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
     RBIPC_ATOMIC(uint64_t) * soa_seqs, uint64_t t, uint32_t count, uint32_t cap,
@@ -228,12 +222,6 @@ bool rbipc_audit_recover_dead_consumer_ex(rbipc_shm_header_t *hdr,
         return true;
     }
     return false;
-}
-
-RBIPC_LEAF
-bool rbipc_audit_recover_dead_consumer(rbipc_shm_header_t *hdr,
-                                       rbipc_slot_t *slot, uint64_t ticket) {
-    return rbipc_audit_recover_dead_consumer_ex(hdr, slot, ticket, nullptr);
 }
 
 RBIPC_LEAF

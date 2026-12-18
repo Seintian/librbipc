@@ -196,7 +196,8 @@ static void test_audit_recovery_counters(void) {
     atomic_init(&slot.acquire_timestamp_ns, 0);
 
     /* Recover dead producer */
-    bool recovered = rbipc_audit_recover_dead_producer(&hdr, &slot, 0);
+    bool recovered =
+        rbipc_audit_recover_dead_producer_ex(&hdr, &slot, 0, nullptr);
     assert(recovered == true);
     assert(atomic_load_explicit(&hdr.poisoned_slots_count,
                                 memory_order_relaxed) == 1);
@@ -207,7 +208,8 @@ static void test_audit_recovery_counters(void) {
     atomic_init(&slot.state, RBIPC_SLOT_COMMITTED);
     atomic_init(&slot.consumer_pid, 9999999);
     atomic_init(&slot.acquire_timestamp_ns, 100);
-    bool c_recovered = rbipc_audit_recover_dead_consumer(&hdr, &slot, 0);
+    bool c_recovered =
+        rbipc_audit_recover_dead_consumer_ex(&hdr, &slot, 0, nullptr);
     assert(c_recovered == true);
     assert(atomic_load_explicit(&hdr.dead_consumers_recovered,
                                 memory_order_relaxed) == 1);

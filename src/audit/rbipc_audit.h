@@ -62,9 +62,6 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer_ex(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
     RBIPC_ATOMIC(uint64_t) * soa_seq);
 
-RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_producer(
-    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
-
 /**
  * @brief Recover a contiguous ticket range poisoned by dead producers.
  *
@@ -100,9 +97,6 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_producer_range_ex(
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer_ex(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket,
     RBIPC_ATOMIC(uint64_t) * soa_seq);
-
-RBIPC_INTERNAL RBIPC_LEAF bool rbipc_audit_recover_dead_consumer(
-    rbipc_shm_header_t *hdr, rbipc_slot_t *slot, uint64_t ticket);
 
 /**
  * @brief Recover a contiguous ticket range blocked by dead consumers or
