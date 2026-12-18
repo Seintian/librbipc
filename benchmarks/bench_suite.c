@@ -6,6 +6,9 @@
 #include "suite/suite_common.h"
 
 int main(int argc, char **argv) {
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
     bool strict_regression = false;
     uint32_t custom_p99_9_us = 0;
     uint32_t custom_max_us = 0;

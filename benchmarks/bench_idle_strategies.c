@@ -17,6 +17,9 @@ uint64_t g_wake_gap_ns = 15000000ULL;
 int main(void) {
     bench_hardware_info_t hw;
     bench_get_hardware_info(&hw);
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
 
     g_tput_iters = bench_scale_iterations(100000ULL, 25000ULL);
     g_tput_warmup = bench_scale_iterations(1000ULL, 250ULL);

@@ -125,6 +125,9 @@ int main(void) {
 
     bench_hardware_info_t hw_info;
     bench_get_hardware_info(&hw_info);
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
 
     bool hw_supported = bench_has_hw_crc32c();
     const char *engine = bench_hw_engine_name();

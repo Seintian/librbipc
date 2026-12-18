@@ -7,6 +7,9 @@
 #include "deep_dive/deep_common.h"
 
 int main(void) {
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
     printf("==================================================================="
            "=============\n");
     printf("     LIBRBIPC PHASE 1-5 DEEP DIVE ARCHITECTURAL BENCHMARK SUITE\n");

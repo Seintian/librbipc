@@ -13,6 +13,9 @@ int main(void) {
 
     bench_hardware_info_t hw;
     bench_get_hardware_info(&hw);
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
     printf("Hardware Profile: %s%s%s | Host: %s | CPU: %s (%d cores, %d "
            "threads)\n",
            COL_BOLD, hw.profile_name, COL_RESET, hw.hostname, hw.cpu_model,

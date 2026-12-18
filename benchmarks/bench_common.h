@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <sched.h>
 #include <time.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 
@@ -267,6 +268,380 @@ static inline void bench_spin_pause(uint32_t *spin_count) {
     } else {
         sched_yield();
         *spin_count = 0;
+    }
+}
+
+/**
+ * @brief Snapshot of the benchmark execution environment relevant to
+ *        frequency and power-state attribution.
+ *
+ * @details Populated by bench_read_env_state() and refined by
+ *          bench_warm_cpus(). Frequency fields use -1 to denote "value not
+ *          available on this platform" so consumers can omit them from
+ *          reports instead of recording misleading zeros.
+ */
+typedef struct {
+    unsigned warmup_ms;  /**< Warmup duration actually used (milliseconds). */
+    int freq_before_mhz; /**< Min per-CPU current freq before warmup (MHz);
+                              -1 if unknown. */
+    int freq_after_mhz;  /**< Max per-CPU current freq after warmup (MHz);
+                              -1 if unknown. */
+    int freq_max_mhz;  /**< Per-CPU max frequency limit (MHz); -1 if unknown. */
+    char governor[32]; /**< cpu0 scaling_governor; "unknown" if unavailable. */
+    double loadavg1;   /**< 1-minute load average. */
+    double loadavg5;   /**< 5-minute load average. */
+    double loadavg15;  /**< 15-minute load average. */
+    bool on_battery;   /**< True when the system runs on battery power. */
+} bench_env_state_t;
+
+/**
+ * @brief Resolve the warmup duration from RBIPC_BENCH_WARMUP_MS.
+ *
+ * @details Defaults to 500 ms. The value "0" explicitly disables warmup;
+ *          empty, non-numeric, trailing-garbage, or out-of-range values fall
+ *          back to the default rather than being silently clamped.
+ *
+ * @return Warmup duration in milliseconds.
+ */
+static inline unsigned bench_warmup_ms_from_env(void) {
+    const char *env = getenv("RBIPC_BENCH_WARMUP_MS");
+    if (env == nullptr) {
+        return 500u;
+    }
+    char *end = nullptr;
+    errno = 0;
+    unsigned long value = strtoul(env, &end, 10);
+    if (errno != 0 || end == env || *end != '\0' || value > 0xFFFFFFFFul) {
+        return 500u;
+    }
+    return (unsigned)value;
+}
+
+/**
+ * @brief Compare two CLOCK_MONOTONIC timestamps.
+ *
+ * @param a First timestamp.
+ * @param b Second timestamp.
+ * @return Non-zero when @p a is strictly earlier than @p b; zero otherwise.
+ */
+static inline int bench_env_ts_before(const struct timespec *a,
+                                      const struct timespec *b) {
+    if (a->tv_sec != b->tv_sec) {
+        return a->tv_sec < b->tv_sec;
+    }
+    return a->tv_nsec < b->tv_nsec;
+}
+
+/**
+ * @brief Busy-spin the calling CPU until a monotonic deadline.
+ *
+ * @details The accumulator is volatile so the compiler cannot elide the
+ *          loop; each iteration mixes the counter with the Knuth constant
+ *          2654435761u to keep the dependency chain real.
+ *
+ * @param deadline Absolute CLOCK_MONOTONIC time to spin until.
+ * @return Final accumulator value (kept only so the loop cannot be
+ *         optimized away; not otherwise meaningful).
+ */
+static inline uint64_t bench_env_burn_until(const struct timespec *deadline) {
+    volatile uint64_t sink = 0;
+    uint64_t i = 0;
+    struct timespec now;
+    while (clock_gettime(CLOCK_MONOTONIC, &now) == 0 &&
+           bench_env_ts_before(&now, deadline)) {
+        sink += i * 2654435761u;
+        i++;
+    }
+    return (uint64_t)sink;
+}
+
+/**
+ * @brief Per-CPU burner thread context.
+ */
+typedef struct {
+    int cpu; /**< CPU to pin this burner to; < 0 leaves affinity untouched. */
+    struct timespec deadline; /**< Shared CLOCK_MONOTONIC burn deadline. */
+    uint64_t sink; /**< Accumulator kept to defeat dead-code elimination. */
+} bench_env_burner_t;
+
+/**
+ * @brief Burner thread entry: pin to its CPU and spin until the deadline.
+ *
+ * @param arg Pointer to a bench_env_burner_t owned by the spawner.
+ * @return Always nullptr.
+ */
+static inline void *bench_env_burner_fn(void *arg) {
+    bench_env_burner_t *b = (bench_env_burner_t *)arg;
+    if (b->cpu >= 0) {
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(b->cpu, &set);
+        (void)pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+    }
+    b->sink = bench_env_burn_until(&b->deadline);
+    return nullptr;
+}
+
+/**
+ * @brief Collect the CPUs allowed for this process via sched_getaffinity.
+ *
+ * @details Header-local variant of the pattern used by
+ *          bench_librbipc_isolated.c so that every harness can warm all
+ *          allowed CPUs without depending on benchmark internals.
+ *
+ * @param out_cpus Output array of logical CPU ids.
+ * @param max_cpus Capacity of @p out_cpus.
+ * @return Number of CPUs written (0 when affinity is unavailable).
+ */
+static inline int bench_env_collect_allowed_cpus(int *out_cpus, int max_cpus) {
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) {
+        return 0;
+    }
+    int n = 0;
+    for (int c = 0; c < CPU_SETSIZE && n < max_cpus; ++c) {
+        if (CPU_ISSET(c, &allowed)) {
+            out_cpus[n++] = c;
+        }
+    }
+    return n;
+}
+
+/**
+ * @brief Parse per-CPU "cpu MHz" lines from /proc/cpuinfo.
+ *
+ * @details Only lines starting with "cpu MHz" are considered; each value is
+ *          a float in MHz and is rounded to the nearest integer.
+ *
+ * @param out_min Minimum parsed frequency in MHz, or -1 when no line parses
+ *                (may be nullptr to skip).
+ * @param out_max Maximum parsed frequency in MHz, or -1 when no line parses
+ *                (may be nullptr to skip).
+ */
+static inline void bench_env_read_cpuinfo_freq_range(int *out_min,
+                                                     int *out_max) {
+    int min_mhz = -1;
+    int max_mhz = -1;
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (f != nullptr) {
+        char line[256];
+        while (fgets(line, sizeof(line), f) != nullptr) {
+            if (strncmp(line, "cpu MHz", 7) != 0) {
+                continue;
+            }
+            const char *colon = bench_str_find_char(line, ':');
+            if (colon == nullptr) {
+                continue;
+            }
+            double mhz = 0.0;
+            if (sscanf(colon + 1, "%lf", &mhz) == 1 && mhz >= 0.0) {
+                int m = (int)(mhz + 0.5);
+                if (min_mhz < 0 || m < min_mhz) {
+                    min_mhz = m;
+                }
+                if (max_mhz < 0 || m > max_mhz) {
+                    max_mhz = m;
+                }
+            }
+        }
+        fclose(f);
+    }
+    if (out_min != nullptr) {
+        *out_min = min_mhz;
+    }
+    if (out_max != nullptr) {
+        *out_max = max_mhz;
+    }
+}
+
+/**
+ * @brief Read the current environment fingerprint into @p st.
+ *
+ * @details Zero-initializes the snapshot first, then fills: warmup_ms from
+ *          bench_warmup_ms_from_env(); governor from cpu0's
+ *          scaling_governor ("unknown" when unavailable); freq_max_mhz from
+ *          cpu0's scaling_max_freq (kHz converted to MHz); freq_before_mhz
+ *          as the minimum per-CPU "cpu MHz" from /proc/cpuinfo; load
+ *          averages via getloadavg(); and on_battery via
+ *          bench_is_on_battery(). Unavailable fields are -1 / "unknown" so
+ *          reporters can degrade gracefully.
+ *
+ * @param st Snapshot to populate (must not be nullptr).
+ */
+static inline void bench_read_env_state(bench_env_state_t *st) {
+    memset(st, 0, sizeof(*st));
+    st->warmup_ms = bench_warmup_ms_from_env();
+    st->freq_before_mhz = -1;
+    st->freq_after_mhz = -1;
+    st->freq_max_mhz = -1;
+    strncpy(st->governor, "unknown", sizeof(st->governor) - 1);
+    st->governor[sizeof(st->governor) - 1] = '\0';
+
+    FILE *f =
+        fopen("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "r");
+    if (f != nullptr) {
+        char gov[32] = RBIPC_ZERO_INIT;
+        if (fgets(gov, sizeof(gov), f) != nullptr) {
+            size_t len = strcspn(gov, "\r\n");
+            gov[len] = '\0';
+            if (gov[0] != '\0') {
+                strncpy(st->governor, gov, sizeof(st->governor) - 1);
+                st->governor[sizeof(st->governor) - 1] = '\0';
+            }
+        }
+        fclose(f);
+    }
+
+    f = fopen("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", "r");
+    if (f != nullptr) {
+        long khz = 0;
+        if (fscanf(f, "%ld", &khz) == 1 && khz >= 0) {
+            st->freq_max_mhz = (int)(khz / 1000);
+        }
+        fclose(f);
+    }
+
+    bench_env_read_cpuinfo_freq_range(&st->freq_before_mhz, nullptr);
+
+    double loadavg[3] = {-1.0, -1.0, -1.0};
+    (void)getloadavg(loadavg, 3);
+    st->loadavg1 = loadavg[0];
+    st->loadavg5 = loadavg[1];
+    st->loadavg15 = loadavg[2];
+
+    st->on_battery = bench_is_on_battery();
+}
+
+/**
+ * @brief Burn all allowed CPUs for @p ms to raise and stabilize frequency.
+ *
+ * @details When @p ms is zero this performs no burn and only mirrors
+ *          freq_before_mhz into freq_after_mhz. Otherwise the allowed CPU
+ *          set is captured via sched_getaffinity (capped at 256 CPUs), the
+ *          pre-burn minimum frequency is sampled, one burner pthread per
+ *          allowed CPU is spawned (each pinned to its distinct CPU via
+ *          pthread_setaffinity_np) and spun until a CLOCK_MONOTONIC
+ *          deadline computed before the spawn, all threads are joined, and
+ *          the post-burn maximum frequency is recorded. If pthread_create
+ *          fails partway, the calling thread burns for the full duration as
+ *          a fallback alongside the threads that did spawn.
+ *
+ * @param ms Warmup duration in milliseconds (0 disables the burn).
+ * @param st Snapshot to update (may be nullptr; warmup_ms is set to @p ms
+ *           when non-null).
+ */
+static inline void bench_warm_cpus(unsigned ms, bench_env_state_t *st) {
+    if (ms == 0) {
+        if (st != nullptr) {
+            st->freq_after_mhz = st->freq_before_mhz;
+            st->warmup_ms = ms;
+        }
+        return;
+    }
+
+    struct timespec deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += (time_t)(ms / 1000u);
+    deadline.tv_nsec += (long)(ms % 1000u) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec += 1;
+        deadline.tv_nsec -= 1000000000L;
+    }
+
+    int freq_before = -1;
+    bench_env_read_cpuinfo_freq_range(&freq_before, nullptr);
+
+    int cpus[256];
+    int n_cpus = bench_env_collect_allowed_cpus(cpus, 256);
+
+    if (n_cpus > 0) {
+        pthread_t tids[256];
+        bench_env_burner_t burners[256];
+        int spawned = 0;
+        for (int k = 0; k < n_cpus; k++) {
+            burners[k].cpu = cpus[k];
+            burners[k].deadline = deadline;
+            burners[k].sink = 0;
+            if (pthread_create(&tids[k], nullptr, bench_env_burner_fn,
+                               &burners[k]) != 0) {
+                break;
+            }
+            spawned++;
+        }
+        if (spawned < n_cpus) {
+            bench_env_burn_until(&deadline);
+        }
+        for (int k = 0; k < spawned; k++) {
+            pthread_join(tids[k], nullptr);
+        }
+    } else {
+        bench_env_burn_until(&deadline);
+    }
+
+    int freq_after = -1;
+    bench_env_read_cpuinfo_freq_range(nullptr, &freq_after);
+
+    if (st != nullptr) {
+        st->freq_before_mhz = freq_before;
+        st->freq_after_mhz = freq_after;
+        st->warmup_ms = ms;
+    }
+}
+
+/**
+ * @brief Print one aligned environment line to stdout.
+ *
+ * @details Matches the three-space banner indentation used by the harnesses:
+ *          @code
+ *             Environment: governor=schedutil freq=3200->3800/3800 MHz
+ *                          load=0.10/0.20/0.15 warmup=500ms battery=no
+ *          @endcode
+ *          When the pre-warm frequency is unknown "freq=unknown" is
+ *          printed; when the post-warm or maximum frequency is unknown the
+ *          "->after/max" suffix is omitted.
+ *
+ * @param st Snapshot to report (must not be nullptr).
+ */
+static inline void bench_print_env_line(const bench_env_state_t *st) {
+    const char *battery = st->on_battery ? "yes" : "no";
+    if (st->freq_before_mhz < 0) {
+        printf("   Environment: governor=%s freq=unknown "
+               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
+               st->governor, st->loadavg1, st->loadavg5, st->loadavg15,
+               st->warmup_ms, battery);
+    } else if (st->freq_after_mhz < 0 || st->freq_max_mhz < 0) {
+        printf("   Environment: governor=%s freq=%d "
+               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
+               st->governor, st->freq_before_mhz, st->loadavg1, st->loadavg5,
+               st->loadavg15, st->warmup_ms, battery);
+    } else {
+        printf("   Environment: governor=%s freq=%d->%d/%d MHz "
+               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
+               st->governor, st->freq_before_mhz, st->freq_after_mhz,
+               st->freq_max_mhz, st->loadavg1, st->loadavg5, st->loadavg15,
+               st->warmup_ms, battery);
+    }
+}
+
+/**
+ * @brief One-call environment preparation: fingerprint, warm, and report.
+ *
+ * @details Reads the environment snapshot, burns the allowed CPUs for the
+ *          configured warmup duration (RBIPC_BENCH_WARMUP_MS, default 500
+ *          ms), prints the environment line, and optionally copies the final
+ *          snapshot to @p out_state.
+ *
+ * @param out_state Optional destination for the post-warmup snapshot (may
+ *                  be nullptr).
+ */
+static inline void bench_prepare_environment(bench_env_state_t *out_state) {
+    bench_env_state_t st;
+    bench_read_env_state(&st);
+    bench_warm_cpus(st.warmup_ms, &st);
+    bench_print_env_line(&st);
+    if (out_state != nullptr) {
+        *out_state = st;
     }
 }
 

@@ -292,6 +292,9 @@ int main(int argc, char **argv) {
         warmup_iters = (iters >= 100000ULL) ? 10000ULL : 0ULL;
     }
 
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
+
     int allowed_cpus[256];
     int num_allowed =
         pin_threads ? bench_collect_allowed_cpus(allowed_cpus, 256) : 0;
@@ -509,7 +512,16 @@ int main(int argc, char **argv) {
         fprintf(fp, "    \"policy\": \"%s\",\n", pol_str);
         fprintf(fp, "    \"model\": \"%s\",\n",
                 use_fork ? "Multi-Process (fork)" : "Multi-Thread (pthread)");
-        fprintf(fp, "    \"iterations\": %lu\n", (unsigned long)iters);
+        fprintf(fp, "    \"iterations\": %lu,\n", (unsigned long)iters);
+        fprintf(fp, "    \"governor\": \"%s\",\n", env_state.governor);
+        fprintf(fp, "    \"freq_before_mhz\": %d,\n",
+                env_state.freq_before_mhz);
+        fprintf(fp, "    \"freq_after_mhz\": %d,\n", env_state.freq_after_mhz);
+        fprintf(fp, "    \"freq_max_mhz\": %d,\n", env_state.freq_max_mhz);
+        fprintf(fp, "    \"warmup_ms\": %u,\n", env_state.warmup_ms);
+        fprintf(fp, "    \"loadavg1\": %.2f,\n", env_state.loadavg1);
+        fprintf(fp, "    \"on_battery\": %s\n",
+                env_state.on_battery ? "true" : "false");
         fprintf(fp, "  },\n");
         fprintf(fp, "  \"result\": {\n");
         fprintf(fp, "    \"elapsed_seconds\": %.6f,\n",

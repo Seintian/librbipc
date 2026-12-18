@@ -17,6 +17,9 @@ static const struct {
 #define NPSIZES ((int)(RBIPC_COUNTOF(psizes)))
 
 int main(void) {
+    /* Warm all allowed CPUs and print the environment fingerprint
+     * (determinism protocol). */
+    bench_prepare_environment(nullptr);
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
 
