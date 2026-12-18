@@ -84,7 +84,7 @@ scp -q "$BUNDLE" "$REPO/scripts/slurm/verify_ladder_job.sh" \
 log "launching ladder job (cores=$CORES timelimit=$TIMELIMIT sequential=$SEQUENTIAL)"
 ENVV="env LIBRBIPC_SRC_BUNDLE=/tmp/librbipc-ladder-job-src.bundle"
 ENVV="$ENVV LIBRBIPC_LADDER_RESULTS=/tmp/librbipc-ladder-results.tar.gz"
-[ -n "$REF" ] && ENVV="$ENVV LIBRBIPC_LADDER_REF=$REF"
+[ -n "$REF" ] && ENVV="$ENVV LIBRBIPC_LADDER_REF=$(printf '%q' "$REF")"
 [ "$SEQUENTIAL" = "1" ] && ENVV="$ENVV LIBRBIPC_LADDER_PARALLEL=0"
 
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o BatchMode=yes \

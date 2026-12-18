@@ -58,10 +58,18 @@ case "$RESULTS_TARBALL" in "$HOME"|"$HOME"/*) die "results must NOT live under \
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/librbipc-ladder.XXXXXX")"
 log "staging directory: $STAGE (removed unconditionally on exit)"
+# The benchmark ring in /dev/shm is deleted on cleanup ONLY if this job
+# created it: on a shared (non---exclusive) node a pre-existing ring may
+# belong to a concurrent job and must not be removed.
+RB_RING=/dev/shm/rbench_isolated
+RB_RING_PREEXISTED=0
+[ -e "$RB_RING" ] && RB_RING_PREEXISTED=1
 	# SC2329 false positive: invoked via `trap cleanup EXIT INT TERM` below.
 	# shellcheck disable=SC2329
 	cleanup() {
-	rm -f -- /dev/shm/rbench_isolated 2>/dev/null || true
+	if [ "$RB_RING_PREEXISTED" = "0" ]; then
+		rm -f -- "$RB_RING" 2>/dev/null || true
+	fi
 	rm -rf -- "$STAGE"
 	log "CLEANUP_OK"
 }
@@ -168,7 +176,10 @@ build_stream() {
 		if [ "${#phase1[@]}" -gt 0 ]; then
 			make -C "$STAGE/wt-$name" CC="$cc" "${phase1[@]}"
 		fi
-		nice -n 19 env MAKEFLAGS="-j$JOBS" make -C "$STAGE/wt-$name" CC="$cc" "${phase2[@]}"
+		if [ "${#phase2[@]}" -gt 0 ]; then
+			nice -n 19 env MAKEFLAGS="-j$JOBS" make -C "$STAGE/wt-$name" \
+				CC="$cc" "${phase2[@]}"
+		fi
 	} >"$STAGE/logs/$name-build.log" 2>&1 || rc=$?
 	if [ "$rc" -eq 0 ]; then
 		printf 'gate\t%s-build\tcc=%s\trc=0\tstatus=PASS\n' "$name" "$cc" \
