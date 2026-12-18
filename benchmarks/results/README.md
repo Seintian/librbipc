@@ -83,3 +83,9 @@ make bench-home-pc          # Explicit home_pc
 ```
 
 > **Reporting Requirement:** Whenever results are summarized in documentation, always record the complete context: enabled `librbipc` flags/features, payload size, ring capacity, wait policy, host CPU/cores/kernel/power mode, compiler and optimization flags, and exact competitor implementation details.
+
+---
+
+## 4. Dataset Compliance Policy
+
+> **Dataset Compliance Policy (Benchmark Determinism Protocol, `BENCHMARKS.md` §2.3):** Only **protocol-compliant** datasets may back tables in [`BENCHMARKS.md`](../../BENCHMARKS.md), [`PROFILING_ANALYSIS.md`](../../PROFILING_ANALYSIS.md), and [`README.md`](../../README.md) — i.e., datasets captured with the mandatory CPU warmup (`bench_prepare_environment()`, `RBIPC_BENCH_WARMUP_MS`), the controlled-environment gates (`performance` governor, AC power / battery not discharging, 1-min loadavg $\le 25\%$ of `nproc`), $\ge 3$ repetitions with median reporting under the CV $\le 5\%$ reproducibility gate (`scripts/bench_env.py`, `scripts/bench_run.py`), and the full environment fingerprint (governor, pre/post/max frequencies, loadavg, battery, warmup duration) embedded in the JSON metadata. Datasets collected **before** this protocol existed — including the existing snapshots in this tree — must be explicitly **labeled as pre-protocol** and must not be cited as evidence for published performance claims until re-collected under the protocol.

@@ -82,6 +82,38 @@ To fairly evaluate `librbipc`, the library was profiled across three distinct op
    - The optimal small-message configuration for `librbipc`.
    - Packs sequence turn, payload length, and state into a single 64-bit atomic integer, unlocking single-instruction publication and cacheline packing for payloads $\le 4095$ bytes.
 
+### 2.3 Benchmark Environment, Determinism & Reproducibility Protocol
+
+Every published performance claim in this document must satisfy three requirements: it must be **deterministic** (re-running the identical command under identical conditions reproduces the result within a bounded statistical envelope), **controlled** (the measurement environment is warmed up, verified, and pinned before the first sample is taken), and **reproducible** (any operator can independently re-collect the dataset and obtain statistically equivalent numbers). The protocol below is enforced by all seven benchmark binaries and is mandatory for any dataset backing a table in this document.
+
+1. **Mandatory CPU Warmup Before Any Heavy Measurement**:
+   - All seven benchmark binaries call `bench_prepare_environment()` (`benchmarks/bench_common.h`) **before any measurement begins**.
+   - The warmup executes a **pure compute burn on every allowed CPU** (every core in the process affinity mask), driving all allowed cores to their sustained operating frequency and priming caches, branch predictors, and power states so the first measured sample is not depressed by frequency ramp-up.
+   - The default warmup duration is **500 ms** and is configurable via the `RBIPC_BENCH_WARMUP_MS` environment variable (`0` disables the warmup entirely).
+   - After warming, the harness prints a single environment line recording the observed conditions in the form `Environment: governor=<governor> freq=<pre>-><post>/<max> MHz load=<loadavg1> warmup=<ms>ms battery=<state>` (frequency before warmup → frequency after warmup / maximum frequency).
+2. **Controlled Measurement Conditions**:
+   - CPU frequency governor set to **`performance`** on every allowed CPU.
+   - **AC power** (battery not discharging) on portable hosts, eliminating battery-saver frequency clamping.
+   - **1-minute load average $\le 25\%$ of `nproc`** before sampling, ensuring no uncontrolled background interference.
+   - **Pinned threads** (`--pin`, 1-to-1 affinity onto the allowed CPU set) for all multi-core topologies.
+   - **`--exclusive` node allocation** on the cluster, so no foreign job shares the measured CPU slice.
+3. **Repetitions & Reproducibility Gate**:
+   - Every configuration is measured with **at least 3 repetitions**; the **median** is the reported figure (min/max recorded for the envelope).
+   - `scripts/bench_run.py` automates this: it runs a command $N$ times (default 3), extracts a metric from the per-run results JSON (default `result.throughput_mops`), computes median/mean/stddev/CV, and **fails (exit 1) when CV exceeds `max-cv` (default 5%)**. It writes an envelope JSON containing the per-run samples, the statistics, and the full environment fingerprint.
+4. **Full Environment Fingerprint in Every Dataset**:
+   - The governor, frequencies (before warmup, after warmup, and maximum), load average, battery state, and effective warmup duration are embedded **additively** into the JSON metadata of every harness dataset, so every published number traces to a verifiable execution environment.
+5. **Environment Tooling & Makefile Targets**:
+   - `scripts/bench_env.py` is the environment controller with three subcommands: `check` (`--no-strict` downgrades strict gates to warnings), `prepare`, and `fingerprint`.
+   - **Strict gates** (hard failures): governor must be `performance`, battery must not be discharging, and 1-minute loadavg must be $\le 25\%$ of `nproc`. **Soft warnings**: turbo state and post-warmup frequency ramp ($\ge 80\%$ of maximum expected). Exit status is `0` (compliant), `1` (a strict gate failed), or `2` (the environment could not be verified).
+   - Makefile targets: `make bench-env-check` (gate the environment before benchmarking) and `make bench-env-prepare` (bring the environment into the controlled state).
+6. **SLURM Cluster Policy**:
+   - The ADR-1 job script (`scripts/slurm/threads_adr1_job.sh`) executes an **in-job CPU warmup phase** (`LIBRBIPC_ADR1_WARMUP_MS`, default **2000 ms**) on the allocated cores before the first configuration is measured, and runs **$\ge 3$ repetitions per configuration** (`LIBRBIPC_ADR1_REPS`, default 3) with median/min/max reported per configuration.
+   - Jobs should request a **`--exclusive`** allocation so the measured CPU slice is not shared with co-scheduled work.
+
+**Dataset Compliance Policy**: Only datasets collected under this protocol — mandatory CPU warmup, controlled-environment gates (`performance` governor, AC power, loadavg1 $\le 25\%$ of `nproc`), $\ge 3$ repetitions with median reporting, the CV $\le 5\%$ reproducibility gate, and a full environment fingerprint in the JSON metadata — may back published tables in this document, [`PROFILING_ANALYSIS.md`](PROFILING_ANALYSIS.md), and [`README.md`](README.md). Datasets captured before this protocol existed must be explicitly labeled as **pre-protocol** and must not be cited as evidence for published performance claims until re-collected under the protocol (see also [`benchmarks/results/README.md`](benchmarks/results/README.md)).
+
+> **Honesty Note — Pre-Protocol Datasets (2026-12-18 SLURM ADR-1 Threading Study):** The `exp/threads-c11` vs `exp/threads-clone-futex` ADR-1 threading-study collection of **2026-12-18** was executed **before this protocol existed**: the compute node ran under the `powersave` governor, each configuration was measured with **single-shot runs** (no repetitions), **no CPU warmup** was performed, and the job received an **uncontrolled 8-CPU allocation slice** on a hybrid P+E-core Intel Core i9-14900. That collection is therefore **not published in this document**; it will be **re-collected under this protocol** before any ADR-1 multi-core table is recorded.
+
 ---
 
 ## 3. Streaming Throughput & Bandwidth Analysis
