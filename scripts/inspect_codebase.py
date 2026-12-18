@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Verify 1-to-1 public ABI parity between headers, version script, and librbipc.so."""
 
+# Lazy annotations: `set[str]`/`dict[str, ...]` generics in signatures must not
+# be evaluated at def time so the parity gate also runs on the cluster's
+# Python 3.9 (SLURM ladder, scripts/slurm/verify_ladder_job.sh).
+from __future__ import annotations
+
 from pathlib import Path
 import re
 import subprocess

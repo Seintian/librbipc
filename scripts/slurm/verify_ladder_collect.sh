@@ -98,17 +98,17 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o BatchMode=yes \
 RC=$?
 log "job exited rc=$RC"
 
-if [ "$RC" -eq 0 ]; then
-	log "fetching results tarball (base64-fenced stream)"
-	echo "=== LADDER_TARBALL_BEGIN ==="
-	srun_out="$(ssh -o BatchMode=yes "$LIBRBIPC_SLURM_HOST" \
-		'salloc -c1 -t00:05:00 srun -N1 -n1 -c1 cat /tmp/librbipc-ladder-results.tar.gz | base64 -w 76')" ||
-		die "tarball fetch failed"
+log "fetching results tarball (base64-fenced stream; also on failure for diagnostics)"
+echo "=== LADDER_TARBALL_BEGIN ==="
+srun_out="$(ssh -o BatchMode=yes "$LIBRBIPC_SLURM_HOST" \
+	'salloc -c1 -t00:05:00 srun -N1 -n1 -c1 cat /tmp/librbipc-ladder-results.tar.gz | base64 -w 76')" ||
+	srun_out=""
+if [ -n "$srun_out" ]; then
 	printf '%s\n' "$srun_out"
-	echo "=== LADDER_TARBALL_END ==="
 else
-	log "job failed — no results tarball to fetch; node logs were node-local and are reclaimed below"
+	log "no results tarball available (job died before writing it)"
 fi
+echo "=== LADDER_TARBALL_END ==="
 
 log "mandatory node + login cleanup (runs even after failure) + leftover verification"
 ssh -o BatchMode=yes "$LIBRBIPC_SLURM_HOST" '
