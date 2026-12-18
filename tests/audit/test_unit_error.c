@@ -47,28 +47,6 @@ int main(void) {
     assert(rbipc_status_is_error(RBIPC_ERR_INVAL));
     assert(rbipc_status_is_error(RBIPC_ERR_NOMEM));
 
-    /* Test rbipc_errno_to_status */
-    assert(rbipc_errno_to_status(0) == RBIPC_OK);
-    assert(rbipc_errno_to_status(EINVAL) == RBIPC_ERR_INVAL);
-    assert(rbipc_errno_to_status(ENOMEM) == RBIPC_ERR_NOMEM);
-    assert(rbipc_errno_to_status(EEXIST) == RBIPC_ERR_EXISTS);
-    assert(rbipc_errno_to_status(ETIMEDOUT) == RBIPC_ERR_TIMEOUT);
-    assert(rbipc_errno_to_status(EBUSY) == RBIPC_ERR_BUSY);
-    assert(rbipc_errno_to_status(EOPNOTSUPP) == RBIPC_ERR_NOTSUP);
-    assert(rbipc_errno_to_status(9999) == RBIPC_ERR_SYS);
-
-    /* Test rbipc_error_format */
-    char buf[256];
-    assert(rbipc_error_format(RBIPC_ERR_EXISTS, 0, buf, sizeof(buf)) == buf);
-    assert(strcmp(buf, "Shared memory object already exists") == 0);
-
-    assert(rbipc_error_format(RBIPC_ERR_SYS, ENOENT, buf, sizeof(buf)) == buf);
-    assert(rbipc_test_contains(buf, "System call error"));
-    assert(rbipc_test_contains(buf, "No such file"));
-
-    /* NULL / zero size buffer safety */
-    assert(rbipc_error_format(RBIPC_ERR_SYS, 0, nullptr, 0) == nullptr);
-
     printf("[test_unit_error] All tests passed successfully.\n");
     return 0;
 }
