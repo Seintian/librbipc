@@ -20,10 +20,10 @@ Python 3 standard library ONLY (no third-party dependencies).
 import argparse
 import glob
 import json
+import multiprocessing
 import os
 import platform
 import sys
-import threading
 import time
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -155,11 +155,16 @@ def collect_fingerprint():
 
 
 # ---------------------------------------------------------------------------
-# Frequency ramp warmup (pure-Python burn, one pinned thread per allowed CPU)
+# Frequency ramp warmup (one pinned PROCESS per allowed CPU)
+#
+# Processes, not threads: CPython's GIL serializes pure-Python bytecode, so a
+# thread-based burn caps total CPU time at one core regardless of thread
+# count and cannot drive all allowed CPUs to sustained frequency. One child
+# process per allowed CPU gives each CPU a true dedicated burner.
 # ---------------------------------------------------------------------------
 
-def _burn_cpu(cpu, deadline):
-    """Pin the calling thread to `cpu` and burn CPU until `deadline`."""
+def _burn_child(cpu, deadline):
+    """Pin this process to `cpu` and burn CPU until `deadline` (monotonic)."""
     try:
         os.sched_setaffinity(0, {cpu})
     except OSError:
@@ -171,16 +176,20 @@ def _burn_cpu(cpu, deadline):
     return x
 
 def run_warmup(warmup_ms=DEFAULT_WARMUP_MS):
-    """Spawn one burn thread per allowed CPU for ~warmup_ms. Returns list of thread names."""
+    """Spawn one burn process per allowed CPU for ~warmup_ms. Returns list of CPU ids."""
     cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else list(range(os.cpu_count() or 1))
     deadline = time.monotonic() + (warmup_ms / 1000.0)
-    threads = []
+    try:
+        ctx = multiprocessing.get_context("fork")
+    except ValueError:  # pragma: no cover - non-POSIX start methods
+        ctx = multiprocessing
+    procs = []
     for cpu in cpus:
-        t = threading.Thread(target=_burn_cpu, args=(cpu, deadline), daemon=True)
-        t.start()
-        threads.append(t)
-    for t in threads:
-        t.join()
+        p = ctx.Process(target=_burn_child, args=(cpu, deadline), daemon=True)
+        p.start()
+        procs.append(p)
+    for p in procs:
+        p.join()
     return cpus
 
 def verify_frequency_ramp(fingerprint=None):
@@ -198,10 +207,13 @@ def verify_frequency_ramp(fingerprint=None):
         return False, "no scaling_max_freq readings available"
     cur_max = max(freqs.values())
     fraction = cur_max / freq_max
+    ramped = sum(1 for v in freqs.values() if v / freq_max >= RAMP_MIN_FRACTION)
     ok = fraction >= RAMP_MIN_FRACTION
     detail = (f"current max freq {cur_max / 1000:.0f} MHz = "
               f"{fraction * 100:.1f}% of max {freq_max / 1000:.0f} MHz "
-              f"(required >= {RAMP_MIN_FRACTION * 100:.0f}%)")
+              f"(required >= {RAMP_MIN_FRACTION * 100:.0f}%); "
+              f"{ramped}/{len(freqs)} CPU(s) individually ramped >= "
+              f"{RAMP_MIN_FRACTION * 100:.0f}%")
     return ok, detail
 
 
@@ -276,7 +288,7 @@ def cmd_check(args):
 
     # Frequency ramp requires the in-process warmup burn first.
     print(f"[....] frequency ramp : running {DEFAULT_WARMUP_MS} ms pinned warmup burn "
-          f"(one thread per allowed CPU)...")
+          f"(one process per allowed CPU)...")
     run_warmup()
     fp_after = collect_fingerprint()
     ramp_ok, ramp_detail = verify_frequency_ramp(fp_after)
