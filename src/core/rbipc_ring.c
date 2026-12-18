@@ -286,6 +286,39 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
     return RBIPC_OK;
 }
 
+/**
+ * @brief Re-verifies that a shared memory object has not been truncated below
+ * the total size required by the validated layout.
+ * @details Named POSIX shared memory objects cannot be file-sealed
+ *          (fcntl(2) @c F_ADD_SEALS fails outside memfd backing), so a peer
+ *          with write access to the object may ftruncate(2) it concurrently
+ *          with attach or creation. Any access to tail pages beyond the new
+ *          end-of-file raises SIGBUS and crashes the process (local DoS; no
+ *          memory unsafety). Re-reading the size after the regions are mapped
+ *          narrows the residual race but cannot eliminate it: a truncation
+ *          after this check can still SIGBUS on a later page touch. Fully
+ *          closing it would require sealable backing (memfd_create +
+ *          F_SEAL_SHRINK), which named shm_open objects do not provide — an
+ *          OS-level limitation documented here rather than papered over
+ *          (no-workaround policy).
+ *
+ * @param[in] fd             Shared memory file descriptor.
+ * @param[in] total_shm_size Total size the mapped layout requires.
+ *
+ * @return @ref RBIPC_OK if a regular file still covers the layout,
+ *         @ref RBIPC_ERR_INVAL if it shrank below it.
+ */
+static int rbipc_ring_check_shm_size(int fd, size_t total_shm_size) {
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (RBIPC_UNLIKELY(st.st_size < 0 ||
+                           (size_t)st.st_size < total_shm_size)) {
+            return RBIPC_ERR_INVAL;
+        }
+    }
+    return RBIPC_OK;
+}
+
 static void rbipc_ring_abort_create(int fd, const char *name, void *ctrl_map,
                                     size_t ctrl_size, void *data_map,
                                     size_t data_size) {
@@ -338,6 +371,17 @@ int rbipc_ring_init_and_format_fd(int fd, const char *name, size_t capacity,
     rc = rbipc_ring_map_regions(fd, &layout, &ctrl_map, &data_map);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
         rbipc_ring_abort_create(fd, name, nullptr, 0, nullptr, 0);
+        return rc;
+    }
+
+    /* Same post-map shrink re-check as the attach path: the creator's own
+     * ftruncate() in rbipc_shm_create_ex() can be raced by a peer on unsealed
+     * named shm objects between creation and this mapping. Sealed memfd and
+     * non-regular DAX devices cannot shrink, so the check is a no-op there. */
+    rc = rbipc_ring_check_shm_size(fd, layout.total_shm_size);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        rbipc_ring_abort_create(fd, name, ctrl_map, layout.data_offset,
+                                data_map, layout.data_size);
         return rc;
     }
 
@@ -561,12 +605,9 @@ int rbipc_ring_probe_and_validate_header(
         return RBIPC_ERR_INVAL;
     }
 
-    struct stat st;
-    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
-        if (RBIPC_UNLIKELY(st.st_size < 0 ||
-                           (size_t)st.st_size < out_layout->total_shm_size)) {
-            return RBIPC_ERR_INVAL;
-        }
+    rc = rbipc_ring_check_shm_size(fd, out_layout->total_shm_size);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        return rc;
     }
 
     if (out_flags) {
@@ -617,6 +658,19 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
         rbipc_vmem_unmap_data(data_map, layout.data_size);
         rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
         return RBIPC_ERR_INVAL;
+    }
+    /* Residual shrink-TOCTOU (SEC-03): the pre-map fstat in
+     * rbipc_ring_probe_and_validate_header() can be raced by a peer
+     * ftruncate(2) on an unsealed named shm object between the size check and
+     * the mmap() above; touching truncated tail pages would raise SIGBUS.
+     * Re-verify the size on the mapped state before handing the regions to a
+     * ring handle. This narrows (does not eliminate) the window — see
+     * rbipc_ring_check_shm_size() for the OS-level limitation. */
+    rc = rbipc_ring_check_shm_size(fd, layout.total_shm_size);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        rbipc_vmem_unmap_data(data_map, layout.data_size);
+        rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
+        return rc;
     }
     rbipc_slot_t *slots =
         (rbipc_slot_t *)((char *)ctrl_map + sizeof(rbipc_shm_header_t));

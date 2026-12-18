@@ -1319,8 +1319,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach(
  * handle.
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL if @p fd or @p out_ring is invalid or @p role_flags
- * is invalid.
+ * @retval RBIPC_ERR_INVAL if @p fd or @p out_ring is invalid, @p role_flags
+ * is invalid, or the object fails header/layout validation — including the
+ * post-map size re-check rejecting an object truncated below the layout size
+ * by a concurrent peer ftruncate(2).
  * @retval RBIPC_ERR_NOMEM if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS   if system calls fail.
  *

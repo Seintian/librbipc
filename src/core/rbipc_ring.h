@@ -73,7 +73,9 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_alloc_handle(
  * @details Temporarily maps the first page of the shared memory object at @p fd
  * to inspect the header magic, ABI protocol version, and structural dimensions.
  * Recomputes the theoretical memory layout and verifies that it strictly
- * matches the header.
+ * matches the header. A pre-map fstat(2) rejects objects truncated below the
+ * layout size; @c rbipc_attach_fd_ex() repeats the check on the mapped state
+ * to narrow the residual shrink race.
  *
  * @param[in]  fd         Shared memory file descriptor.
  * @param[in]  page_size  System virtual page size in bytes.

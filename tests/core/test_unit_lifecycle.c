@@ -165,6 +165,34 @@ static void test_corrupted_shm_detection(void) {
     rbipc_destroy(TEST_LIFECYCLE_NAME);
 }
 
+static void test_named_shm_shrink_rejection(void) {
+    rbipc_destroy(TEST_LIFECYCLE_NAME);
+
+    rbipc_ring_t *ring = nullptr;
+    int rc = rbipc_create(TEST_LIFECYCLE_NAME, 16, 64, &ring);
+    assert(rc == RBIPC_OK);
+
+    /* Shrink the named POSIX shm object through a second descriptor. Named
+     * shm objects cannot be file-sealed (fcntl F_ADD_SEALS fails outside
+     * memfd backing), so a peer with write access can truncate them
+     * concurrently (SEC-03 residual shrink-TOCTOU). Truncate to exactly the
+     * header size: the probe page's header reads stay within end-of-file (no
+     * SIGBUS), but the object no longer covers layout.total_shm_size. */
+    int fd = shm_open(TEST_LIFECYCLE_NAME, O_RDWR, RBIPC_SHM_MODE);
+    assert(fd >= 0);
+    assert(ftruncate(fd, (off_t)sizeof(rbipc_shm_header_t)) == 0);
+
+    /* Attach must reject the shrunken object with RBIPC_ERR_INVAL instead of
+     * mapping truncated tail pages (SIGBUS local DoS). */
+    rbipc_ring_t *shrink_att = nullptr;
+    assert(rbipc_attach(TEST_LIFECYCLE_NAME, &shrink_att) == RBIPC_ERR_INVAL);
+    close(fd);
+
+    /* Creator teardown touches no pages beyond the new end-of-file. */
+    assert(rbipc_detach(ring) == RBIPC_OK);
+    assert(rbipc_destroy(TEST_LIFECYCLE_NAME) == RBIPC_OK);
+}
+
 static void test_shm_creation_flags_and_collision(void) {
     rbipc_destroy(TEST_LIFECYCLE_NAME);
 
@@ -401,6 +429,7 @@ int main(void) {
     test_trusted_and_packed_mode_lifecycle();
     test_named_shm_lifecycle();
     test_corrupted_shm_detection();
+    test_named_shm_shrink_rejection();
     test_shm_creation_flags_and_collision();
     test_decoupled_participant_roles();
     printf("[test_unit_lifecycle] All tests passed successfully.\n");
