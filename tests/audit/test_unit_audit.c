@@ -64,8 +64,8 @@ int main(void) {
     atomic_init(&hdr.active_producers,
                 0); /* 0 active producers triggers immediate healing */
 
-    bool healed =
-        rbipc_audit_check_and_heal_ticket_hole(&hdr, &slot, 0, &sync_state);
+    bool healed = rbipc_audit_check_and_heal_ticket_hole_ex(
+        &hdr, &slot, nullptr, 0, &sync_state);
     assert(healed == true);
     assert(atomic_load_explicit(&slot.state, memory_order_relaxed) ==
            RBIPC_SLOT_POISONED);
@@ -113,8 +113,8 @@ int main(void) {
     atomic_init(&packed_hdr.write_ticket, 10);
     atomic_init(&packed_hdr.active_producers, 0);
 
-    bool p_healed = rbipc_audit_check_and_heal_ticket_hole(
-        &packed_hdr, &packed_slot, 5, &packed_sync_state);
+    bool p_healed = rbipc_audit_check_and_heal_ticket_hole_ex(
+        &packed_hdr, &packed_slot, nullptr, 5, &packed_sync_state);
     assert(p_healed == true);
     uint64_t h_seq =
         atomic_load_explicit(&packed_slot.sequence, memory_order_relaxed);
