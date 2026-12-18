@@ -146,27 +146,6 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_sync_deregister_waiter(
     RBIPC_ATOMIC(uint32_t) * futex_waiters);
 
 /**
- * @brief Execute a passive futex wait when a waiter is already registered.
- *
- * @details Evaluates deadline expiration. If time remains, waits on @p
- * futex_word. Unconditionally decrements @p futex_waiters upon returning or
- * timing out.
- *
- * @param[in,out] state         Thread-local synchronization state tracking
- * deadline.
- * @param[in]     futex_word    Pointer to atomic futex sequence word in shared
- * memory.
- * @param[in,out] futex_waiters Pointer to atomic waiter count in shared memory.
- *
- * @return 0 on continued wait / successful wake.
- * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
- */
-RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_registered(
-    rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t) * futex_word,
-    RBIPC_ATOMIC(uint32_t) * futex_waiters);
-
-/**
  * @brief Execute a passive futex wait when a waiter is already registered,
  * checking cooperative shutdown via vectorized sys_futex_waitv.
  *
@@ -188,13 +167,6 @@ rbipc_sync_wait_registered_val_or_shutdown(
     RBIPC_ATOMIC(uint32_t) * futex_waiters,
     const RBIPC_ATOMIC(uint32_t) * shutdown_flag);
 
-RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int
-rbipc_sync_wait_registered_or_shutdown(rbipc_sync_state_t *RBIPC_RESTRICT state,
-                                       RBIPC_ATOMIC(uint32_t) * futex_word,
-                                       RBIPC_ATOMIC(uint32_t) * futex_waiters,
-                                       const RBIPC_ATOMIC(uint32_t) *
-                                           shutdown_flag);
-
 /**
  * @brief Execute a passive futex wait on direct slot sequence or proxy sequence
  * via sys_futex_waitv.
@@ -215,68 +187,6 @@ RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_wait_slot_registered(
     const RBIPC_ATOMIC(uint64_t) * slot_seq, uint64_t expected_seq,
     RBIPC_ATOMIC(uint32_t) * proxy_seq, RBIPC_ATOMIC(uint32_t) * futex_waiters,
     const RBIPC_ATOMIC(uint32_t) * shutdown_flag);
-
-/**
- * @brief Execute a passive backoff step via Linux sys_futex suspension.
- *
- * @details Evaluates deadline expiration. If time remains, increments the
- * atomic @p futex_waiters counter, calls `SYS_futex` with `FUTEX_WAIT`, and
- * decrements @p futex_waiters upon waking.
- *
- * @param[in,out] state         Thread-local synchronization state tracking
- * deadline.
- * @param[in]     futex_word    Pointer to atomic futex sequence word in shared
- * memory.
- * @param[in]     futex_waiters Pointer to atomic waiter count in shared memory.
- *
- * @return 0 on continued wait / successful wake.
- * @retval RBIPC_ERR_TIMEOUT if deadline timestamp has been exceeded.
- */
-RBIPC_NODISCARD RBIPC_INTERNAL RBIPC_LEAF int rbipc_sync_backoff(
-    rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t) * futex_word,
-    RBIPC_ATOMIC(uint32_t) * futex_waiters);
-
-/**
- * @brief Execute adaptive backoff with spin-then-wait policy.
- *
- * @param[in,out] state         Synchronization state tracking deadline.
- * @param[in]     futex_word    Pointer to atomic futex sequence word in shared
- * memory.
- * @param[in,out] futex_waiters Pointer to atomic waiter count in shared memory.
- * @param[in]     policy        Wait policy flags (@ref RBIPC_WAIT_ZERO_SPIN or
- * @ref RBIPC_WAIT_ADAPTIVE).
- * @param[in]     spin_budget   Number of spin pause iterations if adaptive
- * (e.g. @ref RBIPC_SPIN_COUNT_DEFAULT).
- * @param[in]     predicate     Optional predicate checking if wait condition
- * cleared.
- * @param[in]     arg           Context passed to @p predicate.
- *
- * @return 0 on success / condition met, @ref RBIPC_ERR_TIMEOUT on expiration,
- * or error code.
- */
-RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_backoff_adaptive(
-    rbipc_sync_state_t *RBIPC_RESTRICT state,
-    RBIPC_ATOMIC(uint32_t) * futex_word, RBIPC_ATOMIC(uint32_t) * futex_waiters,
-    uint32_t policy, uint32_t spin_budget, rbipc_spin_pred_t predicate,
-    void *arg);
-
-/**
- * @brief Execute a hardware-assisted monitor-wait (Tier 1: Intel WAITPKG /
- * ARM64 WFET).
- *
- * @param[in] monitored_addr Memory address to monitor for stores.
- * @param[in] timeout_ns     Maximum wait duration in nanoseconds (capped to
- * 5000 ns).
- * @param[in] predicate      Optional predicate callback to verify completion.
- * @param[in] arg            User argument passed to predicate.
- *
- * @return 0 on condition met, RBIPC_ERR_TIMEOUT on deadline, or -ENOSYS if
- * unsupported.
- */
-RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_sync_hardware_wait(
-    const void *monitored_addr, uint64_t timeout_ns,
-    rbipc_spin_pred_t predicate, void *arg);
 
 /**
  * @brief Execute a hardware-assisted monitor-wait with explicit CPU power

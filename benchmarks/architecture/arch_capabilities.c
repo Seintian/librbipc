@@ -101,11 +101,11 @@ void run_module7_primitives(uint64_t fd_iterations, uint64_t futex_iterations,
     printf("  Multi-FD Transfer (4x sequential): %8.2f xfers/s | %6.2f us\n\n",
            out->mfd_4_seq_ops_sec, out->mfd_4_seq_latency_us);
 
-    /* 2. Futex2 Memoization */
+    /* 2. Futex2 Memoization (production-used waitv probe) */
     uint64_t tf0 = arch_get_time_ns();
     bool memo_val = false;
     for (uint64_t i = 0; i < futex_iterations; ++i) {
-        memo_val = rbipc_futex2_has_u64();
+        memo_val = rbipc_futex_has_waitv();
     }
     uint64_t tf1 = arch_get_time_ns();
     __asm__ volatile("" : "+r"(memo_val));

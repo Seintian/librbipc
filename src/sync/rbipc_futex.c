@@ -137,43 +137,6 @@ bool rbipc_futex_has_waitv(void) {
 }
 
 RBIPC_LEAF
-bool rbipc_futex2_has_u64(void) {
-#if defined(__linux__) && defined(SYS_futex_waitv)
-    static RBIPC_ATOMIC(int) s_has_u64 = -1;
-    int cached = atomic_load_explicit(&s_has_u64, memory_order_acquire);
-    if (RBIPC_LIKELY(cached != -1)) {
-        return cached == 1;
-    }
-    if (!rbipc_futex_has_waitv()) {
-        atomic_store_explicit(&s_has_u64, 0, memory_order_release);
-        return false;
-    }
-    uint64_t dummy = 0;
-    struct futex_waitv w = {
-        .val = 1,
-        .uaddr = (uintptr_t)&dummy,
-        .flags = FUTEX2_SIZE_U64,
-        .__reserved = 0,
-    };
-    long ret = syscall(SYS_futex_waitv, &w, 1, 0, nullptr, CLOCK_MONOTONIC);
-    /*
-     * A working 64-bit futex_waitv returns -1 with errno == EAGAIN (or
-     * EWOULDBLOCK) because dummy(0) != w.val(1), or 0 if woken. Any other
-     * negative error (e.g. EINVAL for unsupported FUTEX2_SIZE_U64) means u64
-     * is unsupported and we fall back to u32.
-     */
-    int res =
-        (ret == 0 || (ret < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)))
-            ? 1
-            : 0;
-    atomic_store_explicit(&s_has_u64, res, memory_order_release);
-    return res == 1;
-#else
-    return false;
-#endif
-}
-
-RBIPC_LEAF
 int rbipc_futex_waitv(RBIPC_MAYBE_UNUSED const struct futex_waitv *waiters,
                       RBIPC_MAYBE_UNUSED unsigned int nr_waiters,
                       RBIPC_MAYBE_UNUSED uint64_t timeout_ns) {
@@ -352,14 +315,4 @@ int rbipc_futex2_wait_slot_or_proxy_or_shutdown(
                        (uint32_t)expected_seq, pts, nullptr, 0);
     int rc = (ret != 0) ? -errno : 0;
     return rbipc_futex_normalize_wait_status(rc);
-}
-
-RBIPC_LEAF
-int rbipc_futex2_wait_slot_or_shutdown(const RBIPC_ATOMIC(uint64_t) * slot_seq,
-                                       uint64_t expected_seq,
-                                       const RBIPC_ATOMIC(uint32_t) *
-                                           shutdown_flag,
-                                       uint64_t timeout_ns) {
-    return rbipc_futex2_wait_slot_or_proxy_or_shutdown(
-        slot_seq, expected_seq, nullptr, shutdown_flag, timeout_ns);
 }
