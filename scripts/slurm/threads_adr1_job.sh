@@ -266,19 +266,45 @@ FREQ_BEFORE_MHZ="$(freq_khz_values | awk '
 [ -n "$FREQ_BEFORE_MHZ" ] || FREQ_BEFORE_MHZ="unknown"
 
 # Pure-builtin busy spin per core (no forks, no external deps beyond bash;
-# pinned one burner per CPU when taskset(1) is available). No $ inside the
-# single-quoted body, so it survives being handed to `bash -c` verbatim.
+# pinned one burner per ALLOCATED CPU when taskset(1) is available). No $
+# inside the single-quoted body, so it survives being handed to `bash -c`
+# verbatim.
 BURNER='while :; do : ; done'
+
+# Pin burners to the ALLOCATED CPU IDs, not 0..CORES-1: on a SLURM slice
+# allocation the allowed set is arbitrary (e.g. "8,9,16-21") and every
+# `taskset -c <id outside the mask>` would fail silently for a backgrounded
+# burner, degenerating the warmup into a bare sleep.
+ALLOWED_LIST="$(awk '/^Cpus_allowed_list/{print $2}' /proc/self/status 2>/dev/null)"
+[ -n "$ALLOWED_LIST" ] || ALLOWED_LIST="0-$((CORES - 1))"
+BURN_CPU_IDS=()
+IFS=',' read -ra _ALLOWED_SEGS <<< "$ALLOWED_LIST"
+for _seg in "${_ALLOWED_SEGS[@]}"; do
+	if [[ "$_seg" == *-* ]]; then
+		for ((c = ${_seg%-*}; c <= ${_seg#*-}; c++)); do
+			BURN_CPU_IDS+=("$c")
+		done
+	else
+		BURN_CPU_IDS+=("$_seg")
+	fi
+done
+[ "${#BURN_CPU_IDS[@]}" -gt 0 ] || BURN_CPU_IDS=(0)
+
 WARMUP_PIDS=()
-for ((cpu = 0; cpu < CORES; cpu++)); do
-	if command -v taskset >/dev/null 2>&1; then
+PINNED=0
+UNPINNED=0
+for cpu in "${BURN_CPU_IDS[@]}"; do
+	if command -v taskset >/dev/null 2>&1 &&
+		taskset -c "$cpu" true >/dev/null 2>&1; then
 		taskset -c "$cpu" bash -c "$BURNER" &
+		PINNED=$((PINNED + 1))
 	else
 		bash -c "$BURNER" &
+		UNPINNED=$((UNPINNED + 1))
 	fi
 	WARMUP_PIDS+=("$!")
 done
-log "CPU warmup: $WARMUP_MS ms across $CORES cores"
+log "CPU warmup: $WARMUP_MS ms across ${#BURN_CPU_IDS[@]} allocated CPU(s) (allowed_list=$ALLOWED_LIST pinned=$PINNED unpinned_fallback=$UNPINNED)"
 sleep "$(awk -v ms="$WARMUP_MS" 'BEGIN { printf "%.3f", ms / 1000 }')"
 kill "${WARMUP_PIDS[@]}" 2>/dev/null || true
 wait "${WARMUP_PIDS[@]}" 2>/dev/null || true
