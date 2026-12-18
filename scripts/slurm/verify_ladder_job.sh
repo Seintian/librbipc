@@ -251,9 +251,14 @@ analysis_stream() {
 		sub_skip format-check "clang-format not installed"
 	fi
 	if have python3; then
-		if (cd "$STAGE/wt-analysis" &&
-			python3 scripts/inspect_codebase.py) \
-			>"$STAGE/logs/sub-abi-parity.log" 2>&1; then
+		# The parity gate inspects lib/librbipc.so with nm — the analysis
+		# work tree starts fresh, so build the shared library first
+		# (niced: this is phase-1 work running beside other builds).
+		if nice -n 19 env MAKEFLAGS="-j$JOBS" make -C "$STAGE/wt-analysis" \
+			lib/librbipc.so >>"$STAGE/logs/sub-abi-parity.log" 2>&1 &&
+			(cd "$STAGE/wt-analysis" &&
+				python3 scripts/inspect_codebase.py) \
+			>>"$STAGE/logs/sub-abi-parity.log" 2>&1; then
 			sub_pass abi-parity
 		else
 			sub_fail abi-parity "$?"
