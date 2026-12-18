@@ -43,7 +43,7 @@ import time
 SCHEMA_VERSION = 1
 DEFAULT_REPS = 3
 DEFAULT_MAX_CV = 5.0
-DEFAULT_METRIC_KEY = "throughput_mops"
+DEFAULT_METRIC_KEY = "result.throughput_mops"
 STDERR_TAIL_CHARS = 2000
 
 # Script's own directory, so `bench_env` (same scripts/ directory) is importable
@@ -104,7 +104,12 @@ def parse_argv(argv):
                 if i + 1 >= len(side):
                     raise SystemExit(
                         "error: %s requires a value\n\n%s" % (tok, _usage()))
-                value = VALUE_OPTS[tok](side[i + 1])
+                try:
+                    value = VALUE_OPTS[tok](side[i + 1])
+                except ValueError:
+                    raise SystemExit(
+                        "error: invalid value for %s: %r\n\n%s"
+                        % (tok, side[i + 1], _usage()))
                 key = {"--reps": "reps", "--max-cv": "max_cv",
                        "--tag": "tag", "--results-json": "results_json",
                        "--metric-key": "metric_key",
@@ -132,6 +137,10 @@ def parse_argv(argv):
             "-- CMD ARGS...\n\n%s" % _usage())
     if opts["reps"] < 1:
         raise SystemExit("error: --reps must be >= 1")
+    if opts["reps"] < 3:
+        print("[WARN] --reps=%d is below the protocol minimum of 3 "
+              "(BENCHMARKS.md §2.3); the CV gate is trivially satisfied "
+              "with a single sample" % opts["reps"], file=sys.stderr)
     if opts["max_cv"] < 0.0:
         raise SystemExit("error: --max-cv must be >= 0")
     return opts, cmd
@@ -242,9 +251,14 @@ def main(argv=None):
         wall_seconds = time.perf_counter() - t0
 
         if results_json is not None:
-            metric = read_metric(results_json, metric_key)
-            if metric is None:
-                extraction_failures += 1
+            if proc.returncode == 0:
+                metric = read_metric(results_json, metric_key)
+                if metric is None:
+                    extraction_failures += 1
+            else:
+                # Never attribute a stale results JSON (left over from a
+                # previous run) to a run that failed before writing it.
+                metric = None
         else:
             metric = wall_seconds
 
@@ -302,10 +316,16 @@ def main(argv=None):
               (len(failed_runs), opts["reps"]), file=sys.stderr)
         return 1
 
-    if stats["cv_pct"] is None or extraction_failures == opts["reps"]:
+    if extraction_failures == opts["reps"]:
         print("[FAIL] no usable metric samples (all %d extraction attempt(s) "
               "failed); cannot evaluate the CV gate" % opts["reps"],
               file=sys.stderr)
+        return 1
+
+    if stats["cv_pct"] is None:
+        print("[FAIL] coefficient of variation is undefined (mean == 0 with "
+              "non-zero stddev over %d sample(s)); cannot evaluate the CV "
+              "gate" % stats["n"], file=sys.stderr)
         return 1
 
     if stats["cv_pct"] > opts["max_cv"]:
