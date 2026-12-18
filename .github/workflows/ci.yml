@@ -38,7 +38,7 @@ jobs:
             run_bench: true
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Compiler Toolchain
         run: |
@@ -82,7 +82,7 @@ jobs:
       image: alpine:latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install musl Toolchains
         run: |
@@ -112,7 +112,7 @@ jobs:
       image: fedora:latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Bleeding-Edge Toolchains
         run: |
@@ -154,7 +154,7 @@ jobs:
             pkg: clang llvm
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install C & C++ Toolchains
         run: |
@@ -211,7 +211,7 @@ jobs:
         compiler: [gcc, clang]
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Dependencies
         run: |
@@ -235,7 +235,7 @@ jobs:
       image: fedora:latest
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Analysis Tools
         run: |

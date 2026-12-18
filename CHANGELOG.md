@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **CI Action Runtime Refresh (`chore(ci)`)**: Bumped `actions/checkout` from `@v4` to `@v7` across all 7 checkout steps in `.github/workflows/ci.yml` (6) and `.github/workflows/release.yml` (1), and `softprops/action-gh-release` from `@v2` to `@v3` (its only change is the Node 20 → Node 24 runtime move; inputs unchanged), clearing the Node 20 deprecation annotations on the GitHub-hosted runners. Workflows use no `pull_request_target` / `workflow_run` triggers, so the checkout v6+ `allow-unsafe-pr-checkout` default change does not affect them.
 - **Ergonomic Batch, Getter & DMA Non-Blocking APIs (`LIBRBIPC_3.0`, 105/105 exported symbols)**:
   - Added `rbipc_commit_write_iovecs()`, `rbipc_abort_write_batch()`, and `rbipc_read_release_rovecs()` in `include/rbipc.h` / `src/io/rbipc_batch.c`, enabling direct `rbipc_iovec_t` / `rbipc_rovec_t` batch commit, partial-batch abort (with coalesced CXL fence, MPK deny, futex wake, and reactor signal), and release without auxiliary `tickets[]` / `lens[]` arrays or extraction loops.
   - Added `rbipc_get_capacity()` in `src/core/rbipc_ring.c` (matching `rbipc_get_slot_size()`) and `rbipc_write_dma_nonblock()` in `src/io/rbipc_dma.c` (completing the DMA blocking/non-blocking/timeout triplet).
