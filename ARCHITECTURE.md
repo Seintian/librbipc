@@ -13,7 +13,7 @@ The architecture is built on six fundamental design pillars:
 3. **Four-Tier Hybrid Synchronization**:
    Hot paths execute completely in user space with zero kernel system calls and zero hardware memory fences on commit and release. Under contention or vacancy, synchronization gracefully escalates through bounded micro-pauses, clock-gated hardware monitor-waits (`UMWAIT`, `WFET`), asymmetric Dekker memory barriers (`sys_membarrier`), and vectorized Linux 5.16+ `sys_futex_waitv` kernel sleep.
 4. **Vectorized Amortization (B-Queue & SIMD Scanning)**:
-   Atomic ticket allocation, memory fences, and sequence checks are amortized across batches of contiguous slots via B-Queue scatter-gather vector operations (`rbipc_reserve_write_batch`, `rbipc_read_acquire_batch`). Slot availability is checked in parallel using 512-bit AVX-512 (8 slots/cycle), 256-bit AVX2 (4 slots/cycle), SSE4.1, or 128-bit ARM64 NEON vector sequence scanners.
+   Atomic ticket allocation, memory fences, and sequence checks are amortized across batches of contiguous slots via B-Queue scatter-gather vector operations (`rbipc_reserve_write_batch`, `rbipc_read_acquire_batch`), with ergonomic descriptor-based commit/release wrappers (`rbipc_commit_write_iovecs`, `rbipc_read_release_rovecs`) and partial-batch abort (`rbipc_abort_write_batch`). Slot availability is checked in parallel using 512-bit AVX-512 (8 slots/cycle), 256-bit AVX2 (4 slots/cycle), SSE4.1, or 128-bit ARM64 NEON vector sequence scanners.
 5. **Cache-Bypassing Non-Temporal Streaming Stores**:
    Large message transfers exceeding hardware-calibrated cache thresholds (dynamically set to 3/4 of L3 cache size with a 256 KiB floor) leverage CPU streaming store instructions (`_mm512_stream_si512`, `_mm256_stream_si256`, `_mm_stream_si128`, `stnp`), writing directly through Write-Combining (WC) buffers into memory. This eliminates Read-For-Ownership (RFO) bus transactions and prevents cache pollution of active application working sets.
 
@@ -181,6 +181,17 @@ For systems running under strict real-time deadlines or extreme core oversubscri
 - Concurrent peer threads inspect the announcement array and cooperatively execute pending reservations on behalf of stalled threads before fulfilling their own requests.
 - Guarantees deterministic, bounded progress in a finite number of CPU steps ($\mathcal{O}(P)$ step bound), eliminating tail latency spikes ($p99.999$) caused by OS thread preemption.
 
+### 3.6 Hardware Write-Isolation (`RBIPC_FLAG_ISOLATED`) & the MPK Read Latch
+
+Under `RBIPC_FLAG_ISOLATED`, the payload data region is mapped into a dedicated Intel Memory Protection Keys (MPK/PKU) domain via `pkey_alloc(2)` and the mapping is additionally sealed (`mseal(2)`, Linux 6.10+). The default PKRU state for every thread disables both access (AD) and write (WD) for the data key, so any stray pointer dereference into the shared region faults deterministically with `SEGV_PKUERR` instead of silently corrupting ring state; write access exists only inside the scoped `rbipc_mpk_allow_write()` / `rbipc_mpk_deny_write()` window (or its RAII `RBIPC_MPK_WRITE_SCOPE` guard), with per-key nesting depth so interleaved windows across multiple isolated rings never clobber each other's protection bits.
+
+**One-Way Read Latch (`rbipc_mpk_allow_read`)**: Isolated reads are zero-copy — `rbipc_sub_poll()`, `rbipc_sub_poll_batch()`, `rbipc_io_finish_read()`, and the batch read-acquisition path return raw pointers into the protected data region that the caller dereferences **after** the call returns (e.g. the descriptors of `rbipc_sub_poll_batch` are consumed post-return). Read access must therefore remain enabled across the call boundary, and issuing `rbipc_mpk_allow_read()` is a deliberate **one-way per-thread latch**:
+
+- It clears only the PKRU **AD** bit for the data key; the **WD** bit stays set (`src/memory/rbipc_mpk.h` documents the contract; the implementation toggles `RBIPC_PKRU_ACCESS_BIT` exclusively).
+- There is intentionally **no `deny_read()` counterpart**: write isolation is preserved on every path by the WD bit, which is dropped only inside the scoped write window. A deny on any post-latch exit would fault the already-returned zero-copy descriptors with `SEGV_PKUERR` — a new bug, not a hardening.
+- Its purpose is to prevent spurious `SEGV_PKUERR` faults in **pre-existing** sibling threads (created before `pkey_alloc()`, which start with both AD=1 and WD=1 for the newly allocated key).
+- Consequently every post-latch exit path — including the poisoned/oversized early breaks in `rbipc_sub_poll` / `rbipc_sub_poll_batch` — leaves PKRU state identical to the normal success exit (AD cleared once, WD still set), so the write-integrity isolation contract holds unconditionally.
+
 ---
 
 ## 4. Synchronization Engine: 4-Tier Zero-Spin Architecture
@@ -274,6 +285,8 @@ Single-slot operations incur atomic instruction overhead for every message. For 
 - **Atomic Reservation Amortization**: `rbipc_reserve_write_batch` reserves up to $K$ contiguous slots with a single `atomic_fetch_add` on `write_ticket`.
 - **Batched Waiter Notification**: Producers commit all $K$ slots and issue a single waiter check and futex wakeup.
 - **SIMD Sequence Scanning**: Available slot sequences are scanned using 512-bit AVX-512 (`_mm512_cmpeq_epi64_mask`, checking 8 slots per CPU cycle), 256-bit AVX2 (`_mm256_cmpeq_epi64`, checking 4 slots per CPU cycle), SSE4.1, or ARM64 NEON intrinsics.
+- **Ergonomic Descriptor-Based Commit, Abort & Release**: `rbipc_commit_write_iovecs()` and `rbipc_read_release_rovecs()` commit and release batches directly from the `rbipc_iovec_t` / `rbipc_rovec_t` descriptors populated by `rbipc_reserve_write_batch` / `rbipc_read_acquire_batch` (each descriptor already carries the slot's `ticket` and written byte length, eliminating auxiliary `tickets[]` / `lens[]` stack arrays and extraction loops; `rbipc_read_release_rovecs` handles poisoned slots with `buf == NULL` seamlessly). `rbipc_abort_write_batch()` safely poisons the uncommitted tail of a partially populated batch so consumers never stall on a missing sequence number, emitting a single coalesced CXL fence, MPK write-deny, futex wake, and reactor signal for the entire batch.
+- **Geometry Introspection**: Attach-time validated geometry is queryable without touching the live shared header via `rbipc_get_slot_size()` (maximum payload bytes per slot) and `rbipc_get_capacity()` (power-of-two slot count), matching the `cached_slot_size` / `cached_capacity` values used for all internal indexing.
 
 ### 5.3 Non-Temporal Streaming Stores
 
@@ -309,6 +322,10 @@ For capability-based security architectures:
 - Anonymous shared memory rings created via `memfd_create` possess no `/dev/shm` filesystem path.
 - `rbipc_ipc_send_fds` and `rbipc_ipc_recv_fds` transmit up to 253 file descriptors (`RBIPC_IPC_MAX_FDS`, stack fast path up to 8) across UNIX domain sockets via `SCM_RIGHTS`.
 - Allows completely unprivileged processes running inside Linux namespaces/containers to share memory without shared filesystem mounts.
+
+### 5.7 Hardware DMA Offload (Intel DSA)
+
+On hosts with Intel Data Streaming Accelerator (DSA) work queues (`/dev/dsa/wq*`), bulk payload writes can be offloaded from the CPU: `rbipc_write_dma()` reserves a slot, dispatches the copy to a DSA work queue via `enqcmd` (or `movdir64b` on dedicated work queues), polls the 32-byte-aligned completion record with acquire ordering, and publishes the sequence turn on completion. The API family covers three scheduling policies — blocking (`rbipc_write_dma`), bounded-timeout (`rbipc_write_dma_timeout`), and non-blocking (`rbipc_write_dma_nonblock`, returning `RBIPC_ERR_FULL` immediately when the ring is full instead of waiting) — and every entry point falls back transparently to the vectorized non-temporal streaming pipeline (`rbipc_write_stream*`, §5.3) whenever DSA is unavailable, the work queue is saturated, or the payload is small.
 
 ---
 
@@ -518,8 +535,8 @@ An empirical evaluation of threading models was conducted across dedicated compa
 
 | Candidate | Branch / Scope | C99–C2y & libc Portability | CPU Affinity / Naming | ThreadSanitizer (GCC 16 & Clang 23) | Verdict |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Lock-free atomics + direct Linux syscalls** | `main` (`src/`) | Full C99–C2y, glibc & musl; **0 `pthread_*` calls in `src/`** | N/A (caller-controlled) | Clean (38/38 PASS) | **Adopted for `src/`** — zero mutex/runtime coupling |
-| **POSIX `<pthread.h>`** | `main` (`tests/`, `tools/`, `benchmarks/`) | Full C99–C2y, glibc & musl | Native (`pthread_setaffinity_np`, `sched_setaffinity`) | Clean (38/38 PASS) | **Retained for harnesses/tools** |
+| **Lock-free atomics + direct Linux syscalls** | `main` (`src/`) | Full C99–C2y, glibc & musl; **0 `pthread_*` calls in `src/`** | N/A (caller-controlled) | Clean (46/46 current-suite binaries PASS; 38/38 at evaluation time) | **Adopted for `src/`** — zero mutex/runtime coupling |
+| **POSIX `<pthread.h>`** | `main` (`tests/`, `tools/`, `benchmarks/`) | Full C99–C2y, glibc & musl | Native (`pthread_setaffinity_np`, `sched_setaffinity`) | Clean (46/46 current-suite binaries PASS; 38/38 at evaluation time) | **Retained for harnesses/tools** |
 | **ISO C11/C23 `<threads.h>`** | `exp/threads-c11` (`cfe412b`) | C11+ only (requires heap-allocating trampoline shim for C99) | None (no affinity or naming API) | **SEGFAULT (`exit 66`) on BOTH GCC 16 and Clang 23** — glibc `thrd_create` calls internal `__pthread_create_2_1`, bypassing TSan's `pthread_create` interceptor | **Rejected for `main`** (preserved on branch for reference) |
 | **Direct `clone(2)` + `futex(2)`** | `exp/threads-clone-futex` (`e197df1`) | Linux-only; bypasses glibc/musl TCB/TLS setup | Full (`sched_setaffinity`, custom stack + `PROT_NONE` guard) | Invisible to TSan; leaves `__libc_single_threaded == 1` in glibc, breaking `errno`/`malloc`/`thread_local` safety | **Rejected for general workers** (preserved on branch for reference) |
 | **Cooperative / M:N fibers & reactors** | `main` (`*_nonblock`, `eventfd`, `io_uring`) | Full C99–C2y | Managed by host runtime | Clean | **Supported natively** via `RBIPC_WAIT_ZERO_SPIN`, non-blocking batch APIs, NAPI-coalesced `eventfd`, and `io_uring` |

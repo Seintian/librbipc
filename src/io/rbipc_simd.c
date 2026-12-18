@@ -475,7 +475,7 @@ rbipc_simd_scan_ready_slots_ex(const rbipc_slot_t *slots, uint32_t mask,
 }
 
 /* ============================================================================
- * ABI v2 Data-Oriented SoA Contiguous Sequence Scanners (8 seqs / cache line)
+ * ABI v3 Data-Oriented SoA Contiguous Sequence Scanners (8 seqs / cache line)
  * ============================================================================
  */
 

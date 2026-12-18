@@ -12,7 +12,7 @@ These rules apply automatically to all agent sessions in `/home/chrst/repos/libr
   - Build & unit/E2E tests: `make CC=gcc clean all test` and `make CC=clang clean all test`
   - Sanitizers (Exhaustive Development Policy): `make CC=gcc sanitize-all` and `make CC=clang sanitize-all` (`make asan` + `make tsan` compiling ALL modules, `.a`/`.so`, tools, benchmarks, Unity, and all tests with `-fno-sanitize-recover=all`, `undefined,bounds,float-divide-by-zero,float-cast-overflow`, `bounds-strict`/`pointer-compare` on GCC, `implicit-conversion,nullability,local-bounds` on Clang, and zero global `-Wno-error=tsan`). Production builds (`make all`) enable auto-probed hardening (`-fstack-protector-strong`, `-fstack-clash-protection`, `-fcf-protection=full`, `_FORTIFY_SOURCE=3`, Full RELRO `-Wl,-z,relro,-z,now`, NX stack `-Wl,-z,noexecstack`).
   - Static analysis & formatting: `make clang-tidy` and `make format-check` (LLVM 23 `clang-format --dry-run --Werror`, matching CI `code-quality`)
-  - Public ABI parity: `python3 scripts/inspect_codebase.py` (100/100 symbols, 0 internal leaks)
+  - Public ABI parity: `python3 scripts/inspect_codebase.py` (105/105 symbols, 0 internal leaks)
   - Documentation: `make docs` / Doxygen (0 warnings)
   - Heavy benchmarks & QEMU emulation: **DO NOT run on low-core laptops**; run multi-core `bin/bench_librbipc_isolated` and QEMU matrices on the SLURM cluster (restoring `benchmarks/results/home_pc/isolated_benchmark.json` unless intentionally updating published baselines).
   - Missing local packages: if a required tool/package is absent locally, **stop and ask the user to install it** rather than silently skipping a verification gate.

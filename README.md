@@ -237,7 +237,7 @@ A Linux distribution with any ISO C99-through-C2y/C26 C compiler (verified in CI
 # Build static library, shared library, and all test suites (auto-selects latest C standard)
 make -j$(nproc)
 
-# Run complete test suite (39/39 unit, E2E, chaos, geometry, and concurrency tests)
+# Run complete test suite (46/46 unit, E2E, chaos, geometry, and concurrency tests)
 make test
 
 # Verify ABI v3 geometry & false-sharing invariants across 64 B and 128 B cache lines

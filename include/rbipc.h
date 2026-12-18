@@ -903,9 +903,9 @@ typedef struct {
     write_waiters; /**< Count of producer threads actively sleeping on @c
                       write_futex_seq or slot sequence futexes. */
 
-    /* Compacted cold/read-mostly lifecycle & configuration line (ABI v2):
-     * consolidates 5 rarely-mutated fields onto a single cache line to reduce
-     * header L1d/TLB footprint. */
+    /* Compacted cold/read-mostly lifecycle & configuration line (ABI v3,
+     * Line 9 of the 12-line header): consolidates 5 rarely-mutated fields
+     * onto a single cache line to reduce header L1d/TLB footprint. */
     RBIPC_ALIGNAS(RBIPC_CACHE_LINE)
     RBIPC_ATOMIC(uint32_t)
     shutdown_flag; /**< Atomic flag set to 1 when cooperative shutdown is
@@ -2445,7 +2445,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_cxl(
     const rbipc_ring_t *ring);
 
 /**
- * @brief Query whether the ring uses the ABI v2 SoA contiguous sequence array.
+ * @brief Query whether the ring uses the ABI v3 SoA contiguous sequence array.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_PURE RBIPC_LEAF bool rbipc_ring_is_soa(
     const rbipc_ring_t *ring);
