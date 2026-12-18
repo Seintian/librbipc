@@ -524,8 +524,9 @@ static inline void bench_read_env_state(bench_env_state_t *st) {
  *          pthread_setaffinity_np) and spun until a CLOCK_MONOTONIC
  *          deadline computed before the spawn, all threads are joined, and
  *          the post-burn maximum frequency is recorded. If pthread_create
- *          fails partway, the calling thread burns for the full duration as
- *          a fallback alongside the threads that did spawn.
+ *          fails partway, the calling thread burns until the already-computed
+ *          absolute deadline (the remaining warmup time) as a fallback
+ *          alongside the threads that did spawn.
  *
  * @param ms Warmup duration in milliseconds (0 disables the burn).
  * @param st Snapshot to update (may be nullptr; warmup_ms is set to @p ms
@@ -551,6 +552,12 @@ static inline void bench_warm_cpus(unsigned ms, bench_env_state_t *st) {
 
     int freq_before = -1;
     bench_env_read_cpuinfo_freq_range(&freq_before, nullptr);
+    if (freq_before < 0 && st != nullptr && st->freq_before_mhz >= 0) {
+        /* The pre-burn re-read failed; keep the value sampled by
+         * bench_read_env_state moments earlier instead of clobbering a
+         * valid measurement with -1. */
+        freq_before = st->freq_before_mhz;
+    }
 
     int cpus[256];
     int n_cpus = bench_env_collect_allowed_cpus(cpus, 256);
@@ -599,28 +606,33 @@ static inline void bench_warm_cpus(unsigned ms, bench_env_state_t *st) {
  *          @endcode
  *          When the pre-warm frequency is unknown "freq=unknown" is
  *          printed; when the post-warm or maximum frequency is unknown the
- *          "->after/max" suffix is omitted.
+ *          "->after/max" suffix is omitted; when getloadavg(3) fails the
+ *          load averages are printed as "unknown" (negative sentinel).
  *
  * @param st Snapshot to report (must not be nullptr).
  */
 static inline void bench_print_env_line(const bench_env_state_t *st) {
     const char *battery = st->on_battery ? "yes" : "no";
+    char load[48];
+    if (st->loadavg1 < 0.0 || st->loadavg5 < 0.0 || st->loadavg15 < 0.0) {
+        snprintf(load, sizeof(load), "unknown");
+    } else {
+        snprintf(load, sizeof(load), "%.2f/%.2f/%.2f", st->loadavg1,
+                 st->loadavg5, st->loadavg15);
+    }
     if (st->freq_before_mhz < 0) {
         printf("   Environment: governor=%s freq=unknown "
-               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
-               st->governor, st->loadavg1, st->loadavg5, st->loadavg15,
-               st->warmup_ms, battery);
+               "load=%s warmup=%ums battery=%s\n",
+               st->governor, load, st->warmup_ms, battery);
     } else if (st->freq_after_mhz < 0 || st->freq_max_mhz < 0) {
         printf("   Environment: governor=%s freq=%d "
-               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
-               st->governor, st->freq_before_mhz, st->loadavg1, st->loadavg5,
-               st->loadavg15, st->warmup_ms, battery);
+               "load=%s warmup=%ums battery=%s\n",
+               st->governor, st->freq_before_mhz, load, st->warmup_ms, battery);
     } else {
         printf("   Environment: governor=%s freq=%d->%d/%d MHz "
-               "load=%.2f/%.2f/%.2f warmup=%ums battery=%s\n",
+               "load=%s warmup=%ums battery=%s\n",
                st->governor, st->freq_before_mhz, st->freq_after_mhz,
-               st->freq_max_mhz, st->loadavg1, st->loadavg5, st->loadavg15,
-               st->warmup_ms, battery);
+               st->freq_max_mhz, load, st->warmup_ms, battery);
     }
 }
 

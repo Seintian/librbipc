@@ -520,6 +520,8 @@ int main(int argc, char **argv) {
         fprintf(fp, "    \"freq_max_mhz\": %d,\n", env_state.freq_max_mhz);
         fprintf(fp, "    \"warmup_ms\": %u,\n", env_state.warmup_ms);
         fprintf(fp, "    \"loadavg1\": %.2f,\n", env_state.loadavg1);
+        fprintf(fp, "    \"loadavg5\": %.2f,\n", env_state.loadavg5);
+        fprintf(fp, "    \"loadavg15\": %.2f,\n", env_state.loadavg15);
         fprintf(fp, "    \"on_battery\": %s\n",
                 env_state.on_battery ? "true" : "false");
         fprintf(fp, "  },\n");
