@@ -100,6 +100,32 @@ tool_version() {
 	echo "make_jobs: $JOBS"
 } >"$STAGE/context.txt"
 
+# Sanitizer-runtime availability probe: mirrors the link requirement of the
+# Makefile's sanitizer targets. When the runtime libs are absent (common on
+# minimal cluster images), the gate is recorded as SKIPPED with this reason
+# instead of failing the whole ladder with an opaque ld error.
+san_probe() {
+	local label="$1"
+	shift
+	local probe="$STAGE/san_probe_$label.c"
+	printf 'int main(void){return 0;}\n' >"$probe"
+	# shellcheck disable=SC2086
+	if gcc "$@" "$probe" -o "$STAGE/san_probe_$label.bin" >/dev/null 2>&1; then
+		echo "san_${label}_link_probe: ok" >>"$STAGE/context.txt"
+		return 0
+	fi
+	echo "san_${label}_link_probe: failed (sanitizer runtime not linkable)" >>"$STAGE/context.txt"
+	return 1
+}
+SAN_ASAN_OK=0
+SAN_TSAN_OK=0
+if have gcc; then
+	san_probe asan -fsanitize=address -fsanitize=undefined \
+		-fno-sanitize-recover=all && SAN_ASAN_OK=1
+	san_probe tsan -fsanitize=thread -fsanitize=undefined \
+		-fno-sanitize-recover=all && SAN_TSAN_OK=1
+fi
+
 # --- source snapshot ------------------------------------------------------------
 git clone -q "$SRC_BUNDLE" "$STAGE/wt-src" || die "git clone from bundle failed"
 if [ -n "$REF" ]; then
@@ -183,7 +209,8 @@ analysis_stream() {
 		sub_skip format-check "clang-format not installed"
 	fi
 	if have python3; then
-		if python3 "$STAGE/wt-analysis/scripts/inspect_codebase.py" \
+		if (cd "$STAGE/wt-analysis" &&
+			python3 scripts/inspect_codebase.py) \
 			>"$STAGE/logs/sub-abi-parity.log" 2>&1; then
 			sub_pass abi-parity
 		else
@@ -225,8 +252,16 @@ if [ "$PARALLEL" = "1" ]; then
 	else
 		skip_stream clang "clang not installed"
 	fi
-	run_stream asan gcc -- asan &
-	run_stream tsan gcc -- tsan &
+	if [ "$SAN_ASAN_OK" = "1" ]; then
+		run_stream asan gcc -- asan &
+	else
+		skip_stream asan "sanitizer runtime not linkable (see context.txt san_asan_link_probe)"
+	fi
+	if [ "$SAN_TSAN_OK" = "1" ]; then
+		run_stream tsan gcc -- tsan &
+	else
+		skip_stream tsan "sanitizer runtime not linkable (see context.txt san_tsan_link_probe)"
+	fi
 	analysis_stream &
 	wait
 else
@@ -236,8 +271,16 @@ else
 	else
 		skip_stream clang "clang not installed"
 	fi
-	run_stream asan gcc -- asan
-	run_stream tsan gcc -- tsan
+	if [ "$SAN_ASAN_OK" = "1" ]; then
+		run_stream asan gcc -- asan
+	else
+		skip_stream asan "sanitizer runtime not linkable (see context.txt san_asan_link_probe)"
+	fi
+	if [ "$SAN_TSAN_OK" = "1" ]; then
+		run_stream tsan gcc -- tsan
+	else
+		skip_stream tsan "sanitizer runtime not linkable (see context.txt san_tsan_link_probe)"
+	fi
 	analysis_stream || true
 fi
 
@@ -254,7 +297,9 @@ fi
 
 log "ladder summary:"
 cat "$STAGE/SUMMARY.tsv"
-FAILS="$(awk -F'\t' '$4=="status=FAIL"' "$STAGE/SUMMARY.tsv" | wc -l)"
+# Status lives in the 5th column of every summary row (see run_stream/
+# skip_stream/analysis_stream writers).
+FAILS="$(awk -F'\t' '$5=="status=FAIL"' "$STAGE/SUMMARY.tsv" | wc -l)"
 if [ "$FAILS" -ne 0 ]; then
 	log "LADDER_FAILED ($FAILS failing gate(s))"
 	RC=1
