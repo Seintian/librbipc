@@ -254,3 +254,53 @@ recorded with its **complete context — zero invented metrics**:
 Then: update `BENCHMARKS.md` (new dated section), annotate the ADR-1 table in
 `ARCHITECTURE.md` §7.12 with the measured columns, and add a ROADMAP note.
 Sanitize any host identifier from logs before committing anything.
+
+## 10. Full-verification-ladder harness (`make slurm-ladder`)
+
+The **cluster-primary gate policy** (`AGENTS.md` §2) runs the complete
+verification ladder on the SLURM cluster for every code iteration:
+
+```bash
+LIBRBIPC_SLURM_HOST="<cluster-login-host>" make slurm-ladder
+```
+
+Frontend (`scripts/slurm/verify_ladder_collect.sh`): creates a git bundle of
+the current HEAD, stages it plus the job script on the login node (`/tmp`
+only, never `$HOME`), requests an allocation and `sbcast`s the bundle into
+the node, fetches the results tarball through a `=== LADDER_TARBALL_BEGIN/END ===`
+base64 fence (also on failure, for diagnostics), then enforces the mandatory
+cleanup with leftover verification on both login and compute nodes even when
+the job failed, and prints the quota delta.
+
+Compute-node job (`scripts/slurm/verify_ladder_job.sh`) — knobs (all
+optional unless noted):
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `LIBRBIPC_SRC_BUNDLE` | **required** — bundle path on the node | — |
+| `LIBRBIPC_LADDER_RESULTS` | **required** — tarball path on the node (must not be under `$HOME`) | — |
+| `LIBRBIPC_LADDER_REF` | git ref to verify (default: the bundle's HEAD) | bundle HEAD |
+| `LIBRBIPC_LADDER_PARALLEL` | `1` = concurrent gate streams, `0` = sequential | `1` |
+| `LIBRBIPC_LADDER_JOBS` | `make -j` level per stream | `nproc` |
+
+Streams: gcc build (`clean` + `all`, parallel, niced 19) → gcc test
+(**serialized by `flock`, un-niced** — timing-sensitive tests need a quiet
+machine, mirroring `BENCHMARKS.md` §2.3); clang build+test; fused asan / tsan
+(build+test in one make invocation, holding the test lock); analysis stream
+(clang-tidy, format-check, ABI parity, Doxygen docs — each sub-gate
+independently recorded). Unavailable tools and un-linkable sanitizer runtimes
+(probe recorded in `context.txt`) are reported as `SKIPPED` **with their
+reason** — never silently dropped. The verdict is `LADDER_PASSED` only when
+every non-skipped gate is `PASS`.
+
+The results tarball carries per-stream logs, `SUMMARY.tsv`, `SHA256SUMS`,
+and the toolchain context. Decode with:
+
+```bash
+sed -n '/=== LADDER_TARBALL_BEGIN ===/,/=== LADDER_TARBALL_END ===/p' log.txt \
+	| grep -vE '^(===)' | base64 -d > ladder-results.tar.gz
+```
+
+Gates the cluster cannot run (tool missing / sanitizer runtime not linkable)
+are covered on the development workstation against the same HEAD, per the
+laptop policy in `AGENTS.md` §2.
