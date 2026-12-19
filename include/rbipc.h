@@ -587,7 +587,12 @@ extern "C" {
                and tail spikes. */
 #define RBIPC_FLAG_ISOLATED                                                    \
     0x0400U /**< Tier 1 Zero-Trust isolated mode with hardware Intel MPK / PKU \
-               domain protection and Linux 6.10+ mseal(2) memory sealing. */
+               domain protection and Linux 6.10+ mseal(2) memory sealing.      \
+               Fail-closed: if the platform cannot enforce isolation (CPU      \
+               lacking PKU, musl without pkey support, key exhaustion, or      \
+               pkey_mprotect failure), creation/attachment fails with          \
+               @ref RBIPC_ERR_NOTSUP instead of silently downgrading the       \
+               requested isolation to a no-op. */
 #define RBIPC_FLAG_CXL                                                         \
     0x0800U /**< Compute Express Link (CXL) disaggregated fabric mode with     \
                cache-line writeback (CLWB) across PCIe Gen5/Gen6 fabrics. */

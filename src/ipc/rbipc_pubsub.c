@@ -358,10 +358,15 @@ int rbipc_publish_commit(rbipc_ring_t *ring, uint64_t ticket, uint32_t len) {
         return RBIPC_ERR_INVAL;
     }
     rbipc_shm_header_t *hdr = ring->hdr;
-    if (RBIPC_UNLIKELY(len > ring->cached_slot_size)) {
-        return RBIPC_ERR_INVAL;
-    }
-    if (RBIPC_UNLIKELY(ring->is_packed && len > RBIPC_PACKED_MAX_LEN)) {
+    if (RBIPC_UNLIKELY(len > ring->cached_slot_size ||
+                       (ring->is_packed && len > RBIPC_PACKED_MAX_LEN))) {
+        /* Caller error after a successful reserve (M-h): restore the MPK
+         * write-deny latch the reserve opened so the isolated write window
+         * never outlives this call. Deny is depth-counted and a no-op when
+         * the window is closed. */
+        if (RBIPC_UNLIKELY(ring->is_isolated)) {
+            rbipc_mpk_deny_write(ring);
+        }
         return RBIPC_ERR_INVAL;
     }
 
@@ -385,9 +390,15 @@ int rbipc_publish_commit(rbipc_ring_t *ring, uint64_t ticket, uint32_t len) {
         return RBIPC_ERR_BUSY;
     }
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
-            rbipc_clwb(&ring->soa_lens[idx]);
+        /* M-j: flush the consumer-visible length for every ring variant
+         * (soa_lens on trusted-SoA, slot->len otherwise) and the Tier-1
+         * state field — previously only trusted-SoA lengths were flushed,
+         * leaving state/len unpersisted after recovery on the other
+         * variants. */
+        if (!ring->is_packed) {
+            rbipc_clwb(rbipc_ring_len_ptr(ring, idx));
         }
+        rbipc_clwb(&slot->state);
         rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
         if (ring->is_soa && !ring->is_trusted) {
             rbipc_clwb(&ring->soa_seqs[idx]);
@@ -427,6 +438,14 @@ int rbipc_publish_abort(rbipc_ring_t *ring, uint64_t ticket) {
         return RBIPC_ERR_BUSY;
     }
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        /* M-j: also persist the Tier-1 POISONED state field (and the
+         * zeroed length on non-packed variants) alongside the seqlock
+         * word, so a post-recovery audit sees a consistent poisoned
+         * turn. */
+        if (!ring->is_packed) {
+            rbipc_clwb(rbipc_ring_len_ptr(ring, idx));
+        }
+        rbipc_clwb(&slot->state);
         rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
         if (ring->is_soa && !ring->is_trusted) {
             rbipc_clwb(&ring->soa_seqs[idx]);
@@ -465,6 +484,12 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
         return RBIPC_ERR_INVAL;
     }
     rbipc_shm_header_t *hdr = ring->hdr;
+    /* M-i: a batch spanning more than one full ring revolution would
+     * overwrite its own earlier turns (slot_idx(t) == slot_idx(t + cap)),
+     * silently corrupting committed messages. Reject up front instead. */
+    if (RBIPC_UNLIKELY(count > ring->cached_capacity)) {
+        return RBIPC_ERR_INVAL;
+    }
     for (uint32_t i = 0; i < count; ++i) {
         if (RBIPC_UNLIKELY(
                 !bufs[i] || lens[i] > ring->cached_slot_size ||
@@ -491,9 +516,12 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
             for (uint32_t i = 0; i < count; ++i) {
                 uint32_t idx =
                     rbipc_ring_slot_idx(ring, base_ticket + (uint64_t)i);
-                if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
-                    rbipc_clwb(&ring->soa_lens[idx]);
+                /* M-j: flush length (any non-packed variant) and the
+                 * Tier-1 state field, not just trusted-SoA lengths. */
+                if (!ring->is_packed) {
+                    rbipc_clwb(rbipc_ring_len_ptr(ring, idx));
                 }
+                rbipc_clwb(&RBIPC_SLOTS(ring)[idx].state);
                 rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
                 if (ring->is_soa && !ring->is_trusted) {
                     rbipc_clwb(&ring->soa_seqs[idx]);
@@ -753,7 +781,7 @@ int rbipc_sub_read(rbipc_sub_t *sub, uint64_t timeout_ns, const void **out_buf,
         }
 
         /* Phase 1: Micro-spin if adaptive wait policy is configured */
-        if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+        if (ring && (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
             uint32_t spin_budget = rbipc_sync_spin_count();
             for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                 rbipc_cpu_pause();
@@ -769,10 +797,11 @@ int rbipc_sub_read(rbipc_sub_t *sub, uint64_t timeout_ns, const void **out_buf,
         }
 
         /* Tier 1: Hardware-assisted monitor-wait (WAITPKG / WFET) */
-        if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
-                     (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
+        if (ring && ((rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) ||
+                     (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_HW_MONITOR))) {
             if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                bool is_adapt = (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                bool is_adapt =
+                    (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) != 0U;
                 uint32_t substate = is_adapt ? 1U : 0U;
                 uint64_t hw_timeout = is_adapt
                                           ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS

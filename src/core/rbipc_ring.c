@@ -218,9 +218,9 @@ int rbipc_ring_alloc_handle(int fd, const char *RBIPC_RESTRICT name,
         ring->cached_capacity_mask = ring->cached_capacity - 1U;
         ring->cached_slot_size = le32toh(hdr->slot_size);
     }
-    ring->event_fd = -1;
+    atomic_init(&ring->event_fd, -1);
     ring->owns_eventfd = false;
-    ring->wait_policy = RBIPC_WAIT_ADAPTIVE;
+    atomic_init(&ring->wait_policy, RBIPC_WAIT_ADAPTIVE);
     uint32_t hdr_flags = hdr ? le32toh(hdr->flags) : 0;
     ring->is_trusted = (hdr_flags & RBIPC_FLAG_TRUSTED) != 0;
     ring->is_packed = (hdr_flags & RBIPC_FLAG_PACKED) != 0;
@@ -646,6 +646,20 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
     }
 
     rbipc_shm_header_t *hdr = (rbipc_shm_header_t *)ctrl_map;
+    /* Residual shrink-TOCTOU (SEC-03, M-o): the pre-map fstat in
+     * rbipc_ring_probe_and_validate_header() can be raced by a peer
+     * ftruncate(2) on an unsealed named shm object between the size check and
+     * the mmap() above; touching truncated tail pages would raise SIGBUS.
+     * Re-verify the size on the mapped state BEFORE the first header
+     * dereference below (matching the create-path order). This narrows (does
+     * not eliminate) the window — see rbipc_ring_check_shm_size() for the
+     * OS-level limitation. */
+    rc = rbipc_ring_check_shm_size(fd, layout.total_shm_size);
+    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+        rbipc_vmem_unmap_data(data_map, layout.data_size);
+        rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
+        return rc;
+    }
     /* Close probe-to-map TOCTOU: re-verify immutable header geometry and flags
      * on the live mapping before allocating the handle or computing SoA/help
      * offsets. */
@@ -658,19 +672,6 @@ int rbipc_attach_fd_ex(int fd, uint32_t role_flags,
         rbipc_vmem_unmap_data(data_map, layout.data_size);
         rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
         return RBIPC_ERR_INVAL;
-    }
-    /* Residual shrink-TOCTOU (SEC-03): the pre-map fstat in
-     * rbipc_ring_probe_and_validate_header() can be raced by a peer
-     * ftruncate(2) on an unsealed named shm object between the size check and
-     * the mmap() above; touching truncated tail pages would raise SIGBUS.
-     * Re-verify the size on the mapped state before handing the regions to a
-     * ring handle. This narrows (does not eliminate) the window — see
-     * rbipc_ring_check_shm_size() for the OS-level limitation. */
-    rc = rbipc_ring_check_shm_size(fd, layout.total_shm_size);
-    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-        rbipc_vmem_unmap_data(data_map, layout.data_size);
-        rbipc_vmem_unmap_ctrl(ctrl_map, layout.data_offset);
-        return rc;
     }
     rbipc_slot_t *slots =
         (rbipc_slot_t *)((char *)ctrl_map + sizeof(rbipc_shm_header_t));
@@ -876,10 +877,13 @@ int rbipc_get_stats(const rbipc_ring_t *RBIPC_RESTRICT ring,
     }
 
     rbipc_shm_header_t *hdr = ring->hdr;
+    /* Zero-Trust (M-e): report the attach-time validated cached capacity,
+     * never the live shared hdr->capacity, which an attached peer can rewrite
+     * (CRC included) to poison telemetry and the backlog clamp. */
     out_stats->total_shm_size = le64toh(hdr->total_shm_size);
     out_stats->data_size = le64toh(hdr->data_size);
-    out_stats->capacity = le32toh(hdr->capacity);
-    out_stats->slot_size = le32toh(hdr->slot_size);
+    out_stats->capacity = ring->cached_capacity;
+    out_stats->slot_size = ring->cached_slot_size;
     uint64_t wt =
         atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
     uint64_t rt = atomic_load_explicit(&hdr->read_ticket, memory_order_relaxed);
@@ -1039,7 +1043,9 @@ int rbipc_set_wait_policy(rbipc_ring_t *ring, uint32_t policy) {
     if (RBIPC_UNLIKELY((policy & ~valid_mask) != 0)) {
         return RBIPC_ERR_INVAL;
     }
-    ring->wait_policy = policy;
+    /* Release store (M-f): waiters on other threads read the policy with
+     * atomic loads, so a concurrent set_wait_policy is well-defined. */
+    atomic_store_explicit(&ring->wait_policy, policy, memory_order_release);
     return RBIPC_OK;
 }
 
@@ -1048,7 +1054,7 @@ uint32_t rbipc_get_wait_policy(const rbipc_ring_t *ring) {
     if (RBIPC_UNLIKELY(!ring)) {
         return RBIPC_WAIT_ADAPTIVE;
     }
-    return ring->wait_policy;
+    return atomic_load_explicit(&ring->wait_policy, memory_order_relaxed);
 }
 
 RBIPC_LEAF

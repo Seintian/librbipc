@@ -92,7 +92,11 @@ RBIPC_NODISCARD RBIPC_INTERNAL bool rbipc_fd_is_eventfd(int fd);
  * @param[in] ring Ring buffer handle.
  */
 RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
-    if (RBIPC_UNLIKELY(ring && ring->event_fd >= 0 && ring->hdr)) {
+    int bound =
+        RBIPC_UNLIKELY(ring && ring->hdr)
+            ? atomic_load_explicit(&ring->event_fd, memory_order_relaxed)
+            : -1;
+    if (RBIPC_UNLIKELY(ring && bound >= 0)) {
         /* Dekker Store-Load fence between slot->sequence publication and
          * checking the NAPI coalescing latch so a concurrent drain() cannot
          * miss an edge wakeup. */
@@ -108,7 +112,7 @@ RBIPC_INLINE void rbipc_reactor_signal(const rbipc_ring_t *ring) {
                     rbipc_clwb_fence();
                 }
                 uint64_t val = 1;
-                ssize_t ret = write(ring->event_fd, &val, sizeof(val));
+                ssize_t ret = write(bound, &val, sizeof(val));
                 (void)ret;
             }
         }

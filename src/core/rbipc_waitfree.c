@@ -353,6 +353,70 @@ static int rbipc_waitfree_await_helper(rbipc_help_slot_t *help) {
 }
 
 /**
+ * @brief Neutralize any pending cooperative WRITE help request for a ticket
+ * before an abort mutates the slot (M-d).
+ *
+ * @details The trusted-unpacked abort encodes poison via a sentinel length
+ * stored BEFORE the ownership CAS. If a helper is concurrently completing the
+ * same write turn (claimed the request before the abort scanned it), that
+ * blind store would corrupt the helper's committed payload length. This
+ * routine therefore: (1) cancels every matching POSTED request (a helper can
+ * only claim POSTED), and (2) bound-waits for any IN_PROGRESS helper. The
+ * poster thread keeps sole responsibility for decrementing
+ * hdr->active_help_requests, so cancellation here deliberately does NOT
+ * decrement it.
+ *
+ * @return RBIPC_OK if no helper can commit @p ticket anymore (safe to abort),
+ *         RBIPC_ERR_BUSY if a helper is still IN_PROGRESS after the bounded
+ *         wait (the caller must not touch the slot; a dead helper's turn is
+ *         recovered by the audit engine).
+ */
+int rbipc_waitfree_cancel_write_help(rbipc_ring_t *ring, uint64_t ticket) {
+    if (RBIPC_UNLIKELY(!ring || !ring->help_slots || !ring->hdr)) {
+        return RBIPC_OK;
+    }
+    /* wCQ fast path: no active requests anywhere means nothing to cancel. */
+    if (RBIPC_LIKELY(atomic_load_explicit(&ring->hdr->active_help_requests,
+                                          memory_order_acquire) == 0U)) {
+        return RBIPC_OK;
+    }
+    for (uint32_t i = 0; i < RBIPC_HELP_MAX_PEERS; ++i) {
+        rbipc_help_slot_t *help = &ring->help_slots[i];
+        uint32_t st = atomic_load_explicit(&help->state, memory_order_acquire);
+        if (st == RBIPC_HELP_IDLE) {
+            continue;
+        }
+        if (atomic_load_explicit(&help->op, memory_order_relaxed) !=
+            RBIPC_HELP_OP_WRITE) {
+            continue;
+        }
+        if (atomic_load_explicit(&help->ticket, memory_order_relaxed) !=
+            ticket) {
+            continue;
+        }
+        if (st == RBIPC_HELP_POSTED) {
+            uint32_t expected = RBIPC_HELP_POSTED;
+            if (atomic_compare_exchange_strong_explicit(
+                    &help->state, &expected, RBIPC_HELP_IDLE,
+                    memory_order_acq_rel, memory_order_acquire)) {
+                /* Cancelled before any helper claimed it. The poster still
+                 * resolves its own wait loop and decrements the counter. */
+                continue;
+            }
+            st = expected; /* Lost the race: helper claimed it. */
+        }
+        if (st == RBIPC_HELP_IN_PROGRESS) {
+            /* A helper is mid-commit for this exact turn; wait for it to
+             * finish so the abort's ownership CAS can arbitrate cleanly. */
+            if (rbipc_waitfree_await_helper(help) != RBIPC_OK) {
+                return RBIPC_ERR_BUSY;
+            }
+        }
+    }
+    return RBIPC_OK;
+}
+
+/**
  * @brief Publishes an operation to the cooperative slow path and awaits bounded
  * completion.
  */

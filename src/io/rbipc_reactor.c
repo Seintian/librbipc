@@ -47,15 +47,28 @@ int rbipc_reactor_enable(rbipc_ring_t *RBIPC_RESTRICT ring,
     if (RBIPC_UNLIKELY(!ring || !out_fd)) {
         return RBIPC_ERR_INVAL;
     }
-    if (ring->event_fd >= 0) {
-        *out_fd = ring->event_fd;
+    int bound = atomic_load_explicit(&ring->event_fd, memory_order_relaxed);
+    if (bound >= 0) {
+        *out_fd = bound;
         return RBIPC_OK;
     }
     int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (RBIPC_UNLIKELY(fd < 0)) {
         return RBIPC_ERR_SYS;
     }
-    ring->event_fd = fd;
+    /* M-g: install with CAS so concurrent first-time enablers cannot leak
+     * descriptors — the loser closes its own fd and reports the winner's.
+     * (Enable racing disable on the same handle remains unsupported, as
+     * before: handle configuration is single-threaded by contract.) */
+    int expected = -1;
+    if (!atomic_compare_exchange_strong_explicit(&ring->event_fd, &expected, fd,
+                                                 memory_order_release,
+                                                 memory_order_relaxed)) {
+        close(fd);
+        *out_fd = expected;
+        return RBIPC_OK;
+    }
+    ring->owns_eventfd = true;
     ring->owns_eventfd = true;
     if (ring->hdr) {
         atomic_fetch_add_explicit(&ring->hdr->eventfd_waiters, 1,
@@ -73,7 +86,8 @@ int rbipc_reactor_enable(rbipc_ring_t *RBIPC_RESTRICT ring,
  *          untouched so callers can assign the replacement value.
  */
 static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
-    if (ring->event_fd < 0) {
+    int bound = atomic_load_explicit(&ring->event_fd, memory_order_relaxed);
+    if (bound < 0) {
         return;
     }
     if (ring->hdr) {
@@ -96,7 +110,7 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
         }
     }
     if (ring->owns_eventfd) {
-        close(ring->event_fd);
+        close(bound);
     }
 }
 
@@ -120,7 +134,7 @@ int rbipc_reactor_set_fd(rbipc_ring_t *RBIPC_RESTRICT ring, int event_fd) {
      * this handle created it.
      */
     rbipc_reactor_release_fd(ring);
-    ring->event_fd = event_fd;
+    atomic_store_explicit(&ring->event_fd, event_fd, memory_order_release);
     ring->owns_eventfd = false;
     if (ring->hdr) {
         atomic_fetch_add_explicit(&ring->hdr->eventfd_waiters, 1,
@@ -135,10 +149,10 @@ int rbipc_reactor_get_fd(const rbipc_ring_t *RBIPC_RESTRICT ring,
     if (RBIPC_UNLIKELY(!ring || !out_fd)) {
         return RBIPC_ERR_INVAL;
     }
-    if (ring->event_fd < 0) {
+    if (atomic_load_explicit(&ring->event_fd, memory_order_relaxed) < 0) {
         return RBIPC_ERR_NOTSUP;
     }
-    *out_fd = ring->event_fd;
+    *out_fd = atomic_load_explicit(&ring->event_fd, memory_order_relaxed);
     return RBIPC_OK;
 }
 
@@ -147,11 +161,13 @@ int rbipc_reactor_drain(const rbipc_ring_t *RBIPC_RESTRICT ring) {
     if (RBIPC_UNLIKELY(!ring)) {
         return RBIPC_ERR_INVAL;
     }
-    if (ring->event_fd < 0) {
+    if (atomic_load_explicit(&ring->event_fd, memory_order_relaxed) < 0) {
         return RBIPC_ERR_NOTSUP;
     }
     uint64_t val = 0;
-    ssize_t n = read(ring->event_fd, &val, sizeof(val));
+    ssize_t n =
+        read(atomic_load_explicit(&ring->event_fd, memory_order_relaxed), &val,
+             sizeof(val));
     int rc = RBIPC_OK;
     if (n < 0) {
         if (errno != EAGAIN && errno != EWOULDBLOCK) {
@@ -179,7 +195,7 @@ void rbipc_reactor_cleanup(rbipc_ring_t *ring) {
     if (!ring)
         return;
     rbipc_reactor_release_fd(ring);
-    ring->event_fd = -1;
+    atomic_store_explicit(&ring->event_fd, -1, memory_order_release);
     ring->owns_eventfd = false;
 }
 

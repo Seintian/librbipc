@@ -35,6 +35,17 @@ static void test_isolated_ring_lifecycle(void) {
     uint32_t flags = RBIPC_ROLE_PRODUCER | RBIPC_ROLE_CONSUMER |
                      RBIPC_FLAG_ISOLATED | RBIPC_SHM_ANON;
     int rc = rbipc_create_ex(nullptr, 32, 128, flags, 0, &ring);
+    if (!rbipc_mpk_available()) {
+        /* M-q fail-closed contract: on hosts without PKU (or with pkey
+         * exhaustion) an ISOLATED request must fail with RBIPC_ERR_NOTSUP —
+         * the library must never silently downgrade a requested isolation
+         * guarantee to a no-op. */
+        assert(rc == RBIPC_ERR_NOTSUP);
+        assert(ring == nullptr);
+        printf("  [skip] PKU unavailable: ISOLATED fails closed with "
+               "RBIPC_ERR_NOTSUP (verified)\n");
+        return;
+    }
     assert(rc == RBIPC_OK);
     assert(ring != nullptr);
     assert(rbipc_ring_is_isolated(ring) == true);

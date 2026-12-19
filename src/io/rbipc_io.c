@@ -238,10 +238,11 @@ RBIPC_INLINE uint32_t rbipc_io_spin_wait_ready(const rbipc_shm_header_t *hdr,
 RBIPC_INLINE bool rbipc_io_hardware_wait(const rbipc_ring_t *ring,
                                          const RBIPC_ATOMIC(uint64_t) * addr,
                                          rbipc_spin_pred_t pred, void *ctx) {
-    if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
-                 (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
+    if (ring && ((rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) ||
+                 (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_HW_MONITOR))) {
         if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-            bool is_adapt = (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+            bool is_adapt =
+                (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) != 0U;
             uint32_t substate = is_adapt ? 1U : 0U;
             uint64_t hw_timeout = is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
                                            : RBIPC_HW_WAIT_TIMEOUT_NS;
@@ -287,7 +288,7 @@ static int rbipc_io_handle_write_backoff(
     };
 
     /* Phase 1: Micro-spin if adaptive wait policy is configured */
-    if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+    if (ring && (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
         if (rbipc_io_spin_wait_vacant(hdr, seq_ptr, t_ticket,
                                       ring->is_packed)) {
             *t = atomic_load_explicit(&hdr->write_ticket, memory_order_relaxed);
@@ -372,7 +373,7 @@ static int rbipc_io_handle_read_backoff_ex(
     };
 
     /* Phase 1: Micro-spin if adaptive wait policy is configured */
-    if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+    if (ring && (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
         uint32_t spins =
             rbipc_io_spin_wait_ready(hdr, seq_ptr, t, ring->is_packed);
         if (spins > 0U) {
@@ -584,7 +585,8 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                 if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
                     return rc;
                 }
-                if (cap >= 4U && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+                if (cap >= 4U &&
+                    (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
                     rbipc_sync_spin_pause(rbipc_sync_spin_count());
                     shadow->cached_read_ticket = atomic_load_explicit(
                         &hdr->read_ticket, memory_order_relaxed);
@@ -762,6 +764,18 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
          * the reader hot path; encode poison via sentinel length UINT32_MAX
          * (> cached_slot_size), which rbipc_io_complete_read_acquisition() and
          * rbipc_batch_populate_acquired() detect with zero extra branches. */
+        /* M-d: the sentinel length is stored BEFORE the ownership CAS, so a
+         * helper concurrently completing this exact write turn (wait-free
+         * help engine) would end up with its committed payload length
+         * corrupted by our blind store. Neutralize any pending/claimed WRITE
+         * help request for this ticket first; if one is still in flight after
+         * the bounded wait, refuse to touch the slot. */
+        if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+            int help_rc = rbipc_waitfree_cancel_write_help(ring, ticket);
+            if (RBIPC_UNLIKELY(help_rc != RBIPC_OK)) {
+                return RBIPC_ERR_BUSY;
+            }
+        }
         RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
         uint64_t expected = ticket;
         if (atomic_load_explicit(seq_ptr, memory_order_acquire) == expected) {
@@ -936,7 +950,7 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                  * uncontended. Ping-pong and idle wakeups never trigger this
                  * path (0 ns latency overhead). */
                 if (short_chase && ring->cached_capacity >= 4U &&
-                    (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+                    (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
                     if (++shadow->read_chase_streak >= 2U) {
                         shadow->read_chase_streak = 0U;
                         rbipc_sync_spin_pause(rbipc_sync_spin_count());

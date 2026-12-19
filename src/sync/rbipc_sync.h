@@ -50,6 +50,12 @@ RBIPC_INLINE void rbipc_sync_spin_pause(uint32_t count) {
 }
 
 #define RBIPC_FUTEX_PERIOD_NS 20000000ULL
+/* M-c/M-n design note: the 20 ms futex-wake quantum is a bounded-by-design
+ * lost-wakeup recovery bound, not a latency guarantee. Waiters that miss an
+ * edge (e.g. a peer on an older kernel without FUTEX_WAITV in a
+ * mixed-capability mix, or the legacy FUTEX_WAIT fallback during shutdown)
+ * re-scan the ring state at most one quantum later; no message can be lost,
+ * only the wake is delayed by up to RBIPC_FUTEX_PERIOD_NS. */
 
 /**
  * @def RBIPC_HW_WAIT_TIMEOUT_NS

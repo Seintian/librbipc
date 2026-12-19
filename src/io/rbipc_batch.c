@@ -870,7 +870,7 @@ retry_claim:
                         continue;
                     }
                 }
-                if (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) {
+                if (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) {
                     uint32_t spin_budget = rbipc_sync_spin_count();
                     for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                         rbipc_cpu_pause();
@@ -892,11 +892,11 @@ retry_claim:
                         continue;
                     }
                 }
-                if ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
-                    (ring->wait_policy & RBIPC_WAIT_HW_MONITOR)) {
+                if ((rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) ||
+                    (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_HW_MONITOR)) {
                     if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                        bool is_adapt =
-                            (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                        bool is_adapt = (rbipc_ring_wait_policy(ring) &
+                                         RBIPC_WAIT_ADAPTIVE) != 0U;
                         uint32_t substate = is_adapt ? 1U : 0U;
                         uint64_t hw_timeout =
                             is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
@@ -1020,7 +1020,7 @@ retry_claim:
                     continue;
                 }
             }
-            if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+            if (ring && (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
                 uint32_t spin_budget = rbipc_sync_spin_count();
                 for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                     rbipc_cpu_pause();
@@ -1036,11 +1036,12 @@ retry_claim:
             }
 
             /* Tier 1: Hardware-assisted monitor-wait (WAITPKG / WFET) */
-            if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
-                         (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
+            if (ring &&
+                ((rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) ||
+                 (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_HW_MONITOR))) {
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                    bool is_adapt =
-                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                    bool is_adapt = (rbipc_ring_wait_policy(ring) &
+                                     RBIPC_WAIT_ADAPTIVE) != 0U;
                     uint32_t substate = is_adapt ? 1U : 0U;
                     uint64_t hw_timeout =
                         is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS
@@ -1337,7 +1338,7 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
                     continue;
                 }
             }
-            if (ring && (ring->wait_policy & RBIPC_WAIT_ADAPTIVE)) {
+            if (ring && (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE)) {
                 uint32_t spin_budget = rbipc_sync_spin_count();
                 for (uint32_t spin = 0; spin < spin_budget; ++spin) {
                     rbipc_cpu_pause();
@@ -1354,11 +1355,12 @@ int rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             }
 
             /* Tier 1: Hardware-assisted monitor-wait (WAITPKG / WFET) */
-            if (ring && ((ring->wait_policy & RBIPC_WAIT_ADAPTIVE) ||
-                         (ring->wait_policy & RBIPC_WAIT_HW_MONITOR))) {
+            if (ring &&
+                ((rbipc_ring_wait_policy(ring) & RBIPC_WAIT_ADAPTIVE) ||
+                 (rbipc_ring_wait_policy(ring) & RBIPC_WAIT_HW_MONITOR))) {
                 if (rbipc_cpu_has_waitpkg() || rbipc_cpu_has_wfxt()) {
-                    bool is_adapt =
-                        (ring->wait_policy & RBIPC_WAIT_ADAPTIVE) != 0U;
+                    bool is_adapt = (rbipc_ring_wait_policy(ring) &
+                                     RBIPC_WAIT_ADAPTIVE) != 0U;
                     uint32_t substate = is_adapt ? 1U : 0U;
                     uint64_t hw_timeout =
                         is_adapt ? RBIPC_HW_WAIT_ADAPTIVE_TIMEOUT_NS

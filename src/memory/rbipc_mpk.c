@@ -111,6 +111,18 @@ int rbipc_mpk_init(rbipc_ring_t *ring) {
     }
 #endif
 
+    /* Fail closed (M-q): the caller explicitly requested RBIPC_FLAG_ISOLATED.
+     * Silently proceeding without a protection key would advertise an
+     * isolation guarantee the process does not actually have (every
+     * RBIPC_MPK_WRITE_SCOPE degrades to a no-op). If the platform cannot
+     * enforce isolation — no PKU hardware, musl without pkey support, key
+     * exhaustion, or pkey_mprotect failure — the create/attach fails with
+     * RBIPC_ERR_NOTSUP and the caller decides. */
+    if (RBIPC_UNLIKELY(ring->data_pkey < 0)) {
+        rbipc_mpk_destroy(ring);
+        return RBIPC_ERR_NOTSUP;
+    }
+
     /*
      * Permanently seal virtual memory mappings (Linux 6.10+ mseal).
      *

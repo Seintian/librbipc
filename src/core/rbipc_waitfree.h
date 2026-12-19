@@ -131,6 +131,17 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_waitfree_post_and_wait(
     rbipc_ring_t *ring, uint64_t ticket, uint32_t op, const void *buf,
     size_t len, uint64_t timeout_ns);
 
+/**
+ * @brief Neutralize pending WRITE help requests for a ticket before an abort
+ * mutates the slot (M-d). See rbipc_waitfree.c for the full protocol.
+ *
+ * @return RBIPC_OK when no helper can commit @p ticket anymore;
+ *         RBIPC_ERR_BUSY when a helper is still IN_PROGRESS (caller must not
+ *         touch the slot).
+ */
+RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_waitfree_cancel_write_help(
+    rbipc_ring_t *ring, uint64_t ticket);
+
 #ifdef __cplusplus
 }
 #endif

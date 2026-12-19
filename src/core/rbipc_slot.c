@@ -355,10 +355,15 @@ void rbipc_slot_mark_acquired(rbipc_slot_t *slot, pid_t pid,
                               uint64_t timestamp_ns) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return;
-    atomic_store_explicit(&slot->consumer_pid, (uint32_t)pid,
-                          memory_order_relaxed);
+    /* Publish the timestamp BEFORE the pid (M-m, release on the pid store):
+     * a lease auditor that observes consumer_pid > 0 must never be able to
+     * read a STALE acquire_timestamp_ns from the previous turn and revoke a
+     * just-acquired lease. The pid release-store pairs with the auditor's
+     * acquire-load of consumer_pid. */
     atomic_store_explicit(&slot->acquire_timestamp_ns, timestamp_ns,
                           memory_order_relaxed);
+    atomic_store_explicit(&slot->consumer_pid, (uint32_t)pid,
+                          memory_order_release);
 }
 
 /**
@@ -443,7 +448,7 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
         return false;
     }
     uint32_t cpid =
-        atomic_load_explicit(&slot->consumer_pid, memory_order_relaxed);
+        atomic_load_explicit(&slot->consumer_pid, memory_order_acquire);
     if (cpid > 0) {
         uint64_t acquired_ts = atomic_load_explicit(&slot->acquire_timestamp_ns,
                                                     memory_order_relaxed);

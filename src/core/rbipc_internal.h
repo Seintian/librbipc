@@ -65,11 +65,20 @@ struct rbipc_ring {
     uint32_t cached_capacity;      /**< Cached immutable ring slot capacity. */
     uint32_t cached_slot_size; /**< Cached immutable maximum slot payload size
                                   in bytes. */
-    uint32_t wait_policy;      /**< Wait and backoff synchronization policy
-                                  (RBIPC_WAIT_ADAPTIVE (default),
-                                  RBIPC_WAIT_ZERO_SPIN, or RBIPC_WAIT_HW_MONITOR). */
-    int event_fd; /**< Bound eventfd descriptor for epoll reactor integration
-                     (-1 if disabled). */
+    RBIPC_ATOMIC(uint32_t)
+    wait_policy; /**< Wait and backoff synchronization
+           policy (RBIPC_WAIT_ADAPTIVE (default),
+           RBIPC_WAIT_ZERO_SPIN, or RBIPC_WAIT_HW_MONITOR).
+           Atomic (M-f): rbipc_set_wait_policy may run
+           concurrently with waiters reading the policy
+           on other threads. */
+    RBIPC_ATOMIC(int)
+    event_fd;          /**< Bound eventfd descriptor for epoll reactor
+                            integration (-1 if disabled). Atomic (M-g):
+                            concurrent first-time rbipc_enable_eventfd
+                            calls race the create-and-install; the
+                            loser closes its descriptor instead of
+                            leaking it. */
     bool owns_eventfd; /**< True if this ring handle created the eventfd and
                           should close it on detach. */
     bool is_trusted;   /**< True if ring operates in Tier 2 trusted mode (pure
@@ -225,6 +234,15 @@ RBIPC_INLINE RBIPC_ATOMIC(uint64_t) *
     return RBIPC_UNLIKELY(ring->is_soa && ring->is_trusted)
                ? &ring->soa_seqs[idx]
                : &ring->slots[idx].sequence;
+}
+
+/**
+ * @brief Atomic read of the ring's wait policy (M-f): safe against concurrent
+ *        rbipc_set_wait_policy stores from other threads.
+ */
+RBIPC_INLINE uint32_t
+rbipc_ring_wait_policy(const rbipc_ring_t *RBIPC_RESTRICT ring) {
+    return atomic_load_explicit(&ring->wait_policy, memory_order_relaxed);
 }
 
 RBIPC_INLINE RBIPC_ATOMIC(uint32_t) *

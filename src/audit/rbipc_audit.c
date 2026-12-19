@@ -311,8 +311,11 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
 
     for (uint32_t i = 0; i < cap; ++i) {
         rbipc_slot_t *slot = &slots[i];
+        /* Acquire load pairs with mark_acquired's release store of
+         * consumer_pid (M-m): seeing the new pid guarantees the timestamp
+         * read below belongs to THIS turn, not the previous one. */
         uint32_t cpid =
-            atomic_load_explicit(&slot->consumer_pid, memory_order_relaxed);
+            atomic_load_explicit(&slot->consumer_pid, memory_order_acquire);
         if (cpid > 0) {
             uint64_t acquired_ts = atomic_load_explicit(
                 &slot->acquire_timestamp_ns, memory_order_relaxed);

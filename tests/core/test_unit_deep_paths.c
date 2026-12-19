@@ -751,6 +751,45 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
     }
 }
 
+static void test_stats_cached_capacity_publish_batch_guard(void) {
+    /* M-e: rbipc_get_stats must report the attach-time cached geometry, never
+     * the live shared header — an attached peer can rewrite hdr->capacity (CRC
+     * included) and must not be able to poison telemetry. */
+    rbipc_ring_t *r = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(8, 64, &r));
+    rbipc_stats_t st = RBIPC_ZERO_INIT;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_get_stats(r, &st));
+    TEST_ASSERT_EQUAL_UINT32(8U, st.capacity);
+    TEST_ASSERT_EQUAL_UINT32(64U, st.slot_size);
+    /* Simulate a hostile peer rewriting the live shared header. */
+    r->hdr->capacity = htole32(4096U);
+    r->hdr->slot_size = htole32(8192U);
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_get_stats(r, &st));
+    TEST_ASSERT_EQUAL_UINT32(8U, st.capacity);
+    TEST_ASSERT_EQUAL_UINT32(64U, st.slot_size);
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+
+    /* M-i: publish_batch with count > capacity must fail with INVAL up front
+     * (a batch spanning more than one revolution would overwrite its own
+     * committed turns); count == capacity must succeed. */
+    rbipc_ring_t *p = nullptr;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(4, 64, &p));
+    static const char m0[] = "msg0";
+    const void *bufs[5] = {m0, m0, m0, m0, m0};
+    uint32_t lens[5] = {4U, 4U, 4U, 4U, 4U};
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_batch(p, 5, bufs, lens));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_publish_batch(p, 4, bufs, lens));
+    /* M-h sanity (non-isolated variant): commit after reserve with an
+     * over-length payload is INVAL; the unresolved turn must then be
+     * aborted by the caller. */
+    void *sbuf = nullptr;
+    uint64_t stick = 0;
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_publish_reserve(p, 4, &sbuf, &stick));
+    TEST_ASSERT_RC(RBIPC_ERR_INVAL, rbipc_publish_commit(p, stick, 128U));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_publish_abort(p, stick));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(p));
+}
+
 int main(void) {
     RBIPC_TEST_BEGIN("test_unit_deep_paths");
     RUN_TEST(test_waitfree_post_and_help_write_and_read);
@@ -760,5 +799,6 @@ int main(void) {
     RUN_TEST(test_futex_eintr_signal_interruption);
     RUN_TEST(test_blocking_batch_vmem_mirror_hugetlb_and_slot_paths);
     RUN_TEST(test_simd_variants_reactor_audit_and_str_copy);
+    RUN_TEST(test_stats_cached_capacity_publish_batch_guard);
     RBIPC_TEST_END();
 }
