@@ -18,6 +18,7 @@
 #include <sys/eventfd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <sys/mman.h>
 
 #define REACTOR_RING_NAME "/test_reactor_ring"
 #define REACTOR_CAPACITY 64
@@ -189,6 +190,17 @@ static void test_reactor_external_eventfd_and_negative_paths(void) {
     assert(rbipc_enable_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_set_eventfd(nullptr, 3) == RBIPC_ERR_INVAL);
     assert(rbipc_set_eventfd(ring, -1) == RBIPC_ERR_INVAL);
+
+    /* Regression (BUG-10): only kernel eventfd objects may be bound — the
+     * reactor's signal path writes 8 bytes into the bound descriptor, so a
+     * non-eventfd fd (here: a memfd) must be rejected with RBIPC_ERR_INVAL
+     * instead of being corrupted on the first producer wakeup. */
+    int bogus = memfd_create("not-an-eventfd", 0);
+    assert(bogus >= 0);
+    assert(rbipc_set_eventfd(ring, bogus) == RBIPC_ERR_INVAL);
+    assert(rbipc_get_eventfd(ring, &fd) == RBIPC_ERR_NOTSUP && fd == -1);
+    close(bogus);
+
     assert(rbipc_get_eventfd(nullptr, &fd) == RBIPC_ERR_INVAL);
     assert(rbipc_get_eventfd(ring, nullptr) == RBIPC_ERR_INVAL);
     assert(rbipc_eventfd_drain(nullptr) == RBIPC_ERR_INVAL);

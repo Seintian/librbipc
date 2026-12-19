@@ -11,6 +11,7 @@
 #include "rbipc_ipc.h"
 #include "rbipc_internal.h"
 #include "rbipc_predicate.h"
+#include "rbipc_reactor.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -146,23 +147,6 @@ int rbipc_ipc_send_fd(int socket_fd, int fd_to_send) {
  * peer sends a memfd). Fails closed when `/proc` is unavailable or the
  * readlink does not match exactly.
  */
-static bool rbipc_ipc_fd_is_eventfd(int fd) {
-    static const char kEventfdTarget[] = "anon_inode:[eventfd]";
-    char path[32];
-    char target[64];
-    int n = snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
-    if (RBIPC_UNLIKELY(n < 0 || (size_t)n >= sizeof(path))) {
-        return false;
-    }
-    ssize_t r = readlink(path, target, sizeof(target) - 1);
-    if (RBIPC_UNLIKELY(r < 0)) {
-        return false;
-    }
-    target[r] = '\0';
-    return (size_t)r == sizeof(kEventfdTarget) - 1 &&
-           memcmp(target, kEventfdTarget, sizeof(kEventfdTarget) - 1) == 0;
-}
-
 /**
  * @brief Receive multiple file descriptors from a UNIX domain socket via
  * SCM_RIGHTS.
@@ -376,7 +360,7 @@ int rbipc_recv_fd_ex(int socket_fd, uint32_t role_flags,
      * hostile sender cannot point it at an arbitrary descriptor (e.g. a
      * memfd holding shared memory). */
     if (received_count > 1 && rbipc_is_valid_fd(received_fds[1]) &&
-        !rbipc_ipc_fd_is_eventfd(received_fds[1])) {
+        !rbipc_fd_is_eventfd(received_fds[1])) {
         close(received_fds[0]);
         close(received_fds[1]);
         return RBIPC_ERR_INVAL;

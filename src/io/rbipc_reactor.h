@@ -72,6 +72,19 @@ RBIPC_INTERNAL RBIPC_LEAF int rbipc_reactor_drain(
     const rbipc_ring_t *RBIPC_RESTRICT ring);
 
 /**
+ * @brief Evaluate whether a descriptor refers to a kernel eventfd object.
+ * @details Zero-trust type check via the readlink(2) target of
+ *          /proc/self/fd/N (anon_inode:[eventfd]); used before binding a
+ *          caller- or peer-supplied descriptor as a ring's eventfd so the
+ *          reactor's 8-byte signal writes can never land in an arbitrary
+ *          object (e.g. a memfd holding shared memory).
+ *
+ * @param[in] fd Descriptor to classify.
+ * @return true if the descriptor resolves to an eventfd anon_inode.
+ */
+RBIPC_NODISCARD RBIPC_INTERNAL bool rbipc_fd_is_eventfd(int fd);
+
+/**
  * @brief Dispatch an edge-coalesced readiness signal via the bound eventfd if
  *        reactor waiters are present and the dedicated ABI v3 NAPI latch
  *        (@c hdr->eventfd_signaled) is unarmed.

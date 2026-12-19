@@ -19,8 +19,27 @@
 #include "rbipc_reactor.h"
 
 #include <errno.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
+
+RBIPC_NODISCARD bool rbipc_fd_is_eventfd(int fd) {
+    static const char kEventfdTarget[] = "anon_inode:[eventfd]";
+    char path[32];
+    char target[64];
+    int n = snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
+    if (RBIPC_UNLIKELY(n < 0 || (size_t)n >= sizeof(path))) {
+        return false;
+    }
+    ssize_t r = readlink(path, target, sizeof(target) - 1);
+    if (RBIPC_UNLIKELY(r < 0)) {
+        return false;
+    }
+    target[r] = '\0';
+    return (size_t)r == sizeof(kEventfdTarget) - 1 &&
+           memcmp(target, kEventfdTarget, sizeof(kEventfdTarget) - 1) == 0;
+}
 
 RBIPC_LEAF
 int rbipc_reactor_enable(rbipc_ring_t *RBIPC_RESTRICT ring,
@@ -84,6 +103,13 @@ static void rbipc_reactor_release_fd(rbipc_ring_t *ring) {
 RBIPC_LEAF
 int rbipc_reactor_set_fd(rbipc_ring_t *RBIPC_RESTRICT ring, int event_fd) {
     if (RBIPC_UNLIKELY(!ring || event_fd < 0)) {
+        return RBIPC_ERR_INVAL;
+    }
+    /* Zero-trust type validation (BUG-10): the reactor's signal path writes
+     * 8 bytes into this descriptor, so it must be a kernel eventfd object —
+     * binding an arbitrary descriptor (e.g. a memfd holding shared memory)
+     * would corrupt it on the first producer wakeup. */
+    if (RBIPC_UNLIKELY(!rbipc_fd_is_eventfd(event_fd))) {
         return RBIPC_ERR_INVAL;
     }
     /*

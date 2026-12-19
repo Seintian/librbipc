@@ -2247,7 +2247,11 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_enable_eventfd(
  * @param[in]     event_fd Open eventfd descriptor (must be >= 0).
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL if ring is null or event_fd is negative.
+ * @retval RBIPC_ERR_INVAL if ring is null, event_fd is negative, or the
+ *         descriptor is not a kernel eventfd object. The reactor's signal
+ *         path writes 8 bytes into the bound descriptor, so binding any other
+ *         object (e.g. a memfd or pipe) is rejected instead of being corrupted
+ *         on the first producer wakeup.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_set_eventfd(
     rbipc_ring_t *RBIPC_RESTRICT ring, int event_fd);
