@@ -78,6 +78,11 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_reserve(
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if parameters are NULL or len exceeds slot capacity.
+ * @retval RBIPC_ERR_BUSY if the slot was overwrite-wrapped by a later
+ *         publisher while this reservation was stalled longer than the ring
+ *         capacity: the seqlock sequence word is owned by a newer turn, the
+ *         stale payload is discarded (never published), and the caller must
+ *         re-reserve to publish fresh data.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_commit(
     rbipc_ring_t *ring, uint64_t ticket, uint32_t len);
@@ -87,13 +92,19 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_commit(
  *
  * @details Transitions the reserved slot to @ref RBIPC_SLOT_POISONED, allowing
  * subscribers to safely bypass the abandoned ticket without blocking or
- * deadlocking.
+ * deadlocking. The abort is validated against the seqlock sequence word: if
+ * the slot was overwrite-wrapped by a later publisher while this reservation
+ * was stalled, the stale abort is discarded instead of regressing the
+ * sequence word.
  *
  * @param[in] ring   Ring buffer instance acting as the multicast topic.
  * @param[in] ticket Reservation ticket returned by @ref rbipc_publish_reserve.
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL.
+ * @retval RBIPC_ERR_BUSY if the slot was overwrite-wrapped by a later
+ *         publisher while this reservation was stalled longer than the ring
+ *         capacity (the newer turn owns the slot; nothing to abort).
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
                                                              uint64_t ticket);
@@ -116,6 +127,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if parameters are NULL, count is 0, or any length
  * exceeds slot capacity.
+ * @retval RBIPC_ERR_BUSY if one or more turns were overwrite-wrapped by a
+ * later publisher while the batch was in flight (those stale turns are
+ * discarded; the remaining turns are still published).
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_batch(
     rbipc_ring_t *ring, uint32_t count, const void *const *bufs,
@@ -171,6 +185,18 @@ RBIPC_API RBIPC_LEAF void rbipc_sub_destroy(rbipc_sub_t *sub);
  * @retval RBIPC_ERR_POISONED if the encountered slot was aborted/poisoned.
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
+ *
+ * @note Zero-copy validity window: the returned payload pointer aliases
+ * shared memory that a publisher may overwrite once @c capacity newer
+ * messages have been published. Copy or consume the payload before that
+ * window closes. On non-packed rings the state/length reads are
+ * seqlock-revalidated against the sequence word, so a returned record is
+ * never a mixed-generation tear.
+ * @note Crash recovery: if a publisher died holding the turn (between
+ * reserve and commit), the subscriber slow path heals the stalled turn —
+ * turns owned by a provably dead publisher (pidfd-audited) or stale holes
+ * older than the audit hole-heal grace are poisoned and reported as @ref
+ * RBIPC_ERR_POISONED instead of blocking forever.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll(rbipc_sub_t *sub,
                                                         const void **out_buf,
@@ -199,6 +225,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll(rbipc_sub_t *sub,
  * aborted/poisoned.
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
+ *
+ * @note The same zero-copy validity window, seqlock tear re-validation and
+ * dead-publisher crash recovery as @ref rbipc_sub_poll apply per slot.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll_batch(
     rbipc_sub_t *sub, uint32_t max_count, const void **out_bufs,
@@ -221,6 +250,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_poll_batch(
  * @retval RBIPC_ERR_POISONED if the encountered slot was aborted/poisoned.
  * @retval RBIPC_ERR_OVERFLOW if subscriber lag exceeded topic capacity (cursor
  * was clamped to oldest valid slot, notifying caller of dropped messages).
+ *
+ * @note The same zero-copy validity window, seqlock tear re-validation and
+ * dead-publisher crash recovery as @ref rbipc_sub_poll apply.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_sub_read(rbipc_sub_t *sub,
                                                         uint64_t timeout_ns,

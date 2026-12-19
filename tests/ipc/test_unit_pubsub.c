@@ -4,12 +4,17 @@
  */
 
 #include "rbipc.h"
+#include "rbipc_audit.h"
 #include "rbipc_cstd.h"
+#include "rbipc_internal.h"
+#include "rbipc_slot.h"
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/wait.h>
+#include <time.h>
 
 static void test_pubsub_basic_multicast(void) {
     rbipc_ring_t *ring = nullptr;
@@ -592,6 +597,142 @@ static void test_pubsub_wrap_abort_seqlock_and_soa(void) {
     rbipc_detach(ring);
 }
 
+static void test_pubsub_overtaken_commit_and_abort(void) {
+    /* Regression (BUG-8): a publisher stalled longer than the ring capacity
+     * is overtaken by later publishers that overwrite-wrap its slot; the
+     * stale commit/abort must fail closed (RBIPC_ERR_BUSY) via the CAS on
+     * the seqlock word instead of regressing it. */
+    for (int variant = 0; variant < 2; ++variant) {
+        rbipc_ring_t *ring = nullptr;
+        if (variant == 0) {
+            assert(rbipc_create(nullptr, 4, 128, &ring) == RBIPC_OK);
+        } else {
+            assert(rbipc_create_ex(nullptr, 4, 128, RBIPC_FLAG_PACKED, 0,
+                                   &ring) == RBIPC_OK);
+        }
+        rbipc_sub_t *sub = nullptr;
+        assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
+
+        void *wbuf = nullptr;
+        uint64_t stale_ticket = 0;
+        assert(rbipc_publish_reserve(ring, 32, &wbuf, &stale_ticket) ==
+               RBIPC_OK);
+        assert(stale_ticket == 0);
+
+        /* Five later publishers overwrite-wrap the stale reservation's slot
+         * (capacity 4: tickets 1..5; tickets 4 and 5 reuse idx 0 and 1). */
+        char msg[32];
+        for (int i = 1; i <= 5; ++i) {
+            snprintf(msg, sizeof(msg), "fresh-%d", i);
+            assert(rbipc_publish(ring, msg, (uint32_t)strlen(msg) + 1) ==
+                   RBIPC_OK);
+        }
+
+        /* Note: writing into wbuf after the wrap would corrupt the live
+         * payload that now aliases the slot (inherent zero-copy overtake
+         * hazard); the CAS guard is what prevents the seqlock regression. */
+        assert(rbipc_publish_commit(ring, stale_ticket, 14) == RBIPC_ERR_BUSY);
+        assert(rbipc_publish_abort(ring, stale_ticket) == RBIPC_ERR_BUSY);
+
+        /* The subscriber's history is untouched by the stale publisher: the
+         * lag clamp (head 6 - cap 4) drops seqs 0..1, then seqs 2..5 carry
+         * exactly the fresh payloads. */
+        const void *rbuf = nullptr;
+        uint32_t rlen = 0;
+        uint64_t rseq = 0;
+        assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_ERR_OVERFLOW);
+        for (int i = 2; i <= 5; ++i) {
+            snprintf(msg, sizeof(msg), "fresh-%d", i);
+            assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_OK);
+            assert(rseq == (uint64_t)i);
+            assert(strcmp((const char *)rbuf, msg) == 0);
+        }
+        assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_ERR_EMPTY);
+
+        rbipc_sub_destroy(sub);
+        rbipc_detach(ring);
+    }
+}
+
+static void test_pubsub_dead_publisher_recovery(void) {
+    /* Regression (BUG-7): a publisher that died between reserve and commit
+     * must not freeze subscribers forever — the subscriber slow path heals
+     * the turn via the pidfd-audited dead-producer recovery and reports it
+     * as RBIPC_ERR_POISONED. */
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 8, 128, &ring) == RBIPC_OK);
+
+    /* A provably dead pid (fork + exit + reap: pidfd_open reports ESRCH). */
+    pid_t dead = fork();
+    if (dead == 0) {
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(dead, &status, 0) == dead);
+
+    rbipc_sub_t *sub = nullptr;
+    assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
+
+    /* Simulate the death window: the publisher FAA-claimed turn 0 and marked
+     * it in-progress (RESERVING + producer_pid) but never committed. */
+    rbipc_slot_t *slot = &ring->slots[0];
+    rbipc_slot_mark_reserving(slot, dead);
+    atomic_store_explicit(&ring->hdr->write_ticket, 1, memory_order_release);
+
+    const void *rbuf = nullptr;
+    uint32_t rlen = 0;
+    uint64_t rseq = 0;
+    assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_ERR_POISONED);
+    assert(rseq == 0);
+
+    rbipc_sub_destroy(sub);
+    rbipc_detach(ring);
+}
+
+static void test_pubsub_stale_hole_grace_heal(void) {
+    /* Regression (BUG-7, stale-hole branch): a publisher that died between
+     * the ticket FAA and the in-progress mark leaves a slot whose word still
+     * carries a previous generation. After the audit hole-heal grace the
+     * subscriber poisons the hole (CAS-arbitrated on the seqlock word) and
+     * reports RBIPC_ERR_POISONED instead of blocking forever. */
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create(nullptr, 4, 128, &ring) == RBIPC_OK);
+    rbipc_sub_t *sub = nullptr;
+    assert(rbipc_sub_create(ring, &sub) == RBIPC_OK);
+
+    char msg[32];
+    for (int i = 0; i < 4; ++i) {
+        snprintf(msg, sizeof(msg), "gen-%d", i);
+        assert(rbipc_publish(ring, msg, (uint32_t)strlen(msg) + 1) == RBIPC_OK);
+    }
+    const void *rbuf = nullptr;
+    uint32_t rlen = 0;
+    uint64_t rseq = 0;
+    for (int i = 0; i < 4; ++i) {
+        assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_OK);
+        assert(rseq == (uint64_t)i);
+    }
+
+    /* Simulate the mid-window death on turn 4 (idx 0): the ticket was
+     * FAA-claimed (head 4 -> 5) but never marked; the slot still carries
+     * turn 0's committed word (1). */
+    atomic_store_explicit(&ring->hdr->write_ticket, 5, memory_order_release);
+
+    /* First slow poll records the hole; the grace has not elapsed yet. */
+    assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_ERR_EMPTY);
+
+    /* Sleep past the hole-heal grace, then the subscriber heals the hole. */
+    struct timespec ts = {
+        .tv_sec = 0,
+        .tv_nsec = (long)(RBIPC_TICKET_HOLE_GRACE_NS + 20000000ULL)};
+    nanosleep(&ts, nullptr);
+    assert(rbipc_sub_poll(sub, &rbuf, &rlen, &rseq) == RBIPC_ERR_POISONED);
+    assert(rseq == 4);
+
+    rbipc_sub_destroy(sub);
+    rbipc_detach(ring);
+}
+
 int main(void) {
     printf("[test_unit_pubsub] Running 1-to-N multicast publish-subscribe "
            "tests...\n");
@@ -604,6 +745,9 @@ int main(void) {
     test_pubsub_zero_copy_and_abort();
     test_pubsub_wait_policies();
     test_pubsub_wrap_abort_seqlock_and_soa();
+    test_pubsub_overtaken_commit_and_abort();
+    test_pubsub_dead_publisher_recovery();
+    test_pubsub_stale_hole_grace_heal();
     printf("[test_unit_pubsub] All tests passed successfully.\n");
     return 0;
 }

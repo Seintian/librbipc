@@ -16,6 +16,7 @@
 #endif
 
 #include "rbipc_arch.h"
+#include "rbipc_audit.h"
 #include "rbipc_cxl.h"
 #include "rbipc_internal.h"
 #include "rbipc_io.h"
@@ -32,6 +33,10 @@
 struct rbipc_sub {
     rbipc_ring_t *ring; /**< Attached ring buffer handle. */
     uint64_t cursor;    /**< Subscriber's independent topic read cursor. */
+    /* Ticket-hole heal tracking (BUG-7): first-seen timestamp of the stale
+     * in-progress hole at the subscriber's cursor, for the audit grace
+     * period before the subscriber poisons it. Zero = no hole being tracked. */
+    uint64_t hole_first_seen_ns;
 };
 
 /* ============================================================================
@@ -86,18 +91,37 @@ RBIPC_INLINE void rbipc_pubsub_cxl_flush_payload(const void *slot_ptr,
 /**
  * @brief Publish a committed or poisoned PubSub slot sequence, honoring
  *        packed, SoA (`soa_seqs`/`soa_lens`), and CXL modes.
+ *
+ * @details The publish is validated with a CAS from this reservation's
+ * in-progress sequence word (BUG-8): a publisher that stalled longer than the
+ * ring capacity is overtaken by later publishers that overwrite-wrap the
+ * slot; publishing blindly would regress the seqlock sequence word to a
+ * stale turn and break every subscriber's validation. On CAS failure the
+ * slot belongs to a newer turn and the stale reservation is discarded.
+ *
+ * @return true if the turn was published; false if the slot was overtaken by
+ * a later publisher while this reservation was in flight.
  */
-RBIPC_INLINE void rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
+RBIPC_INLINE bool rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
                                             rbipc_slot_t *slot, uint32_t idx,
                                             uint64_t ticket, uint32_t len,
                                             bool is_poisoned) {
     uint32_t state = is_poisoned ? RBIPC_SLOT_POISONED : RBIPC_SLOT_COMMITTED;
+    bool is_packed = ring->is_packed;
     uint64_t pub_word =
-        ring->is_packed
+        is_packed
             ? rbipc_slot_pack(ticket + 1ULL, is_poisoned ? 0U : len, state)
             : (ticket + 1ULL);
+    uint64_t in_prog =
+        is_packed ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_RESERVED) : ticket;
 
-    if (!ring->is_packed) {
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    uint64_t cur = atomic_load_explicit(seq_ptr, memory_order_acquire);
+    if (RBIPC_UNLIKELY(cur != in_prog)) {
+        /* Overtaken while stalled (common path: no stores at all). */
+        return false;
+    }
+    if (!is_packed) {
         atomic_store_explicit(rbipc_ring_len_ptr(ring, idx),
                               is_poisoned ? 0U : len, memory_order_relaxed);
     }
@@ -107,19 +131,30 @@ RBIPC_INLINE void rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
      * mark's RESERVED forever would pair a stale dead producer_pid with
      * state=RESERVED on later turns (false-poison window). */
     atomic_store_explicit(&slot->state, state, memory_order_relaxed);
-    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
-    atomic_store_explicit(seq_ptr, pub_word, memory_order_release);
+    /* The CAS is the publish linearization point: it arbitrates against an
+     * overtaking publisher's in-progress mark on the seqlock word (the
+     * pubsub arbiter), so a stale commit/abort can never regress the word.
+     * The release ordering publishes the len/state stores above. */
+    if (!atomic_compare_exchange_strong_explicit(seq_ptr, &cur, pub_word,
+                                                 memory_order_release,
+                                                 memory_order_acquire)) {
+        return false;
+    }
     if (RBIPC_UNLIKELY(ring->is_soa && !ring->is_trusted)) {
         atomic_store_explicit(&ring->soa_seqs[idx], pub_word,
                               memory_order_release);
     }
+    return true;
 }
 
 /**
  * @brief Atomically writes payload, commits slot state, and publishes sequence
  * turn.
+ *
+ * @return true if the turn was published; false if the slot was overtaken by
+ * a later publisher while this reservation was in flight (BUG-8 CAS guard).
  */
-static void rbipc_pubsub_commit_slot_payload(rbipc_ring_t *ring,
+static bool rbipc_pubsub_commit_slot_payload(rbipc_ring_t *ring,
                                              uint64_t ticket, const void *buf,
                                              uint32_t len) {
     uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
@@ -134,7 +169,107 @@ static void rbipc_pubsub_commit_slot_payload(rbipc_ring_t *ring,
         rbipc_clwb_fence();
     }
 
-    rbipc_pubsub_publish_slot(ring, slot, idx, ticket, len, false);
+    return rbipc_pubsub_publish_slot(ring, slot, idx, ticket, len, false);
+}
+
+/**
+ * @brief Subscriber slow-path crash recovery for a stalled turn (BUG-7).
+ *
+ * @details PubSub publishers never run the audit engine, so a publisher that
+ * dies between the write-ticket FAA and the commit freezes its turn:
+ * subscribers poll @c RBIPC_ERR_EMPTY forever. Invoked from the subscriber
+ * slow path (turn not ready while @c cursor < head), it heals the two death
+ * windows:
+ *
+ *  - <b>In-progress mark by a dead publisher</b> (word turn == cursor):
+ *    delegated to @c rbipc_audit_recover_dead_producer_ex, which poisons the
+ *    turn only when the owning pid is provably dead (pidfd-based, no grace
+ *    period — a live slow publisher is never disturbed).
+ *  - <b>Stale hole</b> (publisher died between the FAA and the in-progress
+ *    mark; the word still carries a previous generation's value): poisoned
+ *    after @ref RBIPC_TICKET_HOLE_GRACE_NS, arbitrated with a CAS on the
+ *    seqlock word itself (the pubsub arbiter) so a live publisher's blind
+ *    in-progress mark or commit can never be clobbered by a stale
+ *    observation.
+ *
+ * @param[in,out] ring   Ring buffer handle.
+ * @param[in,out] sub    Subscriber (owns the hole grace timestamp).
+ * @param[in,out] slot   Slot descriptor at the subscriber's cursor.
+ * @param[in]     idx    Slot index at the subscriber's cursor.
+ * @param[in]     seq    Observed sequence word of the stalled turn.
+ *
+ * @return true if the turn was healed (poisoned) and the caller should
+ *         re-evaluate it; false if the turn must keep waiting.
+ */
+static bool rbipc_pubsub_heal_stalled_turn(rbipc_ring_t *ring, rbipc_sub_t *sub,
+                                           rbipc_slot_t *slot, uint32_t idx,
+                                           uint64_t seq) {
+    bool is_packed = ring->is_packed;
+    uint64_t turn = is_packed ? rbipc_slot_unpack_seq(seq) : seq;
+    uint64_t masked_cursor =
+        is_packed ? (sub->cursor & RBIPC_PACKED_SEQ_TURN_MASK) : sub->cursor;
+
+    if (turn == masked_cursor) {
+        /* In-progress mark: recover only when the owning publisher is dead. */
+        return rbipc_audit_recover_dead_producer_ex(
+            ring->hdr, slot, sub->cursor,
+            (ring->is_soa && !ring->is_trusted) ? &ring->soa_seqs[idx]
+                                                : nullptr);
+    }
+    if (turn == rbipc_slot_ticket_masked(sub->cursor + 1, is_packed)) {
+        return false; /* ready or poisoned — the ready path handles it */
+    }
+
+    /* Stale hole: the publisher died between the ticket FAA and the
+     * in-progress mark. Honor the audit hole-heal grace before poisoning so
+     * a publisher merely preempted inside that (few-instruction) window is
+     * not punished. */
+    uint64_t now = rbipc_clock_monotonic_ns();
+    if (sub->hole_first_seen_ns == 0) {
+        sub->hole_first_seen_ns = now;
+        return false;
+    }
+    if (now - sub->hole_first_seen_ns < RBIPC_TICKET_HOLE_GRACE_NS) {
+        return false;
+    }
+    sub->hole_first_seen_ns = 0;
+
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    uint64_t poisoned_word =
+        is_packed ? rbipc_slot_pack(masked_cursor + 1, 0, RBIPC_SLOT_POISONED)
+                  : (sub->cursor + 1ULL);
+    if (is_packed) {
+        uint64_t expected = seq;
+        if (!atomic_compare_exchange_strong_explicit(
+                seq_ptr, &expected, poisoned_word, memory_order_release,
+                memory_order_acquire)) {
+            return false;
+        }
+    } else {
+        /* Tier-1 state first: a not-ready word never reads state, so the
+         * transient (state=POISONED, stale word) window is invisible; the
+         * word CAS then publishes the skip atomically. A concurrent live
+         * publisher's blind mark overwrites both afterwards (self-healing). */
+        atomic_store_explicit(&slot->state, RBIPC_SLOT_POISONED,
+                              memory_order_relaxed);
+        uint64_t expected = seq;
+        if (!atomic_compare_exchange_strong_explicit(
+                seq_ptr, &expected, poisoned_word, memory_order_release,
+                memory_order_acquire)) {
+            return false;
+        }
+    }
+    if (RBIPC_UNLIKELY(ring->is_soa && !ring->is_trusted)) {
+        atomic_store_explicit(&ring->soa_seqs[idx], poisoned_word,
+                              memory_order_release);
+    }
+    atomic_fetch_add_explicit(&ring->hdr->poisoned_slots_count, 1,
+                              memory_order_relaxed);
+    atomic_fetch_add_explicit(&ring->hdr->ticket_holes_healed, 1,
+                              memory_order_relaxed);
+    rbipc_thread_fence(memory_order_seq_cst);
+    rbipc_sync_wake_all(&ring->hdr->futex_seq, &ring->hdr->futex_waiters);
+    return true;
 }
 
 /**
@@ -238,7 +373,17 @@ int rbipc_publish_commit(rbipc_ring_t *ring, uint64_t ticket, uint32_t len) {
                                        len);
         rbipc_clwb_fence();
     }
-    rbipc_pubsub_publish_slot(ring, slot, idx, ticket, len, false);
+    if (RBIPC_UNLIKELY(
+            !rbipc_pubsub_publish_slot(ring, slot, idx, ticket, len, false))) {
+        /* The slot was overwrite-wrapped by a later publisher while this
+         * reservation was stalled (BUG-8): the stale turn is discarded
+         * instead of regressing the seqlock word. Restore the MPK write-deny
+         * latch before reporting. */
+        if (RBIPC_UNLIKELY(ring->is_isolated)) {
+            rbipc_mpk_deny_write(ring);
+        }
+        return RBIPC_ERR_BUSY;
+    }
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         if (ring->is_soa && ring->is_trusted && !ring->is_packed) {
             rbipc_clwb(&ring->soa_lens[idx]);
@@ -270,9 +415,17 @@ int rbipc_publish_abort(rbipc_ring_t *ring, uint64_t ticket) {
 
     /* PubSub subscribers never advance slot->sequence via read_release, so
      * after wrap-around slot->sequence holds (ticket - cap + 1) or ticket
-     * (marked in-progress by publish_reserve). Unconditionally publish the
-     * poisoned turn so waiting subscribers never deadlock. */
-    rbipc_pubsub_publish_slot(ring, slot, idx, ticket, 0, true);
+     * (marked in-progress by publish_reserve). Publish the poisoned turn so
+     * waiting subscribers never deadlock — but only if this reservation
+     * still owns the slot (BUG-8 CAS guard): an overtaken stale abort must
+     * not regress the seqlock word. */
+    if (RBIPC_UNLIKELY(
+            !rbipc_pubsub_publish_slot(ring, slot, idx, ticket, 0, true))) {
+        if (RBIPC_UNLIKELY(ring->is_isolated)) {
+            rbipc_mpk_deny_write(ring);
+        }
+        return RBIPC_ERR_BUSY;
+    }
     if (RBIPC_UNLIKELY(ring->is_cxl)) {
         rbipc_clwb(rbipc_ring_seq_ptr(ring, idx));
         if (ring->is_soa && !ring->is_trusted) {
@@ -323,10 +476,16 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
     uint64_t base_ticket = atomic_fetch_add_explicit(
         &hdr->write_ticket, (uint64_t)count, memory_order_relaxed);
 
+    bool all_published = true;
     RBIPC_MPK_WRITE_SCOPE (ring) {
         for (uint32_t i = 0; i < count; ++i) {
-            rbipc_pubsub_commit_slot_payload(ring, base_ticket + (uint64_t)i,
-                                             bufs[i], lens[i]);
+            if (!rbipc_pubsub_commit_slot_payload(
+                    ring, base_ticket + (uint64_t)i, bufs[i], lens[i])) {
+                /* This turn was overwrite-wrapped by a later publisher while
+                 * the batch was in flight (BUG-8 CAS guard); keep publishing
+                 * the remaining turns and report the loss. */
+                all_published = false;
+            }
         }
         if (RBIPC_UNLIKELY(ring->is_cxl)) {
             for (uint32_t i = 0; i < count; ++i) {
@@ -347,7 +506,7 @@ int rbipc_publish_batch(rbipc_ring_t *ring, uint32_t count,
 
     rbipc_pubsub_signal_waiters(hdr, ring);
 
-    return RBIPC_OK;
+    return all_published ? RBIPC_OK : RBIPC_ERR_BUSY;
 }
 
 /* ============================================================================
@@ -366,6 +525,7 @@ int rbipc_sub_create_ex(rbipc_ring_t *ring, bool from_oldest,
         return RBIPC_ERR_NOMEM;
     }
     sub->ring = ring;
+    sub->hole_first_seen_ns = 0;
 
     uint64_t head =
         atomic_load_explicit(&ring->hdr->write_ticket, memory_order_acquire);
@@ -416,15 +576,38 @@ int rbipc_sub_poll(rbipc_sub_t *sub, const void **out_buf, uint32_t *out_len,
     }
 
     uint32_t idx = rbipc_ring_slot_idx(ring, sub->cursor);
-    const rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
-    uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
-                                        memory_order_acquire);
+    rbipc_slot_t *slot = &RBIPC_SLOTS(ring)[idx];
+    RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+    uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
 
-    if (RBIPC_LIKELY(
-            rbipc_slot_is_ready_any(seq, sub->cursor, ring->is_packed))) {
+    if (RBIPC_UNLIKELY(
+            !rbipc_slot_is_ready_any(seq, sub->cursor, ring->is_packed))) {
+        if (RBIPC_UNLIKELY(sub->cursor < head) &&
+            rbipc_pubsub_heal_stalled_turn(ring, sub, slot, idx, seq)) {
+            /* Healed (dead publisher): re-evaluate the turn once. */
+            seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
+        }
+        if (!rbipc_slot_is_ready_any(seq, sub->cursor, ring->is_packed)) {
+            return RBIPC_ERR_EMPTY;
+        }
+    }
+
+    {
         uint32_t state = 0;
         uint32_t len = 0;
         rbipc_sub_slot_state_and_len(ring, slot, idx, seq, &state, &len);
+        if (RBIPC_UNLIKELY(!ring->is_packed)) {
+            /* BUG-9 seqlock re-validation: on non-packed rings state/len live
+             * in separate words, so an overwrite-wrap that raced between the
+             * sequence load and the state/len loads would deliver a
+             * mixed-generation record. Re-load the sequence word and require
+             * it to be unchanged (packed rings derive state/len from the
+             * sequence word itself and cannot tear). */
+            uint64_t seq2 = atomic_load_explicit(seq_ptr, memory_order_acquire);
+            if (RBIPC_UNLIKELY(seq2 != seq)) {
+                return RBIPC_ERR_EMPTY;
+            }
+        }
         if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
             *out_seq = sub->cursor;
             sub->cursor++;
@@ -444,8 +627,6 @@ int rbipc_sub_poll(rbipc_sub_t *sub, const void **out_buf, uint32_t *out_len,
         sub->cursor++;
         return RBIPC_OK;
     }
-
-    return RBIPC_ERR_EMPTY;
 }
 
 RBIPC_LEAF
@@ -478,16 +659,30 @@ int rbipc_sub_poll_batch(rbipc_sub_t *sub, uint32_t max_count,
     while (count < max_count && sub->cursor < head) {
         uint64_t cur = sub->cursor;
         uint32_t idx = rbipc_ring_slot_idx(ring, cur);
-        const rbipc_slot_t *slot = &slots[idx];
-        uint64_t seq = atomic_load_explicit(rbipc_ring_seq_ptr(ring, idx),
-                                            memory_order_acquire);
+        rbipc_slot_t *slot = (rbipc_slot_t *)&slots[idx];
+        RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
+        uint64_t seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
         if (!rbipc_slot_is_ready_any(seq, cur, ring->is_packed)) {
-            break;
+            if (RBIPC_UNLIKELY(cur < head) &&
+                rbipc_pubsub_heal_stalled_turn(ring, sub, slot, idx, seq)) {
+                /* Healed (dead publisher): re-evaluate the turn once. */
+                seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
+            }
+            if (!rbipc_slot_is_ready_any(seq, cur, ring->is_packed)) {
+                break;
+            }
         }
 
         uint32_t state = 0;
         uint32_t len = 0;
         rbipc_sub_slot_state_and_len(ring, slot, idx, seq, &state, &len);
+        if (RBIPC_UNLIKELY(!ring->is_packed)) {
+            /* BUG-9 seqlock re-validation (see rbipc_sub_poll). */
+            uint64_t seq2 = atomic_load_explicit(seq_ptr, memory_order_acquire);
+            if (RBIPC_UNLIKELY(seq2 != seq)) {
+                break;
+            }
+        }
         if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED)) {
             if (count > 0) {
                 break;
