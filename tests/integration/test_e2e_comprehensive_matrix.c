@@ -307,26 +307,42 @@ static void *mpmc_cons_worker(void *arg) {
                 RBIPC_OK) {
                 return nullptr;
             }
+            uint32_t valid = 0;
             for (uint32_t i = 0; i < got; ++i) {
+                tickets[i] = rov[i].ticket;
+                if (rov[i].buf == nullptr) {
+                    /* Poisoned turn (audit recovery): per the
+                     * rbipc_read_acquire_batch contract buf is null and the
+                     * entry carries no message; release the ticket and skip
+                     * it. The producer re-delivers the message on a fresh
+                     * turn. */
+                    continue;
+                }
                 uint64_t val = 0;
                 memcpy(&val, rov[i].buf, sizeof(val));
                 sum += val;
-                tickets[i] = rov[i].ticket;
+                ++valid;
             }
             if (rbipc_read_release_batch(ctx->ring, got, tickets) != RBIPC_OK) {
                 return nullptr;
             }
-            recvd += got;
+            recvd += valid;
         }
     } else {
-        for (uint32_t i = 0; i < ctx->count; ++i) {
+        for (uint32_t i = 0; i < ctx->count;) {
             uint64_t val = 0;
             uint32_t len = 0;
-            if (rbipc_read(ctx->ring, &val, (uint32_t)sizeof(val), &len) !=
-                RBIPC_OK) {
+            int rc = rbipc_read(ctx->ring, &val, (uint32_t)sizeof(val), &len);
+            if (rc == RBIPC_ERR_POISONED) {
+                /* Poisoned turn (audit recovery): the library released the
+                 * ticket; the producer re-delivers on a fresh turn. */
+                continue;
+            }
+            if (rc != RBIPC_OK) {
                 return nullptr;
             }
             sum += val;
+            ++i;
         }
     }
     ctx->checksum = sum;

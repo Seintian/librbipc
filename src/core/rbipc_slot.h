@@ -78,6 +78,65 @@ RBIPC_INLINE uint64_t rbipc_slot_unpack_seq(uint64_t packed) {
 }
 
 /**
+ * @brief Evaluate whether a claimed turn's descriptor word still advertises
+ * the turn as writable-unclaimed by its owning producer.
+ *
+ * @details A claimed-but-unmarked turn can be stolen while its producer is
+ * preempted: the ticket-hole healer poisons it and the consumer that skips it
+ * releases the slot, moving the descriptor word past this generation (a
+ * wait-free helper's empty commit has the same effect). The word only moves
+ * forward, so the turn can never be written again; consumers skip it via the
+ * poison. Producers must detect this and exclude the turn from the
+ * reservation instead of waiting for a vacancy that will never return.
+ *
+ * @param[in] word      Descriptor word loaded from the turn's slot at the
+ *                      scan-consistent location (SoA sequence entry in SoA
+ *                      layout, slot sequence word otherwise).
+ * @param[in] ticket    Claimed turn number.
+ * @param[in] is_packed True for the packed 64-bit descriptor layout.
+ * @return true if @p word still advertises @p ticket as writable-unclaimed
+ *         (split layout: word == ticket; packed layout: word ==
+ *         pack(ticket, 0, EMPTY)).
+ */
+RBIPC_INLINE RBIPC_CONST bool rbipc_slot_turn_writable(uint64_t word,
+                                                       uint64_t ticket,
+                                                       bool is_packed) {
+    return word ==
+           (is_packed ? rbipc_slot_pack(ticket, 0U, RBIPC_SLOT_EMPTY) : ticket);
+}
+
+/**
+ * @brief Evaluate whether a claimed turn was stolen from its producer.
+ *
+ * @details Complement of @ref rbipc_slot_turn_writable for contexts where the
+ * turn's slot may legitimately still be held by the previous generation
+ * (producer blocking waits): a descriptor word whose turn field is strictly
+ * AHEAD of the claimed ticket means the turn was completed by someone else
+ * (ticket-hole healer poison + consumer skip-release, or a wait-free helper's
+ * empty commit) and can never be written by this producer. A word BEHIND the
+ * ticket is not stolen: the previous generation is still being consumed and
+ * the producer must keep waiting for the vacancy.
+ *
+ * @param[in] word      Descriptor word loaded from the turn's slot at the
+ *                      scan-consistent location (SoA sequence entry in SoA
+ *                      layout, slot sequence word otherwise).
+ * @param[in] ticket    Claimed turn number.
+ * @param[in] is_packed True for the packed 64-bit descriptor layout.
+ * @return true if the word's turn field is ahead of @p ticket (wrapped
+ *         comparison; ahead distance must stay below 2^47 turns).
+ */
+RBIPC_INLINE RBIPC_CONST bool rbipc_slot_turn_stolen(uint64_t word,
+                                                     uint64_t ticket,
+                                                     bool is_packed) {
+    if (!is_packed) {
+        return (int64_t)(word - ticket) > 0;
+    }
+    uint64_t turn = word >> RBIPC_PACKED_SEQ_SHIFT;
+    uint64_t masked = ticket & RBIPC_PACKED_SEQ_TURN_MASK;
+    return (int64_t)((turn - masked) << RBIPC_PACKED_SEQ_SHIFT) > 0;
+}
+
+/**
  * @brief Extract the 12-bit payload length (0 to 4,095 bytes) from a 64-bit
  * packed descriptor.
  */
@@ -93,12 +152,35 @@ RBIPC_INLINE uint32_t rbipc_slot_unpack_state(uint64_t packed) {
     return (uint32_t)(packed & RBIPC_PACKED_STATE_MASK);
 }
 
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_commit_packed(rbipc_slot_t *slot,
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_commit_packed(rbipc_slot_t *slot,
                                                         uint64_t ticket,
                                                         uint32_t len);
 
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_poison_packed(rbipc_slot_t *slot,
                                                         uint64_t ticket);
+
+/**
+ * @brief Packed-layout variant of rbipc_slot_poison_ex().
+ *
+ * @details With @p unclaimed_only set, the claim is arbitrated on the Tier-1
+ * state field first (EMPTY -> POISONED CAS, the same domain as the packed
+ * mark) because a marked-but-uncommitted packed turn still reads
+ * pack(ticket, 0, EMPTY) in the packed word — the word alone cannot
+ * distinguish claimed from unclaimed. If a packed producer wins the word CAS
+ * concurrently (the packed commit does not consult the Tier-1 state field),
+ * the producer owns the turn and the state field is restored.
+ *
+ * @param[in,out] slot            Direct pointer to slot descriptor.
+ * @param[in]     ticket          Reserving ticket number.
+ * @param[in]     unclaimed_only  Only poison turns never marked RESERVED.
+ *
+ * @return true if slot was successfully transitioned to POISONED; false if
+ * already committed/released or (with @p unclaimed_only) claimed by a
+ * producer.
+ */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_poison_packed_ex(rbipc_slot_t *slot,
+                                                           uint64_t ticket,
+                                                           bool unclaimed_only);
 
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_release_packed(rbipc_slot_t *slot,
                                                          uint64_t ticket,
@@ -133,31 +215,47 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_mark_reserving(rbipc_slot_t *slot,
                                                          pid_t pid);
 
 /**
- * @brief Atomically transition a slot descriptor to RESERVED state.
+ * @brief Atomically transition a slot descriptor from EMPTY to RESERVED state.
  *
- * @details Sets the producer PID and stores @ref RBIPC_SLOT_RESERVED with
- * relaxed ordering.
+ * @details Stores the producer PID and CASes @ref RBIPC_SLOT_EMPTY to
+ * @ref RBIPC_SLOT_RESERVED with release ordering. The CAS is the ownership
+ * linearization point against the ticket-hole healer
+ * (@ref rbipc_audit_check_and_heal_ticket_hole_ex): if the healer poisoned
+ * the slot between the producer's
+ * write-ticket claim and this call (producer preempted longer than
+ * @ref RBIPC_TICKET_HOLE_GRACE_NS), the CAS fails and the caller must abort
+ * the reservation (the slot's sequence was already advanced to `ticket + 1`,
+ * so consumers skip the turn and the ring stays consistent).
  *
  * @param[in,out] slot Direct pointer to slot descriptor.
  * @param[in]     pid  Process identifier of reserving producer.
+ *
+ * @return true if the slot transitioned EMPTY->RESERVED, false if the slot
+ *         was poisoned or is otherwise not in the EMPTY state.
  */
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_mark_reserved(rbipc_slot_t *slot,
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_mark_reserved(rbipc_slot_t *slot,
                                                         pid_t pid);
 
 /**
  * @brief Atomically commit a written slot payload and publish it to waiting
  * consumers.
  *
- * @details Stores payload byte length with relaxed memory ordering, updates
- * slot state to
- * @ref RBIPC_SLOT_COMMITTED, and publishes `sequence = ticket + 1` with release
- * memory ordering.
+ * @details CASes slot state to @ref RBIPC_SLOT_COMMITTED (the commit
+ * linearization point against the audit poisoners), stores the payload byte
+ * length with relaxed ordering, and publishes `sequence = ticket + 1` with a
+ * release Compare-And-Swap on the sequence word — the second half of the
+ * ownership proof, which fails (rolling the state back) if the turn was
+ * poisoned, skipped, released, and recycled while the commit was in flight.
  *
  * @param[in,out] slot   Direct pointer to slot descriptor.
  * @param[in]     ticket Reserving ticket number.
  * @param[in]     len    Actual payload byte length written.
+ *
+ * @return true if the slot transitioned to COMMITTED and the sequence
+ *         was published, false if the slot was poisoned (caller must abort
+ *         the write; the turn is skipped by consumers).
  */
-RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_commit(rbipc_slot_t *slot,
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_commit(rbipc_slot_t *slot,
                                                  uint64_t ticket, uint32_t len);
 
 /**
@@ -175,6 +273,36 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_slot_commit(rbipc_slot_t *slot,
  */
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_poison(rbipc_slot_t *slot,
                                                  uint64_t ticket);
+
+/**
+ * @brief Transition a slot to POISONED, optionally restricted to unclaimed
+ * turns.
+ *
+ * @details With @p unclaimed_only set, the poison arbitrates in the same
+ * domain as rbipc_slot_mark_reserved(): a single EMPTY -> POISONED state CAS
+ * (non-packed) or state CAS followed by the packed word CAS (packed) makes
+ * the poisoner's decision atomic with a concurrent mark. This closes the
+ * ticket-hole healer's snapshot->poison TOCTOU: a producer that claims and
+ * marks a turn between the healer's unclaimed snapshot and the poison keeps
+ * ownership and commits normally (the "hole" self-heals). Without the
+ * restriction, a live producer's RESERVED turn can be stolen, its commit
+ * fails with RBIPC_ERR_BUSY, and callers that treat reserve/commit errors as
+ * fatal drop messages and strand consumers.
+ *
+ * @param[in,out] slot            Direct pointer to slot descriptor.
+ * @param[in]     ticket          Reserving ticket number.
+ * @param[in]     unclaimed_only  Only poison turns that were never marked
+ *                                RESERVED by a producer (ticket-hole healing);
+ *                                false also allows orphaned RESERVED/RESERVING
+ *                                turns (dead-producer recovery, owner abort).
+ *
+ * @return true if slot was successfully transitioned to POISONED; false if
+ * already committed/released or (with @p unclaimed_only) claimed by a
+ * producer.
+ */
+RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_poison_ex(rbipc_slot_t *slot,
+                                                    uint64_t ticket,
+                                                    bool unclaimed_only);
 
 /**
  * @brief Stamp slot with consumer ownership on acquisition.

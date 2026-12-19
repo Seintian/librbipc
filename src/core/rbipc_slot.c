@@ -89,23 +89,74 @@ void rbipc_slot_init_table(rbipc_slot_t *RBIPC_RESTRICT slots,
 }
 
 RBIPC_LEAF
-void rbipc_slot_commit_packed(rbipc_slot_t *slot, uint64_t ticket,
+bool rbipc_slot_commit_packed(rbipc_slot_t *slot, uint64_t ticket,
                               uint32_t len) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
-        return;
+        return false;
     /* In packed mode the slot state is encoded in the packed sequence word, so
      * there is no separate state store: the reader decodes it via
      * rbipc_slot_unpack_state(). Writing slot->state here would be a redundant
-     * cache-line store on the hot path. */
-    uint64_t packed = rbipc_slot_pack(ticket + 1, len, RBIPC_SLOT_COMMITTED);
-    atomic_store_explicit(&slot->sequence, packed, memory_order_release);
+     * cache-line store on the hot path.
+     *
+     * The sequence-word CAS is the commit linearization point: the packed
+     * poisoner (rbipc_slot_poison_packed) CASes the same word from
+     * pack(ticket, 0, EMPTY), so whoever wins owns the turn. The expected
+     * pre-commit word is deterministic pack(ticket, 0, EMPTY): the previous
+     * release normalized the len bits to 0 (rbipc_slot_release_packed), and
+     * the mark CAS (rbipc_slot_mark_reserved) already arbitrated the Tier-1
+     * state field against non-packed poisoners. On CAS failure the sequence
+     * was already advanced to ticket + 1 by the poisoner and consumers skip
+     * the turn; the caller must abort instead of publishing over the poison
+     * (a blind store here would corrupt a recycled slot with a backward
+     * sequence after the consumer skipped the turn). */
+    uint64_t expected = rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY);
+    uint64_t committed = rbipc_slot_pack(ticket + 1, len, RBIPC_SLOT_COMMITTED);
+    return atomic_compare_exchange_strong_explicit(
+        &slot->sequence, &expected, committed, memory_order_release,
+        memory_order_acquire);
 }
 
 RBIPC_LEAF
 bool rbipc_slot_poison_packed(rbipc_slot_t *slot, uint64_t ticket) {
+    return rbipc_slot_poison_packed_ex(slot, ticket, false);
+}
+
+RBIPC_LEAF
+bool rbipc_slot_poison_packed_ex(rbipc_slot_t *slot, uint64_t ticket,
+                                 bool unclaimed_only) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
     uint64_t t = ticket & RBIPC_PACKED_SEQ_TURN_MASK;
+    if (unclaimed_only) {
+        /* Arbitrate the claim on the Tier-1 state field (the same domain as
+         * rbipc_slot_mark_reserved): a marked-but-uncommitted packed turn
+         * still reads pack(t, 0, EMPTY) in the packed word, so the word
+         * alone cannot distinguish claimed from unclaimed and a word-only
+         * CAS would steal a live producer's turn between the healer's
+         * unclaimed snapshot and the poison. */
+        uint32_t expected_state = RBIPC_SLOT_EMPTY;
+        if (!atomic_compare_exchange_strong_explicit(
+                &slot->state, &expected_state, RBIPC_SLOT_POISONED,
+                memory_order_acquire, memory_order_relaxed)) {
+            return false;
+        }
+        uint64_t expected = rbipc_slot_pack(t, 0, RBIPC_SLOT_EMPTY);
+        if (atomic_compare_exchange_strong_explicit(
+                &slot->sequence, &expected,
+                rbipc_slot_pack(t + 1, 0, RBIPC_SLOT_POISONED),
+                memory_order_release, memory_order_acquire)) {
+            return true;
+        }
+        /* A packed producer won the word CAS concurrently (the packed commit
+         * arbitrates on the word and does not consult the Tier-1 state
+         * field): the producer owns the turn, restore the state field so the
+         * next audit fallback read is not misled. */
+        uint32_t poisoned_state = RBIPC_SLOT_POISONED;
+        (void)atomic_compare_exchange_strong_explicit(
+            &slot->state, &poisoned_state, RBIPC_SLOT_EMPTY,
+            memory_order_release, memory_order_relaxed);
+        return false;
+    }
     uint64_t cur = atomic_load_explicit(&slot->sequence, memory_order_acquire);
     while (true) {
         uint64_t seq = rbipc_slot_unpack_seq(cur);
@@ -156,31 +207,104 @@ void rbipc_slot_mark_reserving(rbipc_slot_t *slot, pid_t pid) {
 }
 
 RBIPC_LEAF
-void rbipc_slot_mark_reserved(rbipc_slot_t *slot, pid_t pid) {
+bool rbipc_slot_mark_reserved(rbipc_slot_t *slot, pid_t pid) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
-        return;
+        return false;
     atomic_store_explicit(&slot->producer_pid, (uint32_t)pid,
                           memory_order_relaxed);
-    atomic_store_explicit(&slot->state, RBIPC_SLOT_RESERVED,
-                          memory_order_release);
+    uint32_t expected = RBIPC_SLOT_EMPTY;
+    return atomic_compare_exchange_strong_explicit(
+        &slot->state, &expected, RBIPC_SLOT_RESERVED, memory_order_release,
+        memory_order_relaxed);
 }
 
 RBIPC_LEAF
-void rbipc_slot_commit(rbipc_slot_t *slot, uint64_t ticket, uint32_t len) {
+bool rbipc_slot_commit(rbipc_slot_t *slot, uint64_t ticket, uint32_t len) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
-        return;
+        return false;
+    /* The ->COMMITTED state CAS is the commit linearization point: the audit
+     * poisoners CAS EMPTY/RESERVED/RESERVING -> POISONED, so whoever wins the
+     * state CAS owns the turn. If the poisoner won, the sequence was already
+     * advanced to ticket + 1 and consumers skip this turn; the caller must
+     * abort instead of publishing over the poison. EMPTY is also accepted:
+     * the cooperative wait-free help path commits slots that were claimed via
+     * the write-ticket FAA but never marked reserved by a producer. */
+    uint32_t expected =
+        atomic_load_explicit(&slot->state, memory_order_acquire);
+    for (;;) {
+        /* Only EMPTY and RESERVED can transition to COMMITTED. POISONED (or
+         * any other value, e.g. a double commit on an already-COMMITTED
+         * slot) fails closed instead of spinning forever on a state that can
+         * never win the CAS. */
+        if (expected != RBIPC_SLOT_EMPTY && expected != RBIPC_SLOT_RESERVED) {
+            return false;
+        }
+        if (atomic_compare_exchange_strong_explicit(
+                &slot->state, &expected, RBIPC_SLOT_COMMITTED,
+                memory_order_acq_rel, memory_order_acquire)) {
+            break;
+        }
+        /* expected now holds the actual value; re-check for a concurrent
+         * poison before retrying. */
+    }
     atomic_store_explicit(&slot->len, len, memory_order_relaxed);
-    atomic_store_explicit(&slot->state, RBIPC_SLOT_COMMITTED,
-                          memory_order_relaxed);
-    atomic_store_explicit(&slot->sequence, ticket + 1, memory_order_release);
+    /* The sequence CAS completes the ownership proof: the state CAS alone
+     * cannot detect a turn that was poisoned, skipped by consumers, released,
+     * and recycled while this commit was in flight (the recycled slot is
+     * EMPTY again, so the state CAS would win and a blind store would then
+     * publish a backward sequence into the recycled turn). */
+    uint64_t expected_seq = ticket;
+    if (!atomic_compare_exchange_strong_explicit(
+            &slot->sequence, &expected_seq, ticket + 1, memory_order_release,
+            memory_order_relaxed)) {
+        uint32_t committed = RBIPC_SLOT_COMMITTED;
+        (void)atomic_compare_exchange_strong_explicit(
+            &slot->state, &committed, RBIPC_SLOT_EMPTY, memory_order_release,
+            memory_order_relaxed);
+        return false;
+    }
+    return true;
 }
 
 RBIPC_LEAF
 bool rbipc_slot_poison(rbipc_slot_t *slot, uint64_t ticket) {
+    return rbipc_slot_poison_ex(slot, ticket, false);
+}
+
+RBIPC_LEAF
+bool rbipc_slot_poison_ex(rbipc_slot_t *slot, uint64_t ticket,
+                          bool unclaimed_only) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
     uint64_t seq = atomic_load_explicit(&slot->sequence, memory_order_acquire);
     if (seq != ticket) {
+        return false;
+    }
+    if (unclaimed_only) {
+        /* Arbitrate in the same domain as rbipc_slot_mark_reserved(): a
+         * single EMPTY -> POISONED state CAS makes the poison atomic with a
+         * concurrent mark, so a producer that claims and marks the turn
+         * between the healer's unclaimed snapshot and this poison keeps
+         * ownership and commits normally. */
+        uint32_t expected_state = RBIPC_SLOT_EMPTY;
+        if (!atomic_compare_exchange_strong_explicit(
+                &slot->state, &expected_state, RBIPC_SLOT_POISONED,
+                memory_order_release, memory_order_relaxed)) {
+            return false;
+        }
+        uint64_t expected_seq = ticket;
+        if (atomic_compare_exchange_strong_explicit(
+                &slot->sequence, &expected_seq, ticket + 1,
+                memory_order_release, memory_order_relaxed)) {
+            return true;
+        }
+        /* The turn was released and recycled concurrently (sequence advanced
+         * to ticket + capacity); restore the state so a recycled turn is
+         * never left corrupted. */
+        uint32_t poisoned_state = RBIPC_SLOT_POISONED;
+        (void)atomic_compare_exchange_strong_explicit(
+            &slot->state, &poisoned_state, RBIPC_SLOT_EMPTY,
+            memory_order_release, memory_order_relaxed);
         return false;
     }
     uint32_t state = atomic_load_explicit(&slot->state, memory_order_acquire);

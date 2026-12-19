@@ -49,7 +49,13 @@ RBIPC_INLINE void rbipc_pubsub_mark_in_progress(rbipc_ring_t *ring,
                                                 uint32_t idx, uint64_t ticket) {
     atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
-    rbipc_slot_mark_reserved(slot, ring->cached_pid);
+    /* Blind RESERVED mark: pubsub correctness is anchored in the seqlock
+     * sequence word (the in-progress store below), not in the Tier-1 state
+     * field - subscribers overwrite-wrap slots whose state is COMMITTED from
+     * the previous turn, and the publisher is the single writer per ticket
+     * turn. rbipc_slot_mark_reserving (not the CAS-based mark_reserved) is
+     * required here. */
+    rbipc_slot_mark_reserving(slot, ring->cached_pid);
 
     uint64_t in_prog = ring->is_packed
                            ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_RESERVED)

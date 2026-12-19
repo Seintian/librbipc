@@ -100,14 +100,13 @@ RBIPC_INLINE void rbipc_audit_sync_soa_and_cxl(rbipc_shm_header_t *hdr,
     }
 }
 
-RBIPC_INLINE bool rbipc_audit_poison_slot(rbipc_shm_header_t *hdr,
-                                          rbipc_slot_t *slot,
-                                          RBIPC_ATOMIC(uint64_t) * soa_seq,
-                                          uint64_t ticket, bool is_packed,
-                                          RBIPC_ATOMIC(uint64_t) *
-                                              recovery_counter) {
-    bool poisoned = is_packed ? rbipc_slot_poison_packed(slot, ticket)
-                              : rbipc_slot_poison(slot, ticket);
+RBIPC_INLINE bool rbipc_audit_poison_slot(
+    rbipc_shm_header_t *hdr, rbipc_slot_t *slot,
+    RBIPC_ATOMIC(uint64_t) * soa_seq, uint64_t ticket, bool is_packed,
+    bool unclaimed_only, RBIPC_ATOMIC(uint64_t) * recovery_counter) {
+    bool poisoned =
+        is_packed ? rbipc_slot_poison_packed_ex(slot, ticket, unclaimed_only)
+                  : rbipc_slot_poison_ex(slot, ticket, unclaimed_only);
     if (!poisoned) {
         return false;
     }
@@ -146,7 +145,7 @@ bool rbipc_audit_recover_dead_producer_ex(rbipc_shm_header_t *hdr,
                                                  memory_order_relaxed);
         if (ppid > 0 && !rbipc_audit_is_peer_alive(ppid)) {
             return rbipc_audit_poison_slot(hdr, slot, soa_seq, ticket,
-                                           is_packed,
+                                           is_packed, false,
                                            &hdr->dead_producers_recovered);
         }
     }
@@ -270,7 +269,7 @@ bool rbipc_audit_check_and_heal_ticket_hole_ex(rbipc_shm_header_t *hdr,
                  now_ts - sync_state->hole_first_seen_ns >=
                      RBIPC_TICKET_HOLE_GRACE_NS)) {
                 return rbipc_audit_poison_slot(hdr, slot, soa_seq, ticket,
-                                               is_packed,
+                                               is_packed, true,
                                                &hdr->ticket_holes_healed);
             } else if (sync_state->hole_first_seen_ns == 0) {
                 sync_state->hole_first_seen_ns = now_ts;

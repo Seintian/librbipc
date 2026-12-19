@@ -43,12 +43,19 @@
 /**
  * @brief Finalize single-slot write reservation and populate return pointers.
  */
-RBIPC_INLINE void rbipc_io_complete_write_reservation(
+RBIPC_INLINE int rbipc_io_complete_write_reservation(
     rbipc_ring_t *RBIPC_RESTRICT ring, rbipc_slot_t *RBIPC_RESTRICT slot,
     uint64_t t, void **RBIPC_RESTRICT out_buf,
     uint64_t *RBIPC_RESTRICT ticket) {
     if (RBIPC_LIKELY(!ring->is_trusted)) {
-        rbipc_slot_mark_reserved(slot, ring->cached_pid);
+        /* CAS EMPTY->RESERVED: if the ticket-hole healer stole this turn
+         * while this producer was preempted between the write-ticket FAA and
+         * this mark, the CAS fails, the slot stays POISONED (sequence already
+         * advanced, consumers skip the turn) and the caller retries with a
+         * fresh ticket instead of publishing over the poison. */
+        if (RBIPC_UNLIKELY(!rbipc_slot_mark_reserved(slot, ring->cached_pid))) {
+            return RBIPC_ERR_BUSY;
+        }
     }
     if (ring->is_isolated) {
         rbipc_mpk_allow_write(ring);
@@ -56,6 +63,7 @@ RBIPC_INLINE void rbipc_io_complete_write_reservation(
     *out_buf = rbipc_io_calc_slot_ptr(ring, t);
     *ticket = t;
     rbipc_io_prefetch_write_next(ring, t + 1);
+    return RBIPC_OK;
 }
 
 /**
@@ -465,8 +473,14 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
 
                 if (RBIPC_LIKELY(
                         rbipc_slot_is_vacant_any(seq, t, ring->is_packed))) {
-                    rbipc_io_complete_write_reservation(ring, slot, t, out_buf,
-                                                        ticket);
+                    if (RBIPC_UNLIKELY(rbipc_io_complete_write_reservation(
+                                           ring, slot, t, out_buf, ticket) !=
+                                       RBIPC_OK)) {
+                        /* Turn stolen by the ticket-hole healer while this
+                         * producer was preempted; the slot is POISONED and
+                         * skipped by consumers. Retry with a fresh ticket. */
+                        continue;
+                    }
                     return RBIPC_OK;
                 }
 
@@ -483,6 +497,16 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                         }
                         return RBIPC_ERR_SHUTDOWN;
                     }
+                    if (RBIPC_UNLIKELY(
+                            !ring->is_trusted &&
+                            rbipc_slot_turn_stolen(seq, t, ring->is_packed))) {
+                        /* Turn stolen while this producer was preempted
+                         * (ticket-hole healer poison + consumer skip-release):
+                         * the word never returns to this generation, so
+                         * waiting for vacancy would spin forever. Abandon the
+                         * ticket and retry with a fresh claim. */
+                        break;
+                    }
                     int rc = rbipc_io_handle_write_backoff(
                         ring, &sync_state, hdr, slot, t, timeout_ns, &dummy_t);
                     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
@@ -498,8 +522,17 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                     }
                     seq = atomic_load_explicit(seq_ptr, memory_order_acquire);
                 }
-                rbipc_io_complete_write_reservation(ring, slot, t, out_buf,
-                                                    ticket);
+                if (RBIPC_UNLIKELY(
+                        !rbipc_slot_is_vacant_any(seq, t, ring->is_packed))) {
+                    /* Stolen turn (loop exited via the theft break, not
+                     * vacancy): retry with a fresh ticket. */
+                    continue;
+                }
+                if (RBIPC_UNLIKELY(rbipc_io_complete_write_reservation(
+                                       ring, slot, t, out_buf, ticket) !=
+                                   RBIPC_OK)) {
+                    continue;
+                }
                 return RBIPC_OK;
             }
 
@@ -527,8 +560,11 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
                 }
                 if (RBIPC_LIKELY(
                         rbipc_io_try_claim_write_ticket(hdr, &wt, 1))) {
-                    rbipc_io_complete_write_reservation(ring, full_slot, wt,
-                                                        out_buf, ticket);
+                    if (RBIPC_UNLIKELY(rbipc_io_complete_write_reservation(
+                                           ring, full_slot, wt, out_buf,
+                                           ticket) != RBIPC_OK)) {
+                        continue;
+                    }
                     return RBIPC_OK;
                 }
                 rbipc_cpu_pause();
@@ -565,8 +601,16 @@ int rbipc_reserve_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring, uint32_t len,
 
         if (RBIPC_LIKELY(rbipc_slot_is_vacant_any(seq, t, ring->is_packed))) {
             if (RBIPC_LIKELY(rbipc_io_try_claim_write_ticket(hdr, &t, 1))) {
-                rbipc_io_complete_write_reservation(ring, slot, t, out_buf,
-                                                    ticket);
+                if (RBIPC_UNLIKELY(rbipc_io_complete_write_reservation(
+                                       ring, slot, t, out_buf, ticket) !=
+                                   RBIPC_OK)) {
+                    if (RBIPC_UNLIKELY(rbipc_sync_is_expired(
+                            &sync_state, rbipc_clock_monotonic_ns()))) {
+                        return (timeout_ns == 0) ? RBIPC_ERR_FULL
+                                                 : RBIPC_ERR_TIMEOUT;
+                    }
+                    continue;
+                }
                 return RBIPC_OK;
             }
             rbipc_cpu_pause();
@@ -627,7 +671,13 @@ static int rbipc_commit_write_core(rbipc_ring_t *RBIPC_RESTRICT ring,
             atomic_store_explicit(seq_ptr, ticket + 1, memory_order_release);
         }
     } else if (ring->is_packed) {
-        rbipc_slot_commit_packed(slot, ticket, written_len);
+        if (RBIPC_UNLIKELY(
+                !rbipc_slot_commit_packed(slot, ticket, written_len))) {
+            /* The packed poisoner won the sequence-word CAS between
+             * reservation and commit; the turn is skipped by consumers. Never
+             * publish over a poison. */
+            return RBIPC_ERR_BUSY;
+        }
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             uint64_t pub =
                 rbipc_slot_pack(ticket + 1, written_len, RBIPC_SLOT_COMMITTED);
@@ -635,7 +685,12 @@ static int rbipc_commit_write_core(rbipc_ring_t *RBIPC_RESTRICT ring,
                                   memory_order_release);
         }
     } else {
-        rbipc_slot_commit(slot, ticket, written_len);
+        if (RBIPC_UNLIKELY(!rbipc_slot_commit(slot, ticket, written_len))) {
+            /* Slot was poisoned between reservation and commit (audit
+             * recovery); the turn is skipped by consumers. Never publish over
+             * a poison. */
+            return RBIPC_ERR_BUSY;
+        }
         if (RBIPC_UNLIKELY(ring->is_soa)) {
             atomic_store_explicit(&ring->soa_seqs[idx], ticket + 1,
                                   memory_order_release);
@@ -1043,18 +1098,34 @@ int rbipc_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_ERR_INVAL;
     }
 
-    void *slot_buf = nullptr;
-    uint64_t ticket = 0;
-    int rc =
-        rbipc_reserve_write_timeout(ring, len, timeout_ns, &slot_buf, &ticket);
-    if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-        return rc;
-    }
+    for (;;) {
+        void *slot_buf = nullptr;
+        uint64_t ticket = 0;
+        int rc = rbipc_reserve_write_timeout(ring, len, timeout_ns, &slot_buf,
+                                             &ticket);
+        if (RBIPC_UNLIKELY(rc == RBIPC_ERR_BUSY)) {
+            /* Every turn of a claimed batch reservation was stolen by an
+             * audit poisoner while this producer was preempted; retry the
+             * reservation (each retry honors @p timeout_ns again). */
+            continue;
+        }
+        if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
+            return rc;
+        }
 
-    if (len > 0) {
-        memcpy(slot_buf, buf, len);
+        if (len > 0) {
+            memcpy(slot_buf, buf, len);
+        }
+        rc = rbipc_commit_write(ring, ticket, len);
+        if (RBIPC_LIKELY(rc != RBIPC_ERR_BUSY)) {
+            return rc;
+        }
+        /* The turn was stolen by an audit poisoner (ticket-hole healer or
+         * dead-producer recovery) while this producer was preempted between
+         * reservation and commit. The slot stays POISONED and consumers skip
+         * the turn; re-deliver this message on a fresh reservation. Each
+         * retry honors @p timeout_ns again via the reservation path. */
     }
-    return rbipc_commit_write(ring, ticket, len);
 }
 
 RBIPC_LEAF

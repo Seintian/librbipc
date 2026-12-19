@@ -1520,10 +1520,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_nonblock(
  * @brief Commit a previously reserved slot, publishing its payload to
  * consumers.
  *
- * @details Stores the written byte length, transitions the slot state to
- * COMMITTED, and advances the slot sequence with release memory ordering.
- * Evaluates waiter counters and triggers a sys_futex wake only if sleeping
- * consumers are present.
+ * @details CASes the slot state to COMMITTED (the commit linearization point
+ * against the audit poisoners), stores the written byte length, and advances
+ * the slot sequence with release memory ordering. Evaluates waiter counters
+ * and triggers a sys_futex wake only if sleeping consumers are present.
  *
  * @param[in,out] ring        Ring buffer handle.
  * @param[in]     ticket      Ticket number obtained from @ref
@@ -1534,6 +1534,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write_nonblock(
  * @return @ref RBIPC_OK on successful commit.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL or @p written_len exceeds slot
  * size.
+ * @retval RBIPC_ERR_BUSY  if the slot was poisoned by the audit engine between
+ * reservation and commit (e.g. this producer was preempted longer than
+ * @ref RBIPC_TICKET_HOLE_GRACE_NS under load): the turn is skipped by
+ * consumers and the message must be re-delivered on a fresh reservation.
  *
  * @see rbipc_reserve_write
  * @see rbipc_abort_write
@@ -1834,6 +1838,12 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_nonblock(
  * @retval RBIPC_ERR_INVAL    if arguments are null or count is zero.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
  *
+ * Stolen turns (claim stolen by the audit engine's ticket-hole healer while
+ * the producer was preempted longer than @ref RBIPC_TICKET_HOLE_GRACE_NS) are
+ * skipped by consumers and excluded from the reservation internally —
+ * @p out_reserved shrinks and the blocking path re-claims fresh tickets
+ * automatically; this call does not fail with @ref RBIPC_ERR_BUSY.
+ *
  * @see rbipc_commit_write_batch
  * @see rbipc_read_acquire_batch
  */
@@ -1871,6 +1881,12 @@ rbipc_reserve_write_batch_nonblock(rbipc_ring_t *RBIPC_RESTRICT ring,
  * @param[out]    out_reserved Pointer receiving reserved count.
  * @return RBIPC_OK on success, RBIPC_ERR_TIMEOUT on expiry, RBIPC_ERR_FULL if
  * nonblock full.
+ *
+ * Stolen turns (claim stolen by the audit engine's ticket-hole healer while
+ * the producer was preempted longer than @ref RBIPC_TICKET_HOLE_GRACE_NS) are
+ * skipped by consumers and excluded from the reservation internally —
+ * @p out_reserved shrinks and the blocking path re-claims fresh tickets
+ * automatically; this call does not fail with @ref RBIPC_ERR_BUSY.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int
 rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
@@ -1894,6 +1910,10 @@ rbipc_reserve_write_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if arguments are null or any length exceeds slot
  * capacity.
+ * @retval RBIPC_ERR_BUSY  if a slot in the batch was poisoned by the audit
+ * engine between reservation and commit: the turn is skipped by consumers and
+ * the message must be re-delivered on a fresh reservation (no slots of the
+ * batch are published after the poisoned one in this call).
  *
  * @see rbipc_reserve_write_batch
  */
@@ -1920,6 +1940,10 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write_batch(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if arguments are null, @p count is zero, or any
  *         descriptor length exceeds the maximum allowed payload size.
+ * @retval RBIPC_ERR_BUSY  if a slot in the batch was poisoned by the audit
+ * engine between reservation and commit: the turn is skipped by consumers and
+ * the message must be re-delivered on a fresh reservation (no slots of the
+ * batch are published after the poisoned one in this call).
  *
  * @see rbipc_reserve_write_batch
  * @see rbipc_abort_write_batch
