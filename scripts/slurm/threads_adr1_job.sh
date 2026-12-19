@@ -27,10 +27,12 @@
 #   LIBRBIPC_SRC_DIR      Path to an existing git checkout readable on this
 #                         node (shared scratch FS). Mutually exclusive with
 #                         LIBRBIPC_SRC_BUNDLE.
-#   LIBRBIPC_ADR1_RESULTS (required) Output tarball path. MUST live on storage
-#                         shared between the login node and compute nodes and
-#                         MUST NOT be under $HOME and MUST NOT be inside a
-#                         repository working tree.
+#   LIBRBIPC_ADR1_RESULTS (required) Output tarball path. MUST be readable and
+#                         writable on this node and MUST NOT be under $HOME
+#                         and MUST NOT be inside a repository working tree.
+#                         The srun frontend fetches a node-local /tmp path
+#                         back with `salloc srun cat`; the sbatch frontend
+#                         requires storage shared with the login node.
 #   LIBRBIPC_ADR1_ITERS   Iterations per benchmark config (default: 1000000,
 #                         conservative; ~5 ms per config at published
 #                         throughputs — raise for production datasets).
@@ -465,7 +467,11 @@ run_matrix "clone-futex" "$WT_CLONE"
 # --- Manifest, quota after, tarball --------------------------------------------
 (
 	cd "$STAGE"
-	find results -type f -print0 | sort -z | xargs -0 sha256sum
+	# Exclude the manifest itself: it is the redirect target of this command,
+	# so hashing it would embed a self-referential checksum that can never
+	# verify.
+	find results -type f ! -path results/SHA256SUMS -print0 |
+		sort -z | xargs -0 sha256sum
 ) >"$RESULTS_DIR/SHA256SUMS"
 
 capture_quota >"$STAGE/quota_after.txt"
