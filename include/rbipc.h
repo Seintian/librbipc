@@ -2584,6 +2584,9 @@ RBIPC_NODISCARD RBIPC_API bool rbipc_dma_available(void);
  * @brief Writes payload via asynchronous hardware DMA offload (Intel DSA) or
  * streaming fallback.
  *
+ * @details Blocking variant: waits for ring space and for the device
+ * completion without a deadline.
+ *
  * @param[in,out] ring Ring buffer handle.
  * @param[in]     buf  Source payload buffer.
  * @param[in]     len  Payload byte count.
@@ -2595,6 +2598,10 @@ RBIPC_NODISCARD RBIPC_API int rbipc_write_dma(rbipc_ring_t *ring,
 /**
  * @brief Writes payload non-blocking via asynchronous hardware DMA offload
  * (Intel DSA) or streaming fallback.
+ *
+ * @details "Non-blocking" applies to ring-space acquisition (fails fast with
+ * @ref RBIPC_ERR_FULL when the ring is full); the device completion must still
+ * be awaited before the payload can be committed.
  *
  * @param[in,out] ring Ring buffer handle.
  * @param[in]     buf  Source payload buffer.
@@ -2610,11 +2617,22 @@ RBIPC_NODISCARD RBIPC_API int rbipc_write_dma_nonblock(rbipc_ring_t *ring,
  * @brief Writes payload via asynchronous hardware DMA offload with bounded
  * timeout.
  *
+ * @details The deadline bounds both the ring-reservation wait and the device
+ * completion poll. On a device-completion timeout the payload is NOT
+ * published: the turn is left reserved (the in-flight transfer may still be
+ * writing the slot buffer, so neither a CPU fallback copy nor a commit is
+ * safe) and the slot is recovered by the audit engine when the process
+ * exits.
+ *
  * @param[in,out] ring       Ring buffer handle.
  * @param[in]     buf        Source payload buffer.
  * @param[in]     len        Payload byte count.
- * @param[in]     timeout_ns Maximum deadline in nanoseconds.
- * @return @ref RBIPC_OK on success, negative error code on failure.
+ * @param[in]     timeout_ns Maximum deadline in nanoseconds (0 = non-blocking
+ *                           reserve; the device completion wait is not
+ *                           bounded by the non-blocking flag).
+ * @return @ref RBIPC_OK on success, @ref RBIPC_ERR_TIMEOUT if the deadline
+ *         expired while waiting for ring space or device completion, or
+ *         negative error code on failure.
  */
 RBIPC_NODISCARD RBIPC_API int rbipc_write_dma_timeout(rbipc_ring_t *ring,
                                                       const void *buf,

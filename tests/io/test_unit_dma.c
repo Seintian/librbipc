@@ -139,6 +139,34 @@ static void test_dma_nonblock(void) {
     rbipc_detach(ring);
 }
 
+static void test_dma_timeout_fallback(void) {
+    /* Regression (BUG-12 contract): the caller's deadline bounds the whole
+     * operation. On this host (no DSA hardware) the dispatch phase is
+     * unreachable, so the deadline is exercised through the reservation phase:
+     * a full ring with a tiny timeout must fail with RBIPC_ERR_TIMEOUT (never
+     * hang), and a successful fallback write must publish readable data. */
+    rbipc_ring_t *ring = nullptr;
+    assert(rbipc_create_anon(2, 256, &ring) == RBIPC_OK);
+
+    char msg[64];
+    memset(msg, 0x3C, sizeof(msg));
+    assert(rbipc_write_dma_timeout(ring, msg, sizeof(msg), 1U) == RBIPC_OK);
+
+    /* Fill the ring, then a 1 ns deadline must time out instead of blocking. */
+    assert(rbipc_write_dma_timeout(ring, msg, sizeof(msg), 1U) == RBIPC_OK);
+    assert(rbipc_write_dma_timeout(ring, msg, sizeof(msg), 1U) ==
+           RBIPC_ERR_TIMEOUT);
+
+    /* Drain and verify content integrity of the fallback writes. */
+    char out[64];
+    uint32_t out_len = 0;
+    assert(rbipc_read_nonblock(ring, out, sizeof(out), &out_len) == RBIPC_OK);
+    assert(out_len == sizeof(msg));
+    assert(out[0] == (char)0x3C);
+
+    rbipc_detach(ring);
+}
+
 int main(void) {
     printf("[test_unit_dma] Running Intel DSA hardware DMA offload tests...\n");
 
@@ -147,6 +175,7 @@ int main(void) {
     test_dma_small_payload();
     test_dma_large_payload();
     test_dma_nonblock();
+    test_dma_timeout_fallback();
 
     printf("[test_unit_dma] All DMA offload tests passed successfully.\n");
     return 0;

@@ -186,27 +186,34 @@ static_assert(
     "rbipc_dma_completion_t must be 32-byte aligned per Intel DSA spec");
 
 /**
- * @brief Dispatch a 64-byte DSA descriptor to a Shared Work Queue (SWQ) portal
- * via ENQCMD.
- * @details ENQCMD atomically submits the descriptor and sets ZF=0 on success
- *          or ZF=1 if the SWQ is full (retry required).
- * @param[in] portal  MMIO portal address of the shared work queue.
+ * @brief Dispatch a 64-byte DSA descriptor to a work-queue portal via
+ *        MOVDIR64B.
+ * @details MOVDIR64B is the only user-space submission instruction that works
+ *          without a PASID: ENQCMD requires the process to have an SVA-bound
+ *          PASID (auto-filled from MSR_IA32_PASID, which the kernel sets only
+ *          for SVA-bound processes — submitting with PASID 0 raises a
+ * general-protection fault). MOVDIR64B is a posted store: it provides no
+ * SWQ-full retry feedback (ZF), so submission acceptance is only observable via
+ * the completion record — callers must bound the completion poll.
+ * @param[in] portal  MMIO portal address of the work queue (64-byte aligned).
  * @param[in] desc    Pointer to the 64-byte aligned descriptor.
- * @return 0 on successful submission (ZF=0), -1 if the SWQ is full (ZF=1).
  */
-RBIPC_INLINE int rbipc_dma_enqcmd(
+RBIPC_INLINE void rbipc_dma_movdir64b(
     RBIPC_MAYBE_UNUSED void *RBIPC_RESTRICT portal,
     RBIPC_MAYBE_UNUSED const rbipc_dma_desc_t *RBIPC_RESTRICT desc) {
 #if defined(__x86_64__)
-    uint8_t retry = 0U;
-    __asm__ volatile(".byte 0xf2, 0x0f, 0x38, 0xf8, 0x02\n\t"
-                     "setz %0\n\t"
-                     : "=q"(retry)
-                     : "a"(portal), "d"(desc)
-                     : "cc", "memory");
-    return retry ? -1 : 0;
-#else
-    return -1;
+    /* MOVDIR64B %(rdx), (rax) — kernel-compatible raw encoding with memory
+     * constraints so the compiler does not reorder accesses around it. */
+    const struct {
+        char _[64];
+    } *src64 = (const void *)desc;
+    struct {
+        char _[64];
+    } *dst64 = (void *)portal;
+    __asm__ volatile(".byte 0x66, 0x0f, 0x38, 0xf8, 0x02\n\t"
+                     : "+m"(*dst64)
+                     : "m"(*src64), "a"(dst64), "d"(src64)
+                     : "memory");
 #endif
 }
 
