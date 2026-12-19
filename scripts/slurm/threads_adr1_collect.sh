@@ -31,15 +31,31 @@
 #
 # Environment:
 #   LIBRBIPC_SLURM_HOST        (required) Cluster login endpoint. NEVER commit.
-#   LIBRBIPC_ADR1_REMOTE_STAGE Remote staging dir on storage shared between the
-#                              login node and compute nodes (default:
-#                              ${TMPDIR:-/tmp}/librbipc-adr1-stage). If /tmp is
-#                              node-local on your cluster, point this at the
-#                              shared scratch path. Cleaned up at the end.
-#   LIBRBIPC_ADR1_RESULTS      Remote results tarball path (default: inside the
-#                              remote staging dir). Must NOT be under $HOME.
+#   LIBRBIPC_ADR1_REMOTE_STAGE Login-node staging dir for the bundle + job
+#                              script (default: ${TMPDIR:-/tmp}/librbipc-adr1-
+#                              stage). srun mode broadcasts these to the
+#                              compute node with sbcast, so /tmp may be
+#                              node-local. Cleaned up at the end.
+#   LIBRBIPC_ADR1_RESULTS      (srun mode) Node-local results tarball path on
+#                              the compute node (default:
+#                              /tmp/librbipc-adr1-results-<stamp>.tar.gz),
+#                              fetched back with `salloc srun cat` — never
+#                              under $HOME. (sbatch mode) Path on storage
+#                              shared with the login node for the documented
+#                              scp follow-up; must NOT be under $HOME.
+#   LIBRBIPC_ADR1_LOCAL_KEEP_DIR
+#                              Optional local directory (OUTSIDE the repository
+#                              working tree) where the fetched results tarball
+#                              is copied so it survives the frontend's EXIT
+#                              cleanup of its ephemeral staging dir.
 #   LIBRBIPC_ADR1_CPUS         srun -c value (default: 16 — covers the 8P-8C
-#                              topology).
+#                              topology). NOTE: the target cluster's SLURM
+#                              configuration caps every job allocation at 8
+#                              CPUs (fixed step affinity 0,2,4,6,8,10,12,14 —
+#                              the 8 P-cores of the hybrid i9-14900 compute
+#                              nodes), so 8P-8C configs are skipped there and
+#                              4P-4C on 8 dedicated physical cores is the
+#                              ceiling.
 #   LIBRBIPC_ADR1_TIMELIMIT    srun/sbatch -t value (default: 01:00:00).
 #   LIBRBIPC_ADR1_PARTITION    Optional -p value (no default).
 #   LIBRBIPC_ADR1_SRUN_ARGS    Extra whitespace-separated srun/sbatch args.
@@ -179,6 +195,11 @@ esac
 STAMP="$(date +%Y%m%dT%H%M%S)"
 RESULTS_REMOTE="${LIBRBIPC_ADR1_RESULTS:-$REMOTE_STAGE/librbipc-adr1-results-$STAMP.tar.gz}"
 BUNDLE_REMOTE="$REMOTE_STAGE/librbipc-adr1-src.bundle"
+# srun mode: compute-node-local paths (node /tmp is node-local on clusters
+# without shared scratch; sbcast delivers, `salloc srun cat` retrieves).
+JOB_BUNDLE_NODE="/tmp/librbipc-adr1-job-src.bundle"
+JOB_SCRIPT_NODE="/tmp/librbipc-adr1-job.sh"
+RESULTS_NODE="/tmp/librbipc-adr1-results-$STAMP.tar.gz"
 
 # --- 1. quota before (cluster account, login node) --------------------------------
 log "capturing cluster quota BEFORE the session"
@@ -200,17 +221,23 @@ else
 	git -C "$REPO_ROOT" bundle create "$BUNDLE_LOCAL" main exp/threads-c11 exp/threads-clone-futex
 fi
 
-# --- 3. Stage inputs on the login node (shared scratch, never $HOME) --------------
+# --- 3. Stage inputs on the login node (broadcast to the compute node later) ------
 ssh_run "mkdir -p $(q "$REMOTE_STAGE")"
 scp_run "$BUNDLE_LOCAL" "$BUNDLE_REMOTE"
+scp_run "$JOB_SCRIPT" "$REMOTE_STAGE/threads_adr1_job.sh"
 
 # --- 4. Forwarded job environment (values %q-quoted, never literal hosts) ---------
-ENVSTR="LIBRBIPC_SRC_BUNDLE=$(q "$BUNDLE_REMOTE") LIBRBIPC_ADR1_RESULTS=$(q "$RESULTS_REMOTE")"
-[ -n "${LIBRBIPC_ADR1_ITERS:-}" ] && ENVSTR+=" LIBRBIPC_ADR1_ITERS=$(q "$LIBRBIPC_ADR1_ITERS")"
-[ -n "${LIBRBIPC_ADR1_CC:-}" ] && ENVSTR+=" LIBRBIPC_ADR1_CC=$(q "$LIBRBIPC_ADR1_CC")"
-[ -n "${LIBRBIPC_ADR1_POLICIES:-}" ] && ENVSTR+=" LIBRBIPC_ADR1_POLICIES=$(q "$LIBRBIPC_ADR1_POLICIES")"
-[ -n "${LIBRBIPC_ADR1_TOPOS:-}" ] && ENVSTR+=" LIBRBIPC_ADR1_TOPOS=$(q "$LIBRBIPC_ADR1_TOPOS")"
-[ -n "${LIBRBIPC_ADR1_EXTRA_FLAGS:-}" ] && ENVSTR+=" LIBRBIPC_ADR1_EXTRA_FLAGS=$(q "$LIBRBIPC_ADR1_EXTRA_FLAGS")"
+build_envstr() { # build_envstr <src-bundle-path> <results-path>
+	local s
+	s="LIBRBIPC_SRC_BUNDLE=$(q "$1") LIBRBIPC_ADR1_RESULTS=$(q "$2")"
+	[ -n "${LIBRBIPC_ADR1_ITERS:-}" ] && s+=" LIBRBIPC_ADR1_ITERS=$(q "$LIBRBIPC_ADR1_ITERS")"
+	[ -n "${LIBRBIPC_ADR1_CC:-}" ] && s+=" LIBRBIPC_ADR1_CC=$(q "$LIBRBIPC_ADR1_CC")"
+	[ -n "${LIBRBIPC_ADR1_POLICIES:-}" ] && s+=" LIBRBIPC_ADR1_POLICIES=$(q "$LIBRBIPC_ADR1_POLICIES")"
+	[ -n "${LIBRBIPC_ADR1_TOPOS:-}" ] && s+=" LIBRBIPC_ADR1_TOPOS=$(q "$LIBRBIPC_ADR1_TOPOS")"
+	[ -n "${LIBRBIPC_ADR1_EXTRA_FLAGS:-}" ] && s+=" LIBRBIPC_ADR1_EXTRA_FLAGS=$(q "$LIBRBIPC_ADR1_EXTRA_FLAGS")"
+	printf '%s' "$s"
+}
+ENVSTR="$(build_envstr "$BUNDLE_REMOTE" "$RESULTS_REMOTE")"
 
 CPUS="${LIBRBIPC_ADR1_CPUS:-16}"
 TIMELIMIT="${LIBRBIPC_ADR1_TIMELIMIT:-01:00:00}"
@@ -224,16 +251,26 @@ done
 # --- 5. Submit / invoke -------------------------------------------------------------
 case "$MODE" in
 srun)
-	log "mode=srun: streaming the job on a compute node (logs follow)"
-	ssh_run "env $ENVSTR srun $SLURM_ARGS bash -s" "$JOB_SCRIPT"
+	log "mode=srun: sbcast inputs to the compute node, then stream the job (logs follow)"
+	# The login-node staging dir is invisible from the compute node when /tmp is
+	# node-local (verified on this cluster), so the bundle + job script are
+	# delivered with sbcast and the results tarball is fetched back with
+	# `salloc srun cat` below — the same proven flow as verify_ladder_collect.sh.
+	ENVSTR="$(build_envstr "$JOB_BUNDLE_NODE" "$RESULTS_NODE")"
+	# shellcheck disable=SC2016  # ENVSTR/paths are intentionally expanded CLIENT-side
+	SRUN_PAYLOAD="set -e
+		srun -N1 -n1 -c1 rm -f $JOB_BUNDLE_NODE $JOB_SCRIPT_NODE $RESULTS_NODE
+		sbcast $BUNDLE_REMOTE $JOB_BUNDLE_NODE
+		sbcast $REMOTE_STAGE/threads_adr1_job.sh $JOB_SCRIPT_NODE
+		srun -N1 -n1 -c$CPUS -t $TIMELIMIT env $ENVSTR bash $JOB_SCRIPT_NODE"
+	ssh_run "salloc $SLURM_ARGS bash -c '$SRUN_PAYLOAD'"
 	;;
 direct)
 	warn "mode=direct: the job runs on the LOGIN node — smoke tests only, never the real matrix"
 	ssh_run "env $ENVSTR bash -s" "$JOB_SCRIPT"
 	;;
 sbatch)
-	log "mode=sbatch: copying job script and submitting (asynchronous)"
-	scp_run "$JOB_SCRIPT" "$REMOTE_STAGE/threads_adr1_job.sh"
+	log "mode=sbatch: submitting (asynchronous; job script staged in step 3)"
 	if [ "$DRY_RUN" -eq 1 ]; then
 		printf '[dry-run] ssh %q "env %s sbatch %s %q"\n' \
 			"$LIBRBIPC_SLURM_HOST" "$ENVSTR" "$SLURM_ARGS" "$REMOTE_STAGE/threads_adr1_job.sh"
@@ -257,18 +294,66 @@ if [ "$MODE" != "sbatch" ]; then
 	log "quota delta: compare $LOCAL_TMP/quota_before.txt vs $LOCAL_TMP/quota_after.txt (must be ~0 bytes / 0 inodes on the cluster account)"
 
 	if [ "$DRY_RUN" -eq 0 ]; then
-		log "fetching results tarball (kept OUTSIDE the repository working tree)"
-		LOCAL_TARBALL="$LOCAL_TMP/$(basename "$RESULTS_REMOTE")"
-		scp_fetch "$RESULTS_REMOTE" "$LOCAL_TARBALL"
-		log "results tarball: $LOCAL_TARBALL"
+		log "fetching results tarball from the compute node (kept OUTSIDE the repository working tree)"
+		LOCAL_TARBALL="$LOCAL_TMP/$(basename "$RESULTS_NODE")"
+		# salloc/srun progress messages go to stderr; stdout carries only the
+		# tarball bytes, so the redirect is binary-safe. $(q ...) expansion on
+		# the client side is intentional (node-local path constant).
+		# shellcheck disable=SC2029  # client-side expansion is intentional
+		if ssh "$LIBRBIPC_SLURM_HOST" \
+			"salloc -c1 -t00:05:00 srun -N1 -n1 -c1 cat $(q "$RESULTS_NODE")" \
+			>"$LOCAL_TARBALL" 2>"$LOCAL_TMP/fetch.err"; then
+			log "results tarball: $LOCAL_TARBALL"
+			# LOCAL_TMP is removed by the EXIT trap — persist the tarball when
+			# the operator asks for a durable copy outside the ephemeral dir.
+			KEEP_DIR="${LIBRBIPC_ADR1_LOCAL_KEEP_DIR:-}"
+			if [ -n "$KEEP_DIR" ]; then
+				mkdir -p "$KEEP_DIR"
+				cp "$LOCAL_TARBALL" "$KEEP_DIR/"
+				log "results tarball durable copy: $KEEP_DIR/$(basename "$LOCAL_TARBALL")"
+			fi
+		else
+			warn "results tarball fetch failed — see $LOCAL_TMP/fetch.err (job may have died before writing it)"
+		fi
 		log "Do NOT commit it under the repository; results enter BENCHMARKS.md / ARCHITECTURE.md ADR-1 only with the full context required by AGENTS.md."
 	fi
 
+	log "verifying compute-node cleanup (results tarball + broadcast job inputs)"
+	# The job's EXIT trap cleans its own staging dir (CLEANUP_OK in the log);
+	# the node-local results tarball and sbcast inputs are removed here, then
+	# the node is scanned for any librbipc-adr1* leftover (must be 0).
+	# shellcheck disable=SC2016  # single-quoted remote script, expanded remotely
+	NODE_CLEAN_CMD='salloc -c1 -t00:02:00 srun -N1 -n1 -c1 rm -f /tmp/librbipc-adr1-job-src.bundle /tmp/librbipc-adr1-job.sh /tmp/librbipc-adr1-results-*.tar.gz 2>/dev/null
+		node_leftover=$(salloc -c1 -t00:02:00 srun -N1 -n1 -c1 ls -A /tmp 2>/dev/null | grep -c librbipc-adr1) || node_leftover=0
+		echo "node_leftover_count=$node_leftover"'
+	if [ "$DRY_RUN" -eq 1 ]; then
+		printf '[dry-run] ssh %q %q   # must print node_leftover_count=0\n' "$LIBRBIPC_SLURM_HOST" "$NODE_CLEAN_CMD"
+	else
+		# shellcheck disable=SC2029  # client-side expansion is intentional (see ssh_run)
+		NODE_LEFTOVER="$(ssh "$LIBRBIPC_SLURM_HOST" "$NODE_CLEAN_CMD" | tail -1)" ||
+			die "compute-node cleanup verification could not reach the login node — verify manually before disconnecting"
+		case "$NODE_LEFTOVER" in
+		node_leftover_count=0)
+			log "CLEANUP_VERIFIED: 0 librbipc-adr1* entries left on the compute node"
+			;;
+		node_leftover_count=*)
+			die "compute-node cleanup verification FAILED: ${NODE_LEFTOVER#node_leftover_count=} librbipc-adr1* entries remain — rm -rf them manually before disconnecting"
+			;;
+		*)
+			die "compute-node cleanup verification returned no count — verify manually before disconnecting"
+			;;
+		esac
+	fi
+
+	ssh_run "rm -rf $(q "$REMOTE_STAGE")"
+	log "remote staging dir removed: (value supplied via LIBRBIPC_ADR1_REMOTE_STAGE)"
 	log "verifying login-node staging cleanup"
 	# Counts every librbipc-adr1* entry left in the login node's ${TMPDIR:-/tmp}.
-	# `|| true` INSIDE the remote command keeps grep -c's exit 1 (count 0) from
-	# being conflated with an ssh transport failure; single quotes are
-	# intentional: the command is evaluated on the remote shell.
+	# Runs AFTER the staging-dir removal above: the staging dir itself matches
+	# the librbipc-adr1* pattern and would otherwise always be counted as a
+	# leftover. `|| true` INSIDE the remote command keeps grep -c's exit 1
+	# (count 0) from being conflated with an ssh transport failure; single
+	# quotes are intentional: the command is evaluated on the remote shell.
 	# shellcheck disable=SC2016
 	CHECK_CMD='ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep -c librbipc-adr1 || true'
 	if [ "$DRY_RUN" -eq 1 ]; then
@@ -283,8 +368,6 @@ if [ "$MODE" != "sbatch" ]; then
 			die "cleanup verification FAILED: $LEFTOVER librbipc-adr1* entries remain — rm -rf them manually before disconnecting"
 		fi
 	fi
-	ssh_run "rm -rf $(q "$REMOTE_STAGE")"
-	log "remote staging dir removed: (value supplied via LIBRBIPC_ADR1_REMOTE_STAGE)"
 	log "compute-node /tmp is cleaned by the job's EXIT/INT/TERM trap — confirm the streamed log contains CLEANUP_OK"
 fi
 
