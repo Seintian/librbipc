@@ -126,9 +126,19 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
                                uint32_t capacity) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
-    /* Packed mode encodes state in the packed sequence word (matching
-     * rbipc_slot_commit_packed); omit redundant stores to unused Tier-1 fields.
-     */
+    /* Clear all Tier-1 ownership fields before publishing vacancy. The
+     * "unused fields" rationale is false: the audit engine re-reads
+     * slot->state / slot->producer_pid (heal fallback, dead-producer
+     * recovery) and slot->consumer_pid / acquire_timestamp_ns (lease
+     * revocation) on recycled turns. Stale state=RESERVED plus a stale dead
+     * producer_pid makes rbipc_audit_recover_dead_producer_ex falsely poison
+     * the NEXT turn (which has no grace period), and stale consumer fields
+     * expose mid-write slots to lease revocation. The release store on
+     * sequence orders the clears before vacancy becomes visible. */
+    atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_relaxed);
+    atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
+    atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
     uint64_t next_packed =
         rbipc_slot_pack(ticket + (uint64_t)capacity, 0, RBIPC_SLOT_EMPTY);
     atomic_store_explicit(&slot->sequence, next_packed, memory_order_release);
@@ -339,6 +349,7 @@ bool rbipc_slot_release_ex(rbipc_slot_t *slot, uint64_t ticket,
     } else {
         atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
     }
+    atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_release);
     atomic_store_explicit(&slot->sequence, ticket + capacity,

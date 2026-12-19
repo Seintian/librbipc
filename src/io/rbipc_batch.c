@@ -481,6 +481,13 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
                 atomic_store_explicit(&slot->acquire_timestamp_ns, 0,
                                       memory_order_relaxed);
             }
+            /* Clear producer ownership too: stale state=RESERVED plus a stale
+             * dead producer_pid would let the audit's dead-producer recovery
+             * falsely poison the next turn of this slot (that path has no
+             * grace period). */
+            atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY,
+                                  memory_order_relaxed);
+            atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
             uint64_t next_packed =
                 rbipc_slot_pack(ticket + (uint64_t)cap, 0, RBIPC_SLOT_EMPTY);
             atomic_store_explicit(&slot->sequence, next_packed,

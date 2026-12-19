@@ -94,8 +94,13 @@ RBIPC_INLINE void rbipc_pubsub_publish_slot(rbipc_ring_t *ring,
     if (!ring->is_packed) {
         atomic_store_explicit(rbipc_ring_len_ptr(ring, idx),
                               is_poisoned ? 0U : len, memory_order_relaxed);
-        atomic_store_explicit(&slot->state, state, memory_order_relaxed);
     }
+    /* Store slot->state in packed mode too: packed sequence words carry the
+     * consumer-visible state, but the audit engine's heal fallback and
+     * dead-producer recovery also read the Tier-1 field; leaving it at the
+     * mark's RESERVED forever would pair a stale dead producer_pid with
+     * state=RESERVED on later turns (false-poison window). */
+    atomic_store_explicit(&slot->state, state, memory_order_relaxed);
     RBIPC_ATOMIC(uint64_t) *seq_ptr = rbipc_ring_seq_ptr(ring, idx);
     atomic_store_explicit(seq_ptr, pub_word, memory_order_release);
     if (RBIPC_UNLIKELY(ring->is_soa && !ring->is_trusted)) {
