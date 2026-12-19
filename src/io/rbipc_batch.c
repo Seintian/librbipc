@@ -527,6 +527,16 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_slot_t *slot = &slots[idx];
+            /* Release-side ownership proof (BUG-6): the packed word must
+             * still carry the committed turn ticket + 1; a stale or double
+             * release fails closed instead of rewinding a recycled turn. */
+            uint64_t cur =
+                atomic_load_explicit(&slot->sequence, memory_order_acquire);
+            if (rbipc_slot_unpack_seq(cur) !=
+                ((ticket + 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)) {
+                rc = RBIPC_ERR_TIMEOUT;
+                continue;
+            }
             if (my_pid > 0) {
                 uint32_t expected_cpid = (uint32_t)my_pid;
                 if (!atomic_compare_exchange_strong_explicit(
@@ -552,8 +562,12 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
             uint64_t next_packed =
                 rbipc_slot_pack(ticket + (uint64_t)cap, 0, RBIPC_SLOT_EMPTY);
-            atomic_store_explicit(&slot->sequence, next_packed,
-                                  memory_order_release);
+            if (!atomic_compare_exchange_strong_explicit(
+                    &slot->sequence, &cur, next_packed, memory_order_release,
+                    memory_order_acquire)) {
+                rc = RBIPC_ERR_TIMEOUT;
+                continue;
+            }
             if (RBIPC_UNLIKELY(ring->is_soa)) {
                 atomic_store_explicit(&ring->soa_seqs[idx], next_packed,
                                       memory_order_release);
@@ -584,6 +598,15 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
             rbipc_slot_t *slot = &slots[idx];
+            /* Release-side ownership proof (BUG-6): the sequence must still
+             * carry the committed value ticket + 1; a stale or double
+             * release fails closed instead of rewinding a recycled turn. */
+            uint64_t cur =
+                atomic_load_explicit(&slot->sequence, memory_order_acquire);
+            if (cur != ticket + 1ULL) {
+                rc = RBIPC_ERR_TIMEOUT;
+                continue;
+            }
             if (my_pid > 0) {
                 uint32_t expected_cpid = (uint32_t)my_pid;
                 if (!atomic_compare_exchange_strong_explicit(
@@ -601,8 +624,12 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             } else {
                 rbipc_batch_clear_slot_fields(slot);
             }
-            atomic_store_explicit(&slot->sequence, ticket + (uint64_t)cap,
-                                  memory_order_release);
+            if (!atomic_compare_exchange_strong_explicit(
+                    &slot->sequence, &cur, ticket + (uint64_t)cap,
+                    memory_order_release, memory_order_relaxed)) {
+                rc = RBIPC_ERR_TIMEOUT;
+                continue;
+            }
             if (RBIPC_UNLIKELY(ring->is_soa)) {
                 atomic_store_explicit(&ring->soa_seqs[idx],
                                       ticket + (uint64_t)cap,

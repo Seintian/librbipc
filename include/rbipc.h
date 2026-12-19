@@ -1649,13 +1649,19 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire_nonblock(
  *
  * @details Transitions slot state back to EMPTY and advances its turn sequence
  * by capacity. If producer threads are sleeping waiting for space, dispatches a
- * futex wakeup.
+ * futex wakeup. On untrusted (zero-trust) rings the release is validated by a
+ * sequence CAS on the committed turn (ticket + 1), so a stale or double
+ * release — or a slot whose consumer lease was revoked — fails closed instead
+ * of rewinding a recycled turn.
  *
  * @param[in,out] ring   Ring buffer handle.
  * @param[in]     ticket Ticket number obtained from @ref rbipc_read_acquire.
  *
  * @return @ref RBIPC_OK on successful slot release.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL.
+ * @retval RBIPC_ERR_TIMEOUT if the turn was already released, skipped, or had
+ *         its consumer lease revoked (untrusted rings; trusted rings release
+ *         unconditionally).
  *
  * @see rbipc_read_acquire
  */
@@ -2060,6 +2066,10 @@ rbipc_read_acquire_batch_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if arguments are null or count is zero.
+ * @retval RBIPC_ERR_TIMEOUT if one or more slots were already released,
+ *         skipped, or had their consumer lease revoked (untrusted rings
+ *         validate each release with a sequence CAS on the committed turn;
+ *         such slots are left untouched and reported).
  *
  * @see rbipc_read_acquire_batch
  */
@@ -2081,9 +2091,11 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_batch(
  * @param[in]     rovecs Array of at least @p count acquired descriptors.
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL   if arguments are null or @p count is zero.
+ * @retval RBIPC_ERR_INVAL if arguments are null or count is zero.
  * @retval RBIPC_ERR_TIMEOUT if one or more slots had their consumer lease
- *         revoked before release.
+ *         revoked before release, or were already released/skipped (untrusted
+ *         rings validate each release with a sequence CAS on the committed
+ *         turn; such slots are left untouched and reported).
  *
  * @see rbipc_read_acquire_batch
  * @see rbipc_read_release_batch

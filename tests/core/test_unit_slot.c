@@ -39,13 +39,16 @@ static void test_slot_state_lifecycle(void) {
     assert(atomic_load(&slots[0].state) == RBIPC_SLOT_EMPTY);
     assert(atomic_load(&slots[0].sequence) == 4);
 
-    /* Test mark acquired and consumer crash recovery */
+    /* Test mark acquired and consumer crash recovery on a freshly committed
+     * generation of slot 0 (the release CAS requires the committed word
+     * ticket + 1, so a recycled turn must be re-committed first). */
+    assert(rbipc_slot_commit(&slots[0], 4, 128) == true);
     rbipc_slot_mark_acquired(&slots[0], getpid(), 123456);
     assert(atomic_load(&slots[0].consumer_pid) == (uint32_t)getpid());
     assert(atomic_load(&slots[0].acquire_timestamp_ns) == 123456);
 
     /* Release should clear consumer_pid and timestamp */
-    rbipc_slot_release(&slots[0], 0, 4);
+    rbipc_slot_release(&slots[0], 4, 4);
     assert(atomic_load(&slots[0].consumer_pid) == 0);
     assert(atomic_load(&slots[0].acquire_timestamp_ns) == 0);
 
@@ -96,14 +99,16 @@ static void test_slot_release_ownership_hygiene(void) {
     rbipc_slot_t slots[2];
     rbipc_slot_init_table(slots, 2);
 
-    /* Packed release: mark reserved, then release_packed must reset every
-     * ownership field to its vacant value. */
+    /* Packed release: mark reserved, claim as consumer, commit, then
+     * release_packed must reset every ownership field to its vacant value.
+     * (The release CAS requires the committed word ticket + 1.) */
     rbipc_slot_mark_reserved(&slots[0], getpid());
     rbipc_slot_mark_acquired(&slots[0], getpid(), 123456U);
     assert(atomic_load(&slots[0].state) == RBIPC_SLOT_RESERVED);
     assert(atomic_load(&slots[0].producer_pid) == (uint32_t)getpid());
     assert(atomic_load(&slots[0].consumer_pid) == (uint32_t)getpid());
     assert(atomic_load(&slots[0].acquire_timestamp_ns) == 123456U);
+    assert(rbipc_slot_commit_packed(&slots[0], 0, 8) == true);
 
     assert(rbipc_slot_release_packed(&slots[0], 0, 2) == true);
     assert(atomic_load(&slots[0].state) == RBIPC_SLOT_EMPTY);
@@ -118,6 +123,7 @@ static void test_slot_release_ownership_hygiene(void) {
     /* Non-packed release: producer ownership must be cleared too. */
     rbipc_slot_mark_reserved(&slots[1], getpid());
     rbipc_slot_mark_acquired(&slots[1], getpid(), 999U);
+    assert(rbipc_slot_commit(&slots[1], 1, 8) == true);
     assert(rbipc_slot_release_ex(&slots[1], 1, 2, getpid()) == true);
     assert(atomic_load(&slots[1].state) == RBIPC_SLOT_EMPTY);
     assert(atomic_load(&slots[1].producer_pid) == 0);
@@ -280,6 +286,75 @@ static void test_slot_poison_unclaimed_only(void) {
     assert(rbipc_slot_poison_packed_ex(nullptr, 0, true) == false);
 }
 
+static void test_slot_release_cas_ownership(void) {
+    /* Regression (BUG-6): untrusted releases must validate ownership via the
+     * sequence CAS (expect ticket + 1) so a stale or double release fails
+     * closed instead of rewinding a recycled turn. */
+
+    rbipc_slot_t slots[8];
+    rbipc_slot_init_table(slots, 8);
+
+    /* Double release: the second release must fail and leave the recycled
+     * word (ticket + capacity) untouched. */
+    assert(rbipc_slot_commit(&slots[0], 0, 32) == true);
+    assert(rbipc_slot_release_ex(&slots[0], 0, 4, 0) == true);
+    assert(atomic_load(&slots[0].sequence) == 4);
+    assert(rbipc_slot_release_ex(&slots[0], 0, 4, 0) == false);
+    assert(atomic_load(&slots[0].sequence) == 4);
+
+    /* Release of an uncommitted turn (word == ticket): fails closed. */
+    assert(rbipc_slot_release_ex(&slots[1], 1, 4, 0) == false);
+    assert(atomic_load(&slots[1].sequence) == 1);
+
+    /* Release of a poisoned-in-place turn (word == ticket + 1, state
+     * POISONED — the consumer skip-release shape) succeeds. */
+    assert(rbipc_slot_mark_reserved(&slots[2], getpid()) == true);
+    assert(rbipc_slot_poison(&slots[2], 2) == true);
+    assert(atomic_load(&slots[2].state) == RBIPC_SLOT_POISONED);
+    assert(rbipc_slot_release_ex(&slots[2], 2, 4, 0) == true);
+    assert(atomic_load(&slots[2].sequence) == 2 + 4);
+    assert(atomic_load(&slots[2].state) == RBIPC_SLOT_EMPTY);
+
+    /* Lease-mode release with a non-owning expected_pid fails closed and
+     * keeps the consumer claim. */
+    assert(rbipc_slot_commit(&slots[3], 3, 8) == true);
+    rbipc_slot_mark_acquired(&slots[3], getpid(), 1000);
+    assert(rbipc_slot_release_ex(&slots[3], 3, 4, getpid() + 1) == false);
+    assert(atomic_load(&slots[3].sequence) == 4);
+    assert(atomic_load(&slots[3].consumer_pid) == (uint32_t)getpid());
+    assert(rbipc_slot_release_ex(&slots[3], 3, 4, getpid()) == true);
+    assert(atomic_load(&slots[3].sequence) == 3 + 4);
+    assert(atomic_load(&slots[3].consumer_pid) == 0);
+
+    /* Packed layout: double release fails closed; poisoned-in-place release
+     * succeeds; release of an uncommitted word fails. */
+    rbipc_slot_t pslots[8];
+    rbipc_slot_init_table_ex(pslots, 8, true);
+    assert(rbipc_slot_commit_packed(&pslots[0], 0, 16) == true);
+    assert(rbipc_slot_release_packed(&pslots[0], 0, 4) == true);
+    assert(atomic_load(&pslots[0].sequence) ==
+           rbipc_slot_pack(4, 0, RBIPC_SLOT_EMPTY));
+    assert(rbipc_slot_release_packed(&pslots[0], 0, 4) == false);
+    assert(atomic_load(&pslots[0].sequence) ==
+           rbipc_slot_pack(4, 0, RBIPC_SLOT_EMPTY));
+
+    assert(rbipc_slot_mark_reserved(&pslots[1], getpid()) == true);
+    assert(rbipc_slot_poison_packed(&pslots[1], 1) == true);
+    assert(rbipc_slot_unpack_state(atomic_load(&pslots[1].sequence)) ==
+           RBIPC_SLOT_POISONED);
+    assert(rbipc_slot_release_packed(&pslots[1], 1, 4) == true);
+    assert(atomic_load(&pslots[1].sequence) ==
+           rbipc_slot_pack(5, 0, RBIPC_SLOT_EMPTY));
+
+    assert(rbipc_slot_release_packed(&pslots[2], 2, 4) == false);
+    assert(atomic_load(&pslots[2].sequence) ==
+           rbipc_slot_pack(2, 0, RBIPC_SLOT_EMPTY));
+
+    /* NULL safety */
+    assert(rbipc_slot_release_ex(nullptr, 0, 4, 0) == false);
+    assert(rbipc_slot_release_packed(nullptr, 0, 4) == false);
+}
+
 int main(void) {
     printf("[test_unit_slot] Running tests...\n");
     test_slot_state_lifecycle();
@@ -288,6 +363,7 @@ int main(void) {
     test_slot_mark_commit_cas_protocol();
     test_slot_turn_stolen_predicates();
     test_slot_poison_unclaimed_only();
+    test_slot_release_cas_ownership();
     printf("[test_unit_slot] All tests passed successfully.\n");
     return 0;
 }

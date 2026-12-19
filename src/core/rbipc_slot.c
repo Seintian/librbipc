@@ -177,6 +177,16 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
                                uint32_t capacity) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
+    /* Release-side ownership proof (BUG-6): the packed word must still carry
+     * the committed turn ticket + 1 (any state/len bits — a poisoned turn is
+     * released by the consumer's skip path exactly like a committed one). A
+     * stale or double release fails closed instead of blindly storing a
+     * backward sequence into a recycled turn. */
+    uint64_t cur = atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    if (rbipc_slot_unpack_seq(cur) !=
+        ((ticket + 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)) {
+        return false;
+    }
     /* Clear all Tier-1 ownership fields before publishing vacancy. The
      * "unused fields" rationale is false: the audit engine re-reads
      * slot->state / slot->producer_pid (heal fallback, dead-producer
@@ -184,7 +194,7 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
      * revocation) on recycled turns. Stale state=RESERVED plus a stale dead
      * producer_pid makes rbipc_audit_recover_dead_producer_ex falsely poison
      * the NEXT turn (which has no grace period), and stale consumer fields
-     * expose mid-write slots to lease revocation. The release store on
+     * expose mid-write slots to lease revocation. The CAS release store on
      * sequence orders the clears before vacancy becomes visible. */
     atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_relaxed);
     atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
@@ -192,7 +202,11 @@ bool rbipc_slot_release_packed(rbipc_slot_t *slot, uint64_t ticket,
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
     uint64_t next_packed =
         rbipc_slot_pack(ticket + (uint64_t)capacity, 0, RBIPC_SLOT_EMPTY);
-    atomic_store_explicit(&slot->sequence, next_packed, memory_order_release);
+    if (!atomic_compare_exchange_strong_explicit(
+            &slot->sequence, &cur, next_packed, memory_order_release,
+            memory_order_acquire)) {
+        return false;
+    }
     return true;
 }
 
@@ -462,6 +476,16 @@ bool rbipc_slot_release_ex(rbipc_slot_t *slot, uint64_t ticket,
                            uint32_t capacity, pid_t expected_pid) {
     if (RBIPC_UNLIKELY(rbipc_is_null(slot)))
         return false;
+    /* Release-side ownership proof (BUG-6): the turn must still carry the
+     * committed sequence ticket + 1. A stale or double release (the turn was
+     * already released, skipped by a consumer, or revoked by the lease
+     * auditor) fails closed here instead of blindly storing a backward
+     * sequence into a recycled turn. */
+    uint64_t expected_seq = ticket + 1ULL;
+    if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+        expected_seq) {
+        return false;
+    }
     uint32_t cpid = (uint32_t)expected_pid;
     if (cpid > 0) {
         uint32_t current_cpid = cpid;
@@ -476,7 +500,14 @@ bool rbipc_slot_release_ex(rbipc_slot_t *slot, uint64_t ticket,
     atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_release);
-    atomic_store_explicit(&slot->sequence, ticket + capacity,
-                          memory_order_release);
+    /* The sequence CAS is the release linearization point and arbitrates
+     * against the audit engine's lease-revocation / dead-consumer recovery
+     * CAS on the same word; the release ordering publishes the field clears
+     * before vacancy becomes visible. */
+    if (!atomic_compare_exchange_strong_explicit(
+            &slot->sequence, &expected_seq, ticket + (uint64_t)capacity,
+            memory_order_release, memory_order_relaxed)) {
+        return false;
+    }
     return true;
 }
