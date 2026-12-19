@@ -5,6 +5,10 @@
  * strings.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "rbipc.h"
 #include "rbipc_error.h"
 #include "rbipc_scope.h"

@@ -90,7 +90,12 @@ static bool rbipc_uintr_probe_hw_and_kernel(void) {
     if (rc == 0) {
         return true;
     }
-    return (errno != ENOSYS);
+    /* Treat seccomp EPERM as unsupported as well (same policy as the futex
+     * waitv probe): a seccomp-filtered container denies unknown syscalls with
+     * EPERM, which must not be reported as UINTR capability. Genuine UINTR
+     * kernels answer unregister_handler(0) with EINVAL when no handler is
+     * registered, so they are still detected. */
+    return (errno != ENOSYS && errno != EPERM);
 }
 #endif /* defined(__x86_64__) || defined(_M_X64) */
 

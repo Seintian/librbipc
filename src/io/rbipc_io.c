@@ -1098,7 +1098,10 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
     }
     rbipc_reactor_signal(ring);
 
-    return released ? RBIPC_OK : RBIPC_ERR_TIMEOUT;
+    /* Every released=false path above already returned RBIPC_ERR_TIMEOUT, so
+     * reaching here implies a successful release (B-F10e: the ternary was
+     * dead). */
+    return RBIPC_OK;
 }
 
 /* ============================================================================

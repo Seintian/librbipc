@@ -794,13 +794,21 @@ int rbipc_signal_shutdown(rbipc_ring_t *ring) {
     }
 
     atomic_store_explicit(&ring->hdr->shutdown_flag, 1, memory_order_release);
-    if (RBIPC_UNLIKELY(ring->is_cxl)) {
-        rbipc_clwb(&ring->hdr->shutdown_flag);
-        rbipc_clwb_fence();
-    }
     rbipc_sync_wake_all(&ring->hdr->futex_seq, &ring->hdr->futex_waiters);
     rbipc_sync_wake_all(&ring->hdr->write_futex_seq, &ring->hdr->write_waiters);
     rbipc_futex_wake(&ring->hdr->shutdown_flag, INT32_MAX);
+    if (RBIPC_UNLIKELY(ring->is_cxl)) {
+        /* Flush AFTER the wake path so the bumped futex sequence/waiter
+         * counters are persisted too (A-F16): flushing only shutdown_flag
+         * before the wakes left the woken words stale on CXL media. The
+         * reactor latch word is flushed by rbipc_reactor_signal itself. */
+        rbipc_clwb(&ring->hdr->shutdown_flag);
+        rbipc_clwb(&ring->hdr->futex_seq);
+        rbipc_clwb(&ring->hdr->futex_waiters);
+        rbipc_clwb(&ring->hdr->write_futex_seq);
+        rbipc_clwb(&ring->hdr->write_waiters);
+        rbipc_clwb_fence();
+    }
     rbipc_reactor_signal(ring);
     return RBIPC_OK;
 }
