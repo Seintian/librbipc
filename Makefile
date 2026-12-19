@@ -44,6 +44,12 @@ ifeq ($(strip $(CSTD)),)
 endif
 MARCH ?= native
 ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
+# clang auto-promotes AVX10.1-256 to AVX10.1-512 on CPUs exposing the AVX10.1
+# feature set and emits the informational -Winvalid-feature-combination
+# diagnostic; -Werror escalates it into a build failure on such runners even
+# though the compilation itself is correct (clang performs the promotion).
+# Keep the warning visible but non-fatal, clang-only: GCC rejects the flag.
+CLANG_WFLAGS ?= $(if $(findstring clang,$(CC)),-Wno-error=invalid-feature-combination,)
 
 # Production security & reliability hardening flags (auto-probed per compiler/arch;
 # skipped automatically in sanitizer/coverage builds that override CFLAGS).
@@ -70,7 +76,7 @@ ifeq ($(origin PROD_HARDEN_LDFLAGS),undefined)
 endif
 
 INCLUDE_FLAGS = -Iinclude -Isrc -Isrc/abi -Isrc/core -Isrc/memory -Isrc/sync -Isrc/io -Isrc/ipc -Isrc/audit -Isrc/platform -Isrc/platform/cstd -Isrc/platform/arch -Isrc/platform/hw
-COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(LTO_FLAGS) $(PROD_HARDEN_CFLAGS) -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
+COMMON_CFLAGS = $(CSTD) -Wall -Wextra -Wpedantic -Werror -O3 $(ARCH_FLAGS) $(CLANG_WFLAGS) $(LTO_FLAGS) $(PROD_HARDEN_CFLAGS) -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)
 CFLAGS ?= $(COMMON_CFLAGS) -MMD -MP
 # -lrt is unnecessary on glibc >= 2.17 (clock_gettime/shm_open are in libc);
 # -lm is retained for the latency benchmarks/tests that use sqrt().
@@ -396,7 +402,7 @@ tsan:
 	$(MAKE) $(STATIC_LIB) $(SHARED_LIB) $(TOOL_BINS) $(BENCH_BINS) test \
 		RUN_TEST="setarch $$(uname -m) -R" \
 		UNITY_EXTRA_CFLAGS="$$SAN_FLAGS" \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) $(CLANG_WFLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="$$SAN_FLAGS -pthread -lm"
 
 asan:
@@ -407,7 +413,7 @@ asan:
 	UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
 	$(MAKE) $(STATIC_LIB) $(SHARED_LIB) $(TOOL_BINS) $(BENCH_BINS) test \
 		UNITY_EXTRA_CFLAGS="$$SAN_FLAGS" \
-		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
+		CFLAGS="$(CSTD) -Wall -Wextra -Wpedantic -Werror -O1 $(ARCH_FLAGS) $(CLANG_WFLAGS) -g $$SAN_FLAGS -fPIC -fvisibility=hidden $(INCLUDE_FLAGS) -pthread -D_GNU_SOURCE $(EXTRA_CFLAGS)" \
 		LDFLAGS="$$SAN_FLAGS -pthread -lm"
 
 sanitize-all: asan tsan
