@@ -582,9 +582,13 @@ extern "C" {
                buffers. Falls back cleanly if hugepages are unavailable on     \
                host. */
 #define RBIPC_FLAG_WAIT_FREE                                                   \
-    0x0200U /**< Nikolaev wCQ bounded wait-free helping mode with              \
-               deterministic O(P) step bound, eliminating thread starvation    \
-               and tail spikes. */
+    0x0200U /**< Nikolaev wCQ bounded wait-free helping mode. NOTE (v3.0.0):   \
+               the helping engine is implemented and unit-tested but dormant   \
+               in production — no path posts help requests yet, so the O(P)  \
+               step bound is a design goal for v3.1, not a shipped guarantee.  \
+               The flag still changes observable behavior: rings allocate the  \
+               64-peer help table and attach fails with RBIPC_ERR_FULL when    \
+               that table is exhausted. */
 #define RBIPC_FLAG_ISOLATED                                                    \
     0x0400U /**< Tier 1 Zero-Trust isolated mode with hardware Intel MPK / PKU \
                domain protection and Linux 6.10+ mseal(2) memory sealing.      \

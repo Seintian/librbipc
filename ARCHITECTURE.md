@@ -133,6 +133,7 @@ To minimize Translation Lookaside Buffer (TLB) misses:
 | Bounded Wait-Free Helping Mode (Flag: RBIPC_FLAG_WAIT_FREE)                   |
 |   - Nikolaev wCQ O(P) announcement array for preemptible threads              |
 |   - Starvation-free guarantees under heavy OS CPU oversubscription            |
+|     (design goal — engine dormant in v3.0.0, see §3.5; wire-up v3.1)          |
 +-------------------------------------------------------------------------------+
 ```
 
@@ -172,14 +173,16 @@ Combining Tier 2 and Tier 3 delivers the optimal configuration for small, ultra-
 - Zero PID or lease bookkeeping overhead.
 - Direct turn sequence progression achieving sub-100 ns round-trip latency.
 
-### 3.5 Bounded Wait-Free Helping Mode (`RBIPC_FLAG_WAIT_FREE`)
+### 3.5 Wait-Free Helping Mode (`RBIPC_FLAG_WAIT_FREE`) — dormancy contract
 
-For systems running under strict real-time deadlines or extreme core oversubscription, `librbipc` implements the **Nikolaev wCQ (Wait-Free Cyclic Queue)** helping algorithm:
+For systems running under strict real-time deadlines or extreme core oversubscription, `librbipc` implements the machinery of the **Nikolaev wCQ (Wait-Free Cyclic Queue)** helping algorithm. **Dormancy status (v3.0.0, decided 2026-12-19, ROADMAP 20.5g): the helping engine is implemented and unit-tested, but it is NOT active in production — no production path currently posts help requests, so the $\mathcal{O}(P)$ bounded-progress guarantee is NOT yet delivered by `RBIPC_FLAG_WAIT_FREE` rings.** The current state, precisely:
 
-- Every active thread is assigned a slot in a shared announcement array of size $\mathcal{O}(P)$, where $P$ is the maximum concurrent thread count.
-- When a thread fails to advance after a bounded number of CAS attempts, it publishes its request descriptor into the announcement array.
-- Concurrent peer threads inspect the announcement array and cooperatively execute pending reservations on behalf of stalled threads before fulfilling their own requests.
-- Guarantees deterministic, bounded progress in a finite number of CPU steps ($\mathcal{O}(P)$ step bound), eliminating tail latency spikes ($p99.999$) caused by OS thread preemption.
+- **Implemented and tested**: the full wCQ protocol lives in `src/core/rbipc_waitfree.c/.h` — request posting (`rbipc_waitfree_post_and_wait`, `RBIPC_INTERNAL`), cooperative execution, and cancellation (`rbipc_waitfree_cancel_write_help`, used by the abort path). The unit suite drives both sides directly and passes.
+- **Armed**: the *help side* is wired at all 11 blocking/slow-path sites (5 in `src/io/rbipc_io.c`, 6 in `src/io/rbipc_batch.c`): before suspending on a futex, a WAIT_FREE-ring thread calls `rbipc_waitfree_cooperative_help()`, which exits in one acquire-load when `hdr->active_help_requests == 0` (the steady state — see the fast-path skip).
+- **Dormant**: the *post side* has zero production call sites, so `hdr->active_help_requests` is never incremented outside tests and every armed scan site returns at the fast path. A preempted thread blocks on the futex like any other waiter; the $\mathcal{O}(P)$ step bound and the $p99.999$ tail-spike elimination are the **design goal for v3.1**, not a shipped property.
+- **Reserved geometry**: the `help_slots` announcement array (64 peers) and the cache-line-11 `active_help_requests` counter are part of the fixed ABI v3 wire format and are consumed by attach (WAIT_FREE attach fails with `RBIPC_ERR_FULL` when the peer table is exhausted). They are committed infrastructure, not dead bytes: wiring the post side in v3.1 requires no ABI change.
+
+The v3.1 wire-up (ROADMAP 20.6) must respect the wCQ applicability boundary: helping assists threads stalled *mid-operation* (preempted between the ticket FAA and the commit) — it cannot conjure ring space for a producer blocked on a FULL ring, so the post trigger belongs in the bounded-spin paths, not every futex wait — and a helper completing a turn must follow the same ownership-CAS arbitration as the BUG-1 protocol, including CXL flush parity and the abort-vs-helper interaction already handled by `rbipc_waitfree_cancel_write_help`.
 
 ### 3.6 Hardware Write-Isolation (`RBIPC_FLAG_ISOLATED`) & the MPK Read Latch
 
