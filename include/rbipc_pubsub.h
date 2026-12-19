@@ -126,8 +126,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
  * slot_size).
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL if parameters are NULL, count is 0, or any length
- * exceeds slot capacity.
+ * @retval RBIPC_ERR_INVAL if parameters are NULL, count is 0, count exceeds
+ * the ring capacity, or any length exceeds slot capacity.
  * @retval RBIPC_ERR_BUSY if one or more turns were overwrite-wrapped by a
  * later publisher while the batch was in flight (those stale turns are
  * discarded; the remaining turns are still published).

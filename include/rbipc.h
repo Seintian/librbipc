@@ -1218,6 +1218,9 @@ typedef struct rbipc_ring rbipc_ring_t;
  * or if a non-NULL @p name is not a valid POSIX shared-memory name.
  * @retval RBIPC_ERR_NOMEM  if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS    if an underlying kernel syscall fails.
+ * @retval RBIPC_ERR_NOTSUP if RBIPC_FLAG_ISOLATED is requested but the kernel
+ * cannot provide a protection key (fail-closed: isolation is never silently
+ * downgraded).
  *
  * @see rbipc_modes
  * @see rbipc_create
@@ -1252,6 +1255,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_ex(
  * not a valid POSIX shared-memory name.
  * @retval RBIPC_ERR_NOMEM  if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS    if an underlying kernel syscall fails.
+ * @retval RBIPC_ERR_NOTSUP if RBIPC_FLAG_ISOLATED is requested but the kernel
+ * cannot provide a protection key (fail-closed: isolation is never silently
+ * downgraded).
  *
  * @see rbipc_create_ex
  * @see rbipc_create_anon
@@ -1277,6 +1283,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create(
  * @retval RBIPC_ERR_INVAL  if parameters are invalid.
  * @retval RBIPC_ERR_NOMEM  if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS    if an underlying kernel syscall fails.
+ * @retval RBIPC_ERR_NOTSUP if RBIPC_FLAG_ISOLATED is requested but the kernel
+ * cannot provide a protection key (fail-closed: isolation is never silently
+ * downgraded).
  *
  * @see rbipc_create
  * @see rbipc_create_ex
@@ -1302,6 +1311,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_anon(
  * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
  * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if shm_open or fstat fails.
+ * @retval RBIPC_ERR_NOTSUP if the ring was created with RBIPC_FLAG_ISOLATED
+ * and the kernel cannot provide a protection key (fail-closed).
  *
  * @see rbipc_attach
  * @see rbipc_create
@@ -1334,6 +1345,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_ex(
  * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if shm_open or fstat fails (e.g. ENOENT if ring does
  * not exist).
+ * @retval RBIPC_ERR_NOTSUP if the ring was created with RBIPC_FLAG_ISOLATED
+ * and the kernel cannot provide a protection key (fail-closed).
  *
  * @see rbipc_attach_ex
  * @see rbipc_create
@@ -1362,6 +1375,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach(
  * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
  * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if system calls fail.
+ * @retval RBIPC_ERR_NOTSUP if the ring was created with RBIPC_FLAG_ISOLATED
+ * and the kernel cannot provide a protection key (fail-closed).
  *
  * @see rbipc_attach_fd
  * @see rbipc_attach
@@ -1390,6 +1405,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_fd_ex(
  * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
  * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if descriptor validation or memory mapping fails.
+ * @retval RBIPC_ERR_NOTSUP if the ring was created with RBIPC_FLAG_ISOLATED
+ * and the kernel cannot provide a protection key (fail-closed).
  *
  * @see rbipc_attach_fd_ex
  * @see rbipc_attach
@@ -1605,6 +1622,11 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_commit_write(
  *
  * @return @ref RBIPC_OK on successful abort.
  * @retval RBIPC_ERR_INVAL if @p ring is NULL.
+ * @retval RBIPC_ERR_BUSY  if the turn was already poisoned or aborted before
+ * this call, or — on WAIT_FREE rings without packed encoding — if a
+ * cooperative helper is still executing this write turn after the bounded
+ * cancel wait: the abort leaves the slot untouched and the caller must
+ * retry once the helper resolves.
  *
  * @see rbipc_reserve_write
  * @see rbipc_commit_write
@@ -2299,11 +2321,15 @@ RBIPC_API RBIPC_LEAF int rbipc_shutdown(rbipc_ring_t *ring);
  * so no subsequent edge is lost.
  *
  * @param[in,out] ring   Ring buffer handle.
- * @param[out]    out_fd Pointer receiving the newly created eventfd file
- * descriptor.
+ * @param[out]    out_fd Pointer receiving the eventfd file descriptor. When
+ * multiple threads enable the eventfd concurrently, the first enabler wins
+ * the install; the losers close their own descriptor and receive the
+ * winner's already-installed one through @p out_fd.
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL if arguments are null or descriptor creation fails.
+ * @retval RBIPC_ERR_INVAL if arguments are null.
+ * @retval RBIPC_ERR_SYS   if eventfd(2) descriptor creation fails, or the
+ * signal write to a just-created descriptor fails.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_enable_eventfd(
     rbipc_ring_t *RBIPC_RESTRICT ring, int *RBIPC_RESTRICT out_fd);
@@ -2441,7 +2467,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF bool rbipc_shm_hugetlb_available(void);
  * @brief Collect a point-in-time snapshot of ring buffer telemetry metrics.
  *
  * @details Captures memory geometry, current ticket positions, active
- * producer/consumer counts, and futex waiter metrics into @p out_stats.
+ * producer/consumer counts, and futex waiter metrics into @p out_stats. The
+ * geometry fields (@p capacity, @p slot_size) report the attach-time cached
+ * values rather than re-reading the live shared header, so the snapshot is
+ * self-consistent even if a peer reconfigures the ring concurrently.
  *
  * @param[in]  ring      Ring buffer handle.
  * @param[out] out_stats Output statistics snapshot structure.

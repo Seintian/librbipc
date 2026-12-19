@@ -69,7 +69,6 @@ int rbipc_reactor_enable(rbipc_ring_t *RBIPC_RESTRICT ring,
         return RBIPC_OK;
     }
     ring->owns_eventfd = true;
-    ring->owns_eventfd = true;
     if (ring->hdr) {
         atomic_fetch_add_explicit(&ring->hdr->eventfd_waiters, 1,
                                   memory_order_release);
