@@ -369,10 +369,15 @@ void rbipc_slot_mark_acquired(rbipc_slot_t *slot, pid_t pid,
  * Caller must have already cleared @c consumer_pid via a successful CAS.
  *
  * @param[in,out] slot         Slot descriptor to reset.
+ * @param[in,out] seq_ptr      Authoritative sequence word to CAS (trusted-SoA
+ *                             rings pass the soa_seqs entry; all other layouts
+ *                             pass &slot->sequence).
  * @param[in]     expected_seq Expected sequence word for CAS validation.
  * @param[in]     next_seq     Sequence value to publish (packed or plain).
  */
 RBIPC_INLINE bool rbipc_slot_reset_to_vacant_cas(rbipc_slot_t *slot,
+                                                 RBIPC_ATOMIC(uint64_t) *
+                                                     seq_ptr,
                                                  uint64_t expected_seq,
                                                  uint64_t next_seq) {
     atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
@@ -380,7 +385,7 @@ RBIPC_INLINE bool rbipc_slot_reset_to_vacant_cas(rbipc_slot_t *slot,
     atomic_store_explicit(&slot->len, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_release);
     return atomic_compare_exchange_strong_explicit(
-        &slot->sequence, &expected_seq, next_seq, memory_order_release,
+        seq_ptr, &expected_seq, next_seq, memory_order_release,
         memory_order_relaxed);
 }
 
@@ -418,20 +423,22 @@ bool rbipc_slot_recover_dead_consumer_ex(rbipc_slot_t *slot, uint64_t ticket,
         }
         uint64_t next_seq =
             is_packed ? rbipc_slot_pack(ticket, 0, RBIPC_SLOT_EMPTY) : ticket;
-        return rbipc_slot_reset_to_vacant_cas(slot, seq_before, next_seq);
+        return rbipc_slot_reset_to_vacant_cas(slot, &slot->sequence, seq_before,
+                                              next_seq);
     }
     return false;
 }
 
 RBIPC_LEAF
 bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
+                                         RBIPC_ATOMIC(uint64_t) * seq_ptr,
                                          uint64_t target_vacant_ticket,
                                          uint64_t lease_timeout_ns,
                                          uint64_t now_ns, bool is_packed) {
-    if (RBIPC_UNLIKELY(rbipc_is_null(slot) || lease_timeout_ns == 0))
+    if (RBIPC_UNLIKELY(rbipc_is_null(slot) || rbipc_is_null(seq_ptr) ||
+                       lease_timeout_ns == 0))
         return false;
-    uint64_t seq_before =
-        atomic_load_explicit(&slot->sequence, memory_order_acquire);
+    uint64_t seq_before = atomic_load_explicit(seq_ptr, memory_order_acquire);
     if (rbipc_slot_is_vacant_any(seq_before, target_vacant_ticket, is_packed)) {
         return false;
     }
@@ -442,7 +449,7 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                                                     memory_order_relaxed);
         if (acquired_ts > 0 && now_ns > acquired_ts &&
             (now_ns - acquired_ts) >= lease_timeout_ns) {
-            if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+            if (atomic_load_explicit(seq_ptr, memory_order_acquire) !=
                 seq_before) {
                 return false;
             }
@@ -453,7 +460,7 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
             }
             /* Re-verify sequence after claiming consumer_pid so a recycled turn
              * owned by the same PID is never clobbered. */
-            if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+            if (atomic_load_explicit(seq_ptr, memory_order_acquire) !=
                 seq_before) {
                 uint32_t zero_pid = 0;
                 (void)atomic_compare_exchange_strong_explicit(
@@ -465,7 +472,8 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
                 is_packed
                     ? rbipc_slot_pack(target_vacant_ticket, 0, RBIPC_SLOT_EMPTY)
                     : target_vacant_ticket;
-            return rbipc_slot_reset_to_vacant_cas(slot, seq_before, next_seq);
+            return rbipc_slot_reset_to_vacant_cas(slot, seq_ptr, seq_before,
+                                                  next_seq);
         }
     }
     return false;

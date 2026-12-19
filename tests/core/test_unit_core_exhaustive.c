@@ -381,11 +381,11 @@ static void test_slot_aba_guards_and_recovery(void) {
 
     /* Stale/future timestamp -> not expired yet */
     TEST_ASSERT_FALSE(rbipc_slot_recover_expired_lease_ex(
-        s0, 16ULL, 100000000ULL, 1ULL, false));
+        s0, &s0->sequence, 16ULL, 100000000ULL, 1ULL, false));
 
     /* Legitimate lease recovery with now_ns far past acquire_timestamp_ns */
     TEST_ASSERT_TRUE(rbipc_slot_recover_expired_lease_ex(
-        s0, 16ULL, 1ULL, UINT64_MAX - 10ULL, false));
+        s0, &s0->sequence, 16ULL, 1ULL, UINT64_MAX - 10ULL, false));
     TEST_ASSERT_EQUAL_UINT64(
         16ULL, atomic_load_explicit(&s0->sequence, memory_order_acquire));
 

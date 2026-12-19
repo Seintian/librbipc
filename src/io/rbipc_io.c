@@ -109,6 +109,14 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
             *out_len = 0;
             return RBIPC_ERR_POISONED;
         }
+        /* Consumer lease bookkeeping (M-a): trusted acquires must stamp the
+         * lease too, or rbipc_revoke_expired_leases() is a silent no-op on
+         * trusted rings. Zero cost when leases are disabled. */
+        if (RBIPC_UNLIKELY(atomic_load_explicit(&ring->hdr->lease_timeout_ns,
+                                                memory_order_relaxed) > 0)) {
+            rbipc_slot_mark_acquired(slot, ring->cached_pid,
+                                     rbipc_clock_monotonic_ns());
+        }
         rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
@@ -1011,6 +1019,14 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
 
     bool released = true;
     if (ring->is_trusted) {
+        /* Trusted rings still maintain consumer lease bookkeeping
+         * (mark_acquired at acquire), so release must clear it — otherwise
+         * every long-released slot keeps a stale live lease and
+         * rbipc_revoke_expired_leases() scans zombie entries. Producer_pid is
+         * never set on trusted rings (no reservation mark). */
+        atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
+        atomic_store_explicit(&slot->acquire_timestamp_ns, 0,
+                              memory_order_relaxed);
         if (ring->is_packed) {
             uint64_t next_packed =
                 rbipc_slot_pack(ticket + cap, 0, RBIPC_SLOT_EMPTY);

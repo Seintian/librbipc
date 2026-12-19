@@ -114,6 +114,14 @@ static void rbipc_batch_populate_acquired(
     const uint32_t max_slot_size = ring->cached_slot_size;
     rbipc_slot_t *slots = RBIPC_SLOTS(ring);
     pid_t my_pid = ring->cached_pid;
+    /* Consumer lease bookkeeping (M-a): trusted acquires must stamp the lease
+     * too, or rbipc_revoke_expired_leases() is a silent no-op on trusted
+     * rings. The stamp is skipped entirely (zero hot-path cost) when leases
+     * are disabled. */
+    uint64_t lease_timeout = atomic_load_explicit(&ring->hdr->lease_timeout_ns,
+                                                  memory_order_relaxed);
+    uint64_t lease_now_ts =
+        RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
 
     if (RBIPC_UNLIKELY(ring->is_isolated)) {
         rbipc_mpk_allow_read(ring);
@@ -133,6 +141,9 @@ static void rbipc_batch_populate_acquired(
                     atomic_load_explicit(&soa[idx], memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
                 uint32_t len = rbipc_slot_unpack_len(packed);
+                if (RBIPC_UNLIKELY(lease_timeout > 0)) {
+                    rbipc_slot_mark_acquired(&slots[idx], my_pid, lease_now_ts);
+                }
                 if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED ||
                                    len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
@@ -155,6 +166,9 @@ static void rbipc_batch_populate_acquired(
                     atomic_load_explicit(&slot->sequence, memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
                 uint32_t len = rbipc_slot_unpack_len(packed);
+                if (RBIPC_UNLIKELY(lease_timeout > 0)) {
+                    rbipc_slot_mark_acquired(slot, my_pid, lease_now_ts);
+                }
                 if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED ||
                                    len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
@@ -167,11 +181,6 @@ static void rbipc_batch_populate_acquired(
                 }
             }
         } else {
-            uint64_t lease_timeout = atomic_load_explicit(
-                &ring->hdr->lease_timeout_ns, memory_order_relaxed);
-            uint64_t now_ts = RBIPC_UNLIKELY(lease_timeout > 0)
-                                  ? rbipc_clock_monotonic_ns()
-                                  : 0;
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket_i = t + (uint64_t)i;
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket_i);
@@ -182,7 +191,7 @@ static void rbipc_batch_populate_acquired(
                     atomic_load_explicit(&slot->sequence, memory_order_acquire);
                 uint32_t state = rbipc_slot_unpack_state(packed);
                 uint32_t len = rbipc_slot_unpack_len(packed);
-                rbipc_slot_mark_acquired(slot, my_pid, now_ts);
+                rbipc_slot_mark_acquired(slot, my_pid, lease_now_ts);
                 if (RBIPC_UNLIKELY(state == RBIPC_SLOT_POISONED ||
                                    len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
@@ -204,6 +213,9 @@ static void rbipc_batch_populate_acquired(
                 uint32_t len =
                     atomic_load_explicit(&soa_lens[idx], memory_order_acquire);
                 rovecs[i].ticket = ticket_i;
+                if (RBIPC_UNLIKELY(lease_timeout > 0)) {
+                    rbipc_slot_mark_acquired(&slots[idx], my_pid, lease_now_ts);
+                }
                 if (RBIPC_UNLIKELY(len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
@@ -222,6 +234,9 @@ static void rbipc_batch_populate_acquired(
                 uint32_t len =
                     atomic_load_explicit(&slot->len, memory_order_acquire);
                 rovecs[i].ticket = ticket_i;
+                if (RBIPC_UNLIKELY(lease_timeout > 0)) {
+                    rbipc_slot_mark_acquired(slot, my_pid, lease_now_ts);
+                }
                 if (RBIPC_UNLIKELY(len > max_slot_size)) {
                     rovecs[i].buf = nullptr;
                     rovecs[i].len = 0;
@@ -234,10 +249,6 @@ static void rbipc_batch_populate_acquired(
             }
         }
     } else {
-        uint64_t lease_timeout = atomic_load_explicit(
-            &ring->hdr->lease_timeout_ns, memory_order_relaxed);
-        uint64_t now_ts =
-            RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
         for (uint32_t i = 0; i < count; ++i) {
             uint64_t ticket_i = t + (uint64_t)i;
             uint32_t idx = rbipc_ring_slot_idx(ring, ticket_i);
@@ -246,7 +257,7 @@ static void rbipc_batch_populate_acquired(
 
             uint32_t state =
                 atomic_load_explicit(&slot->state, memory_order_acquire);
-            rbipc_slot_mark_acquired(slot, my_pid, now_ts);
+            rbipc_slot_mark_acquired(slot, my_pid, lease_now_ts);
             if (RBIPC_LIKELY(rbipc_slot_state_is_committed(state))) {
                 uint32_t len =
                     atomic_load_explicit(&slot->len, memory_order_acquire);
@@ -507,6 +518,13 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+                /* Clear consumer lease bookkeeping (populated by
+                 * mark_acquired even on trusted rings) so released slots
+                 * never carry stale live leases. */
+                atomic_store_explicit(&slots[idx].consumer_pid, 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slots[idx].acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
                 atomic_store_explicit(&soa[idx], next_packed,
@@ -516,6 +534,10 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+                atomic_store_explicit(&slots[idx].consumer_pid, 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slots[idx].acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
                 uint64_t next_packed = rbipc_slot_pack(ticket + (uint64_t)cap,
                                                        0, RBIPC_SLOT_EMPTY);
                 atomic_store_explicit(&slots[idx].sequence, next_packed,
@@ -582,6 +604,10 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+                atomic_store_explicit(&slots[idx].consumer_pid, 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slots[idx].acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
                 atomic_store_explicit(&soa[idx], ticket + cap,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }
@@ -589,6 +615,10 @@ RBIPC_INLINE int rbipc_batch_release_slots_impl(
             for (uint32_t i = 0; i < count; ++i) {
                 uint64_t ticket = from_rovecs ? rovecs[i].ticket : tickets[i];
                 uint32_t idx = rbipc_ring_slot_idx(ring, ticket);
+                atomic_store_explicit(&slots[idx].consumer_pid, 0,
+                                      memory_order_relaxed);
+                atomic_store_explicit(&slots[idx].acquire_timestamp_ns, 0,
+                                      memory_order_relaxed);
                 atomic_store_explicit(&slots[idx].sequence, ticket + cap,
                                       RBIPC_BATCH_SEQ_STORE_ORDER);
             }

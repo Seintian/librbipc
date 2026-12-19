@@ -134,12 +134,15 @@ RBIPC_INTERNAL RBIPC_LEAF void rbipc_audit_recover_dead_consumer_range_ex(
  * @param[in,out] soa_seqs Optional SoA sequence array sized by @p cap (or
  * NULL).
  * @param[in]     cap      Validated slot capacity (cached_capacity).
+ * @param[in]     trusted_soa True when the ring is trusted AND SoA — the
+ * soa_seqs word is then authoritative (slot->sequence is an unmaintained
+ * mirror); everywhere else slot->sequence is authoritative.
  *
  * @return Number of expired leases revoked (>= 0), or negative error code.
  */
 RBIPC_INTERNAL RBIPC_LEAF int rbipc_audit_revoke_expired_leases_ex(
     rbipc_shm_header_t *hdr, rbipc_slot_t *slots,
-    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint32_t cap);
+    RBIPC_ATOMIC(uint64_t) * soa_seqs, uint32_t cap, bool trusted_soa);
 
 /**
  * @brief Detect and heal orphaned ticket allocations (ticket holes) where

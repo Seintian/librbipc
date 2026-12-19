@@ -656,6 +656,32 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
     TEST_ASSERT_EQUAL_INT(1, rbipc_revoke_expired_leases(r));
     TEST_ASSERT_RC(RBIPC_ERR_TIMEOUT, rbipc_read_release_batch(r, 1, rtk));
 
+    /* 5b. Trusted-SoA lease revocation must arbitrate on the authoritative
+     * soa_seqs word (M-a): pre-fix the revoke read the unmaintained
+     * slot->sequence mirror (never written by trusted commit/release, which
+     * store soa_seqs) and was a silent no-op on trusted-SoA rings. */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+    TEST_ASSERT_RC(
+        RBIPC_OK,
+        rbipc_create_ex(nullptr, 4, 64,
+                        RBIPC_SHM_ANON | RBIPC_FLAG_TRUSTED | RBIPC_FLAG_SOA, 0,
+                        &r));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_set_lease_timeout(r, 1000000ULL));
+    const char ts_msg[] = "trusted_soa_lease";
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_write_nonblock(r, ts_msg, sizeof(ts_msg)));
+    rbipc_rovec_t trov;
+    uint32_t tgot = 0;
+    TEST_ASSERT_RC(RBIPC_OK,
+                   rbipc_read_acquire_batch_nonblock(r, 1, &trov, &tgot));
+    TEST_ASSERT_EQUAL_UINT32(1U, tgot);
+    rbipc_test_sleep_us(5000U);
+    TEST_ASSERT_EQUAL_INT(1, rbipc_revoke_expired_leases(r));
+    /* The ring must keep working after the revocation. */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_write_nonblock(r, ts_msg, sizeof(ts_msg)));
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_detach(r));
+    /* Fresh ring for the PubSub guards below. */
+    TEST_ASSERT_RC(RBIPC_OK, rbipc_create_anon(8, 64, &r));
+
     /* 6. PubSub reserve/commit invalid length guards */
     void *pbuf = nullptr;
     uint64_t pt = 0;
@@ -702,7 +728,7 @@ static void test_simd_variants_reactor_audit_and_str_copy(void) {
     TEST_ASSERT_FALSE(rbipc_slot_poison_packed(nullptr, 0));
     TEST_ASSERT_FALSE(rbipc_slot_recover_dead_consumer_ex(nullptr, 0, false));
     TEST_ASSERT_FALSE(
-        rbipc_slot_recover_expired_lease_ex(nullptr, 0, 1, 2, false));
+        rbipc_slot_recover_expired_lease_ex(nullptr, nullptr, 0, 1, 2, false));
     TEST_ASSERT_FALSE(rbipc_slot_release_ex(nullptr, 0, 8, 0));
 
     rbipc_layout_t lay = RBIPC_ZERO_INIT;

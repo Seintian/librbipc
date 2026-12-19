@@ -1069,5 +1069,5 @@ int rbipc_revoke_expired_leases(rbipc_ring_t *ring) {
     }
     return rbipc_audit_revoke_expired_leases_ex(
         ring->hdr, ring->slots, ring->is_soa ? ring->soa_seqs : nullptr,
-        ring->cached_capacity);
+        ring->cached_capacity, ring->is_soa && ring->is_trusted);
 }

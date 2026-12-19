@@ -333,8 +333,9 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_recover_dead_consumer_ex(
     rbipc_slot_t *slot, uint64_t ticket, bool is_packed);
 
 RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_recover_expired_lease_ex(
-    rbipc_slot_t *slot, uint64_t target_vacant_ticket,
-    uint64_t lease_timeout_ns, uint64_t now_ns, bool is_packed);
+    rbipc_slot_t *slot, RBIPC_ATOMIC(uint64_t) * seq_ptr,
+    uint64_t target_vacant_ticket, uint64_t lease_timeout_ns, uint64_t now_ns,
+    bool is_packed);
 
 /**
  * @brief Release a consumed slot back to the ring buffer with expected consumer

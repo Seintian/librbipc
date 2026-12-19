@@ -208,8 +208,8 @@ bool rbipc_audit_recover_dead_consumer_ex(rbipc_shm_header_t *hdr,
         atomic_load_explicit(&hdr->lease_timeout_ns, memory_order_relaxed);
     if (lease_ns > 0) {
         uint64_t now_ns = rbipc_clock_monotonic_ns();
-        if (rbipc_slot_recover_expired_lease_ex(slot, ticket, lease_ns, now_ns,
-                                                is_packed)) {
+        if (rbipc_slot_recover_expired_lease_ex(slot, &slot->sequence, ticket,
+                                                lease_ns, now_ns, is_packed)) {
             rbipc_audit_sync_soa_and_cxl(hdr, slot, soa_seq);
             rbipc_audit_wake_write_waiters(hdr, &hdr->leases_revoked_count);
             return true;
@@ -293,7 +293,7 @@ RBIPC_LEAF
 int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                                          rbipc_slot_t *slots,
                                          RBIPC_ATOMIC(uint64_t) * soa_seqs,
-                                         uint32_t cap) {
+                                         uint32_t cap, bool trusted_soa) {
     if (RBIPC_UNLIKELY(!hdr || !slots))
         return RBIPC_ERR_INVAL;
 
@@ -318,8 +318,14 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                 &slot->acquire_timestamp_ns, memory_order_relaxed);
             if (acquired_ts > 0 && now > acquired_ts &&
                 (now - acquired_ts) >= lease) {
+                /* Authority-correct sequence word (M-a): on trusted-SoA rings
+                 * soa_seqs is the authoritative word (slot->sequence is an
+                 * unmaintained mirror); everywhere else slot->sequence is
+                 * authoritative and soa_seqs (when present) is the mirror. */
+                RBIPC_ATOMIC(uint64_t) *seq_ptr =
+                    trusted_soa ? &soa_seqs[i] : &slot->sequence;
                 uint64_t seq =
-                    atomic_load_explicit(&slot->sequence, memory_order_acquire);
+                    atomic_load_explicit(seq_ptr, memory_order_acquire);
                 uint64_t turn = is_packed ? rbipc_slot_unpack_seq(seq) : seq;
                 uint64_t prev_ticket =
                     is_packed ? ((turn - 1ULL) & RBIPC_PACKED_SEQ_TURN_MASK)
@@ -329,9 +335,20 @@ int rbipc_audit_revoke_expired_leases_ex(rbipc_shm_header_t *hdr,
                 }
                 uint64_t target_ticket = prev_ticket + (uint64_t)cap;
                 if (rbipc_slot_recover_expired_lease_ex(
-                        slot, target_ticket, lease, now, is_packed)) {
-                    rbipc_audit_sync_soa_and_cxl(
-                        hdr, slot, soa_seqs ? &soa_seqs[i] : nullptr);
+                        slot, seq_ptr, target_ticket, lease, now, is_packed)) {
+                    if (trusted_soa) {
+                        /* soa_seqs[i] IS the recovered word — flush it on CXL;
+                         * never copy the unmaintained slot->sequence mirror
+                         * back over the authoritative value. */
+                        if (RBIPC_UNLIKELY(
+                                (le32toh(hdr->flags) & RBIPC_FLAG_CXL) != 0U)) {
+                            rbipc_clwb(seq_ptr);
+                            rbipc_clwb_fence();
+                        }
+                    } else {
+                        rbipc_audit_sync_soa_and_cxl(
+                            hdr, slot, soa_seqs ? &soa_seqs[i] : nullptr);
+                    }
                     revoked_count++;
                 }
             }
