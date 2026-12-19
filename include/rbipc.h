@@ -790,7 +790,13 @@ enum rbipc_slot_state RBIPC_ENUM_TYPE(uint32_t) {
     RBIPC_SLOT_EMPTY =
         0, /**< Slot is vacant and available for write ticket reservation. */
     RBIPC_SLOT_RESERVING = 1, /**< Slot is being reserved by producer;
-                                 intermediate state for crash detection. */
+                                 intermediate state for crash detection. In
+                                 production this state is written only by the
+                                 PubSub publisher path (blind in-progress mark;
+                                 the seqlock sequence word is the sole
+                                 arbiter), while the single-slot and batch
+                                 fast paths CAS directly from EMPTY to
+                                 RESERVED. */
     RBIPC_SLOT_RESERVED = 2,  /**< Slot is reserved by a producer; active
                                  in-place write payload population. */
     RBIPC_SLOT_COMMITTED = 3, /**< Slot payload write is committed; visible and

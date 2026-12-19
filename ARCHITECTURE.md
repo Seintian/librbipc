@@ -90,7 +90,7 @@ typedef struct {
 } rbipc_slot_t;
 ```
 
-- In **Tier 1 (Zero-Trust)**: Producers and consumers verify both `sequence` turn progression and the explicit `state` transition (`EMPTY` $\to$ `RESERVED` $\to$ `COMMITTED`), recording process IDs and acquisition timestamps for audit and recovery. (The intermediate `RESERVING` state exists in the enum and is exercised by crash-recovery tests, but the production fast path transitions directly from `EMPTY` to `RESERVED`.)
+- In **Tier 1 (Zero-Trust)**: Producers and consumers verify both `sequence` turn progression and the explicit `state` transition (`EMPTY` $\to$ `RESERVED` $\to$ `COMMITTED`), recording process IDs and acquisition timestamps for audit and recovery. (The intermediate `RESERVING` state is written in production only by the PubSub publisher path — a blind in-progress mark whose correctness is anchored in the seqlock sequence word, not the Tier-1 state field; the single-slot and batch fast paths transition directly from `EMPTY` to `RESERVED`.)
 - In **Tier 2 (Trusted Mode)**: `state`, PIDs, and timestamps are bypassed. Slot lifecycle is governed strictly by the monotonic `sequence` turn counter.
 - In **Tier 3 (Packed Mode)**: Sequence turn (48 bits), payload length (12 bits), and slot state (4 bits) are compressed into the single 64-bit `sequence` word.
 
