@@ -2221,6 +2221,17 @@ RBIPC_API RBIPC_LEAF int rbipc_shutdown(rbipc_ring_t *ring);
  * are committed or released, a notification is dispatched to wake epoll
  * listeners.
  *
+ * @note Reactor topology contract: a shared ring supports exactly one eventfd
+ * object with exactly one draining waiter. The signal path writes to the
+ * committing handle's bound descriptor and is coalesced by the shared
+ * NAPI-style latch (@c hdr->eventfd_signaled), so every participating handle
+ * must bind the SAME eventfd object (create it here and transmit it to peers
+ * via SCM_RIGHTS, or bind the peer-created fd via @ref rbipc_set_eventfd);
+ * handles bound to different eventfd objects only ever wake their own
+ * reactor, and a second concurrent drainer would consume the peer's counter
+ * value. Drain exclusively from the designated reactor thread via @ref
+ * rbipc_eventfd_drain.
+ *
  * @param[in,out] ring   Ring buffer handle.
  * @param[out]    out_fd Pointer receiving the newly created eventfd file
  * descriptor.
@@ -2242,6 +2253,12 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_enable_eventfd(
  * UNIX domain socket ancillary message passing (@ref rbipc_ipc_send_fds /
  * @ref rbipc_ipc_recv_fds) using SCM_RIGHTS, and the receiving processes bind
  * the duplicate descriptor to their ring handles using this function.
+ *
+ * @note Reactor topology contract (see @ref rbipc_enable_eventfd): all
+ * participating handles must bind the SAME eventfd object and exactly one
+ * designated reactor thread may drain it — handles bound to different eventfd
+ * objects only ever wake their own reactor, and a second concurrent drainer
+ * would consume the peer's counter value.
  *
  * @param[in,out] ring     Ring buffer handle.
  * @param[in]     event_fd Open eventfd descriptor (must be >= 0).
@@ -2272,6 +2289,11 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_get_eventfd(
 
 /**
  * @brief Drain accumulated counter notifications from the bound eventfd.
+ *
+ * @note Only the designated single reactor thread may drain (reactor topology
+ * contract, see @ref rbipc_enable_eventfd): a second concurrent drainer would
+ * consume the peer's counter value and miss the edge, and draining re-arms the
+ * shared NAPI coalescing latch.
  *
  * @param[in] ring Ring buffer handle with bound eventfd.
  *
