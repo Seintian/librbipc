@@ -115,8 +115,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_abort(rbipc_ring_t *ring,
  *
  * @details Amortizes the atomic write ticket increment and sequential
  * consistency fences across
- * @p count messages, applying cache-bypassing non-temporal streaming stores for
- * payloads >= 256 bytes.
+ * @p count messages, applying cache-bypassing non-temporal streaming stores
+ * for payloads at or above the detected streaming threshold (three quarters of
+ * the L3 cache size, floored at 256 KB); smaller payloads use regular copies.
  *
  * @param[in] ring  Ring buffer instance acting as the multicast topic.
  * @param[in] count Number of messages in batch arrays.
@@ -137,6 +138,14 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_publish_batch(
 
 /**
  * @brief Create a local subscriber handle attached to a topic ring buffer.
+ *
+ * @note Cursor (head/tail) semantics: the subscriber owns a private read
+ * cursor into the topic ring. @p from_oldest = true starts at the oldest
+ * message still buffered (the ring tail); @p from_oldest = false starts at the
+ * current published head — messages published BEFORE that attach are never
+ * delivered to this subscriber. The cursor only ever advances; lag beyond the
+ * topic capacity is reported as @ref RBIPC_ERR_OVERFLOW with the cursor
+ * clamped to the oldest valid slot.
  *
  * @param[in]  ring         Ring buffer instance.
  * @param[in]  from_oldest  If true, start reading from oldest available
@@ -289,6 +298,12 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF bool rbipc_sub_validate(
  * @details Polls the next slot, copies its payload into @p dst, and verifies
  *          via seqlock check (@ref rbipc_sub_validate) that the publisher did
  *          not wrap around and overwrite the slot during the copy.
+ *
+ * @note Loss semantics: when a torn read is detected (the publisher overwrote
+ * the slot mid-copy), the message is UNRECOVERABLY LOST for this subscriber —
+ * the cursor has already advanced past the slot, so the OVERFLOW error cannot
+ * be retried. Callers that require lossless delivery must size @p dst >= ring
+ * slot_size so the copy completes within the validity window.
  *
  * @param[in]  sub     Subscriber handle.
  * @param[out] dst     Destination buffer.

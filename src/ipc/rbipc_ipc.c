@@ -195,7 +195,7 @@ int rbipc_ipc_recv_fds(int socket_fd, int *out_fds, size_t max_count,
      * The control buffer may contain several cmsghdrs (e.g. SCM_CREDENTIALS
      * followed by one or more SCM_RIGHTS blocks). We walk all of them with
      * CMSG_NXTHDR, and only consume the first SCM_RIGHTS block, closing any
-     * deskriptors in later blocks and any excess beyond max_count.
+     * descriptors in later blocks and any excess beyond max_count.
      */
     size_t copy_count = 0;
     bool found_rights = false;

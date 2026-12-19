@@ -1030,6 +1030,12 @@ typedef struct {
  * @brief Retrieve process-cached hardware profile. Zero overhead on subsequent
  * calls.
  *
+ * @details The profile is calibrated exactly once on the first call
+ * (one-shot initialization guarded by an atomic state word). A thread killed
+ * while holding the initialization guard is a theoretical liveness hazard:
+ * concurrent first-callers spin on the guard until it completes — the guard
+ * is never retried or taken over.
+ *
  * @return Immutable pointer to cached hardware profile.
  */
 RBIPC_NODISCARD RBIPC_API const rbipc_hardware_profile_t *
@@ -1162,10 +1168,13 @@ typedef struct rbipc_ring rbipc_ring_t;
  * (F_SEAL_SHRINK | F_SEAL_GROW), initializes slot sequence state machines, and
  * establishes the shared memory virtual address region.
  *
- * @param[in]  name      POSIX shared memory object name (e.g. "/my_ring"), or
- * NULL/empty to use the default anonymous shared memory.
- * @param[in]  capacity  Requested slot count (must be power of two, >= @ref
- * RBIPC_MIN_CAPACITY).
+ * @param[in]  name      POSIX shared memory object name (e.g. "/my_ring"),
+ * or NULL to use the default anonymous shared memory. A non-NULL name must be
+ * a valid POSIX shared-memory name (initial '/', at least one following
+ * character, no further slashes, <= NAME_MAX); an empty string is NOT
+ * anonymous and fails with @ref RBIPC_ERR_INVAL.
+ * @param[in]  capacity  Requested slot count (automatically rounded up to the
+ * next power of two, >= @ref RBIPC_MIN_CAPACITY).
  * @param[in]  slot_size Requested payload size per slot in bytes.
  * @param[in]  flags     Creation flags (@ref RBIPC_CREATE_EXCL or @ref
  * RBIPC_CREATE_OVERWRITE) combined with optional role flags (@ref
@@ -1193,8 +1202,9 @@ typedef struct rbipc_ring rbipc_ring_t;
  * @return @ref RBIPC_OK on successful initialization.
  * @retval RBIPC_ERR_EXISTS if object exists and @ref RBIPC_CREATE_OVERWRITE was
  * not specified.
- * @retval RBIPC_ERR_INVAL  if parameters or flags are invalid, or if
- * @ref RBIPC_FLAG_PACKED is set with @p slot_size > @ref RBIPC_PACKED_MAX_LEN.
+ * @retval RBIPC_ERR_INVAL  if parameters or flags are invalid, if
+ * @ref RBIPC_FLAG_PACKED is set with @p slot_size > @ref RBIPC_PACKED_MAX_LEN,
+ * or if a non-NULL @p name is not a valid POSIX shared-memory name.
  * @retval RBIPC_ERR_NOMEM  if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS    if an underlying kernel syscall fails.
  *
@@ -1215,7 +1225,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_ex(
  * memory name (e.g. "/my_ring"), creates a named POSIX shared memory object.
  *
  * @param[in]  name      POSIX shared memory object name (e.g. "/my_ring"), or
- * NULL/empty to create the default anonymous memory ring buffer.
+ * NULL to create the default anonymous memory ring buffer. A non-NULL name
+ * must be a valid POSIX shared-memory name (initial '/', at least one
+ * following character, no further slashes); an empty string is NOT anonymous
+ * and fails with @ref RBIPC_ERR_INVAL.
  * @param[in]  capacity  Requested slot count (automatically rounded up to next
  * power of two).
  * @param[in]  slot_size Requested payload size per slot in bytes.
@@ -1224,7 +1237,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_ex(
  *
  * @return @ref RBIPC_OK on successful initialization.
  * @retval RBIPC_ERR_EXISTS if named object exists.
- * @retval RBIPC_ERR_INVAL  if parameters are invalid.
+ * @retval RBIPC_ERR_INVAL  if parameters are invalid or a non-NULL @p name is
+ * not a valid POSIX shared-memory name.
  * @retval RBIPC_ERR_NOMEM  if virtual memory allocation or mmap fails.
  * @retval RBIPC_ERR_SYS    if an underlying kernel syscall fails.
  *
@@ -1274,6 +1288,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_create_anon(
  * @retval RBIPC_ERR_INVAL if @p name or @p out_ring is NULL or @p role_flags is
  * invalid.
  * @retval RBIPC_ERR_NOMEM if virtual address space mapping fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if shm_open or fstat fails.
  *
  * @see rbipc_attach
@@ -1303,6 +1319,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_ex(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p name or @p out_ring is NULL or invalid.
  * @retval RBIPC_ERR_NOMEM if virtual address space mapping fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if shm_open or fstat fails (e.g. ENOENT if ring does
  * not exist).
  *
@@ -1330,6 +1348,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach(
  * post-map size re-check rejecting an object truncated below the layout size
  * by a concurrent peer ftruncate(2).
  * @retval RBIPC_ERR_NOMEM if virtual memory allocation or mmap fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if system calls fail.
  *
  * @see rbipc_attach_fd
@@ -1356,6 +1376,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_attach_fd_ex(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p fd is invalid or @p out_ring is NULL.
  * @retval RBIPC_ERR_NOMEM if memory mapping fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if descriptor validation or memory mapping fails.
  *
  * @see rbipc_attach_fd_ex
@@ -1398,7 +1420,9 @@ RBIPC_API RBIPC_LEAF int rbipc_detach(rbipc_ring_t *ring);
 
  *
  * @return @ref RBIPC_OK on success.
- * @retval RBIPC_ERR_INVAL if @p name is NULL.
+ * @retval RBIPC_ERR_INVAL if @p name is NULL or not a valid POSIX
+ * shared-memory name (empty string, missing initial '/', embedded '/', '..'
+ * components, or longer than NAME_MAX).
  * @retval RBIPC_ERR_SYS   if shm_unlink fails (e.g. ENOENT).
  *
  * @see rbipc_create
@@ -1437,12 +1461,14 @@ rbipc_get_wait_policy(const rbipc_ring_t *ring);
  * @details Atomically reserves the next available sequential slot using
  * ticket-based CAS. If the ring buffer is completely full, suspends the thread
  * immediately via Linux sys_futex in a zero-spin passive wait until consumers
- * release occupied slots. On success, provides direct pointer access to the
- * shared slot buffer for in-place writing.
+ * release occupied slots (with an adaptive wait policy configured via @ref
+ * rbipc_set_wait_policy, the thread spins briefly before suspending). On
+ * success, provides direct pointer access to the shared slot buffer for
+ * in-place writing.
  *
  * @param[in]  ring       Ring buffer handle.
- * @param[in]  len        Requested payload length in bytes (must satisfy 0 <
- * len <= slot_size).
+ * @param[in]  len        Requested payload length in bytes (len <= slot_size; a
+ * zero-length reservation is valid and publishes an empty message).
  * @param[out] out_buf    Direct memory pointer into the shared payload buffer.
  * @param[out] ticket     Assigned ticket number, required for subsequent commit
  * or abort.
@@ -1451,6 +1477,16 @@ rbipc_get_wait_policy(const rbipc_ring_t *ring);
  * @retval RBIPC_ERR_INVAL    if arguments are null or @p len exceeds configured
  * slot capacity.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has entered shutdown state.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
+ *
+ * @note The returned @p out_buf is guaranteed to be cache-line aligned (64
+ * bytes).
+ * @warning The caller MUST call @ref rbipc_commit_write or @ref
+ * rbipc_abort_write with @p ticket.
+ * @note If an error is returned after the internal ticket claim (shutdown
+ * detected while waiting for the slot), the library aborts the abandoned turn
+ * before returning; any residual hole is healed by the audit engine, so
+ * writers never need manual cleanup of an abandoned ticket.
  *
  * @note The returned @p out_buf is guaranteed to be cache-line aligned (64
  * bytes).
@@ -1487,6 +1523,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_reserve_write(
  * vacant.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer is shutting down.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_reserve_write
  */
@@ -1584,8 +1621,12 @@ RBIPC_API RBIPC_COLD RBIPC_LEAF int rbipc_abort_write(
  * @retval RBIPC_ERR_POISONED if producer crashed; slot skipped safely.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has been shut down and drained.
  * @retval RBIPC_ERR_INVAL    if arguments are null.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @note Payload memory remains valid until @ref rbipc_read_release is called.
+ * @note If shutdown is detected while this reader waits on a not-yet-committed
+ * slot, the claimed read ticket is abandoned (terminal state; nothing is lost
+ * because the slot had not been published).
  * @see rbipc_read_release
  * @see rbipc_read_acquire_timeout
  * @see rbipc_read_acquire_nonblock
@@ -1613,6 +1654,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire(
  * @retval RBIPC_ERR_POISONED if producer crashed.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_read_acquire
  */
@@ -1692,6 +1734,7 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release(
  * slot size.
  * @retval RBIPC_ERR_TIMEOUT  if deadline expired before a slot became vacant.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_write
  * @see rbipc_write_nonblock
@@ -1712,6 +1755,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_timeout(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_write_timeout
  * @see rbipc_write_nonblock
@@ -1732,6 +1776,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write(
  * @retval RBIPC_ERR_FULL     if the ring buffer is currently full.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_write
  * @see rbipc_write_timeout
@@ -1764,6 +1809,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_write_nonblock(
  * @retval RBIPC_ERR_OVERFLOW if actual message length exceeds @p max_len
  * (payload truncated to @p max_len bytes, actual length returned in @p
  * out_len).
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_read
  * @see rbipc_read_nonblock
@@ -1790,6 +1836,7 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_timeout(
  * @retval RBIPC_ERR_OVERFLOW if actual message length exceeds @p max_len
  * (payload truncated to @p max_len bytes, actual length returned in @p
  * out_len).
+ * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
  *
  * @see rbipc_read_timeout
  * @see rbipc_read_nonblock
@@ -1833,8 +1880,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_nonblock(
  * fetch-and-add operation.
  *
  * @param[in,out] ring         Ring buffer handle.
- * @param[in]     count        Requested slot count (must be > 0 and <=
- * capacity).
+ * @param[in]     count        Requested slot count (must be > 0; values above
+ * ring capacity are silently clamped to capacity).
  * @param[out]    iovecs       Caller-provided array of at least @p count vector
  * descriptors.
  * @param[out]    out_reserved Pointer receiving actual number of successfully
@@ -1991,7 +2038,8 @@ RBIPC_API RBIPC_COLD RBIPC_LEAF int rbipc_abort_write_batch(
  * claim.
  *
  * @param[in,out] ring         Ring buffer handle.
- * @param[in]     count        Maximum number of messages to acquire.
+ * @param[in]     count        Maximum number of messages to acquire (values
+ * above ring capacity are silently clamped to capacity).
  * @param[out]    rovecs       Caller-provided array of at least @p count vector
  * descriptors.
  * @param[out]    out_acquired Pointer receiving number of messages successfully
@@ -2106,7 +2154,9 @@ RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_release_rovecs(
 
 /**
  * @defgroup rbipc_streaming Streaming & Cache-Bypassing I/O Operations
- * @brief Non-temporal streaming stores for large payloads (> 16 KB).
+ * @brief Non-temporal streaming stores for large payloads (at or above the
+ * detected streaming threshold: three quarters of the L3 cache size, floored
+ * at 256 KB; see @ref rbipc_get_hardware_profile).
  * @{
  */
 
@@ -2231,6 +2281,11 @@ RBIPC_API RBIPC_LEAF int rbipc_shutdown(rbipc_ring_t *ring);
  * reactor, and a second concurrent drainer would consume the peer's counter
  * value. Drain exclusively from the designated reactor thread via @ref
  * rbipc_eventfd_drain.
+ *
+ * The signal path writes 1 to the eventfd counter and intentionally discards
+ * the write() result: a saturated counter (ULLONG_MAX pending) means a
+ * wakeup is already pending for the drainer and the NAPI latch stays armed,
+ * so no subsequent edge is lost.
  *
  * @param[in,out] ring   Ring buffer handle.
  * @param[out]    out_fd Pointer receiving the newly created eventfd file
@@ -2613,6 +2668,11 @@ RBIPC_NODISCARD RBIPC_API bool rbipc_dma_available(void);
  * @details Blocking variant: waits for ring space and for the device
  * completion without a deadline.
  *
+ * @note Zero-length contract: unlike the single-slot and streaming copy APIs
+ * (which accept @p len == 0 and publish empty messages), the DMA path requires
+ * @p len >= 1 — a zero-byte DMA descriptor is rejected with @ref
+ * RBIPC_ERR_INVAL.
+ *
  * @param[in,out] ring Ring buffer handle.
  * @param[in]     buf  Source payload buffer.
  * @param[in]     len  Payload byte count.
@@ -2684,6 +2744,12 @@ RBIPC_NODISCARD RBIPC_API bool rbipc_cxl_available(void);
 /**
  * @brief Creates a shared memory ring mapped over a persistent CXL DAX device.
  *
+ * @note The @p dax_path descriptor is used as an opaque persistent backing
+ * file: any openable (O_CREAT-eligible) regular file or device node is
+ * accepted and the CXL cache-flush discipline is applied on top. DAX device
+ * semantics are NOT verified — callers must pass a real DAX device node for
+ * actual persistent-memory guarantees.
+ *
  * @param[in]  dax_path  Path to CXL DAX device (/dev/daxX.Y), or NULL for
  * auto-probe.
  * @param[in]  capacity  Slot capacity (strictly a power of two).
@@ -2700,6 +2766,11 @@ RBIPC_NODISCARD RBIPC_API int rbipc_create_cxl(const char *dax_path,
 /**
  * @brief Probe whether host Linux kernel supports the io_uring asynchronous
  * subsystem.
+ *
+ * @details The probe performs a real io_uring_setup(2) syscall (creating and
+ * immediately closing a kernel io_uring instance) once, then caches the
+ * result — the one-time side effect is inherent to kernel capability
+ * detection.
  *
  * @return true if io_uring is functional.
  */

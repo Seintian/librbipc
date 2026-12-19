@@ -37,9 +37,9 @@ RBIPC_NODISCARD RBIPC_INTERNAL int rbipc_ring_init_and_format_fd(
 
 /**
  * @brief Allocates and initializes a heap-allocated ring buffer runtime handle.
- * @details Allocates a @c struct @c rbipc_ring instance via @c calloc, records
- * all memory mappings and offsets, populates descriptor metadata, and caches
- * the current process PID.
+ * @details Allocates a @c struct @c rbipc_ring instance via @c posix_memalign,
+ * records all memory mappings and offsets, populates descriptor metadata, and
+ * caches the current process PID.
  *
  * @param[in] fd            Shared memory file descriptor.
  * @param[in] name          Optional POSIX shared memory object name (may be @c

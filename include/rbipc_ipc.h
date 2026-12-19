@@ -101,6 +101,9 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_recv_fd(
  * @param[out] out_count Pointer to store actual count of received file
  * descriptors.
  *
+ * @note Every entry of @p out_fds is pre-set to -1; entries beyond the
+ * received count remain -1 and must not be used (or closed) by the caller.
+ *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if arguments are invalid or max_count is 0.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or ancillary SCM_RIGHTS payload is
@@ -144,6 +147,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_send_fd(
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative, @p role_flags is
  * invalid, @p out_ring is NULL, or the received eventfd descriptor is not
  * an `eventfd(2)` object.
+ * @retval RBIPC_ERR_NOMEM if the attach-side virtual memory allocation or
+ * mmap fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or attachment fails.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_ex(
@@ -158,6 +165,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_ex(
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative or @p out_ring is NULL.
+ * @retval RBIPC_ERR_NOMEM if the attach-side virtual memory allocation or
+ * mmap fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or attachment fails.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd(int socket_fd,
@@ -199,6 +210,13 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_get_peer_cred(
  * @return @ref RBIPC_OK if peer matches expected credentials.
  * @retval RBIPC_ERR_INVAL if credentials do not match or arguments are invalid.
  * @retval RBIPC_ERR_SYS   if getsockopt fails.
+ *
+ * @note Identity semantics: the credentials authenticate the socket PEER at
+ * getsockopt(2) time (per-socket, kernel-attested identity) — they are not
+ * bound to, and do not by themselves authenticate, the transferred ring
+ * object. Argument errors and credential mismatch are deliberately conflated
+ * into @ref RBIPC_ERR_INVAL (do not rely on the error code to distinguish a
+ * hostile peer from a caller bug).
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_ipc_verify_peer(
     int socket_fd, uid_t expected_uid, gid_t expected_gid);
@@ -232,6 +250,10 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_send_fd_auth(
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if verification fails or parameters are invalid.
+ * @retval RBIPC_ERR_NOMEM if the attach-side virtual memory allocation or
+ * mmap fails.
+ * @retval RBIPC_ERR_FULL  if the ring is WAIT_FREE and its cooperative helper
+ * table (RBIPC_HELP_MAX_PEERS, 64 peers) is already full.
  * @retval RBIPC_ERR_SYS   if system calls fail.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_auth(
