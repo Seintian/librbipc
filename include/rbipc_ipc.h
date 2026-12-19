@@ -134,9 +134,16 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_send_fd(
  * RBIPC_ROLE_CONSUMER, RBIPC_ROLE_MONITOR).
  * @param[out] out_ring    Location to store the attached ring buffer handle.
  *
+ * The optional second descriptor of the SCM_RIGHTS message is bound as the
+ * reactor eventfd. Its kernel object type is validated at this zero-trust
+ * boundary (it must be an `eventfd(2)` anonymous inode); any other
+ * descriptor is rejected so the signal path can never write into a
+ * mis-typed fd.
+ *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_INVAL if @p socket_fd is negative, @p role_flags is
- * invalid, or @p out_ring is NULL.
+ * invalid, @p out_ring is NULL, or the received eventfd descriptor is not
+ * an `eventfd(2)` object.
  * @retval RBIPC_ERR_SYS   if recvmsg fails or attachment fails.
  */
 RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_recv_fd_ex(

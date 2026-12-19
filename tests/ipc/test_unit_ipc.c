@@ -9,8 +9,21 @@
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
+#include <dirent.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+
+static long count_open_fds(void) {
+    long n = 0;
+    DIR *d = opendir("/proc/self/fd");
+    assert(d != nullptr);
+    while (readdir(d) != nullptr) {
+        n++;
+    }
+    closedir(d);
+    return n;
+}
 
 static void test_ipc_invalid_params(void) {
     int sv[2];
@@ -202,6 +215,47 @@ static void test_ipc_auto_eventfd_binding(void) {
     close(sv[1]);
 }
 
+static void test_ipc_eventfd_type_validation(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+
+    rbipc_ring_t *sender_ring = nullptr;
+    assert(rbipc_create(nullptr, 16, 64, &sender_ring) == RBIPC_OK);
+    int shm_fd = rbipc_get_fd(sender_ring);
+    assert(shm_fd >= 0);
+
+    /* A hostile peer sending a memfd in the eventfd slot must be rejected
+     * with RBIPC_ERR_INVAL: the reactor signal path would otherwise write 8
+     * bytes into the mis-typed descriptor (shared-memory corruption). Both
+     * received descriptors must be closed (no fd leak). */
+    int evil = memfd_create("rbipc-test-evil-memfd", 0);
+    assert(evil >= 0);
+    int evil_fds[2] = {shm_fd, evil};
+    assert(rbipc_ipc_send_fds(sv[0], evil_fds, 2) == RBIPC_OK);
+
+    rbipc_ring_t *recv_ring = nullptr;
+    long fds_before = count_open_fds();
+    assert(rbipc_recv_fd_ex(sv[1], RBIPC_ROLE_CONSUMER, &recv_ring) ==
+           RBIPC_ERR_INVAL);
+    assert(recv_ring == nullptr);
+    assert(count_open_fds() == fds_before);
+    close(evil); /* sender-side copy lives in this test process */
+
+    /* A socket fd in the eventfd slot must equally be rejected. */
+    int evil2 = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(evil2 >= 0);
+    int evil2_fds[2] = {shm_fd, evil2};
+    assert(rbipc_ipc_send_fds(sv[0], evil2_fds, 2) == RBIPC_OK);
+    assert(rbipc_recv_fd_ex(sv[1], RBIPC_ROLE_CONSUMER, &recv_ring) ==
+           RBIPC_ERR_INVAL);
+    assert(recv_ring == nullptr);
+    close(evil2);
+
+    rbipc_detach(sender_ring);
+    close(sv[0]);
+    close(sv[1]);
+}
+
 int main(void) {
     printf("[test_unit_ipc] Running UNIX domain socket SCM_RIGHTS tests...\n");
     test_ipc_invalid_params();
@@ -209,6 +263,7 @@ int main(void) {
     test_ipc_peer_credentials_and_auth();
     test_ipc_multi_fds();
     test_ipc_auto_eventfd_binding();
+    test_ipc_eventfd_type_validation();
     printf("[test_unit_ipc] All tests passed successfully.\n");
     return 0;
 }
