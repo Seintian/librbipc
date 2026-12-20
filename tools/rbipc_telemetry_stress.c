@@ -109,8 +109,8 @@ static void *consumer_worker(void *arg) {
             continue;
 
         if (rc == RBIPC_ERR_POISONED) {
-            /* Safely bypass and recycle poisoned slot */
-            rbipc_read_release(ring, ticket);
+            /* Poisoned turn: the acquire self-released the claimed ticket
+             * (Phase 20.7); just retry on the next turn. */
             continue;
         }
 

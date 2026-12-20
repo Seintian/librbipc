@@ -101,7 +101,7 @@ static void run_consumer(int expected_iterations) {
         } else if (rc == RBIPC_ERR_POISONED) {
             printf("[Consumer] Skipped poisoned slot (ticket %lu)\n",
                    (unsigned long)ticket);
-            rbipc_read_release(ring, ticket);
+            /* The acquire self-released the poisoned claim (Phase 20.7). */
             continue;
         } else if (rc != RBIPC_OK) {
             fprintf(stderr, "[Consumer] Read acquire failed: %s (%d)\n",

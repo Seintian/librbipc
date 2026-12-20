@@ -146,8 +146,8 @@ static void test_stats_lease_and_cumulative_counters(void) {
     rc = rbipc_read_acquire(ring, &rbuf, &rlen, &rticket);
     assert(rc == RBIPC_ERR_POISONED);
     assert(rticket == 0);
-    rc = rbipc_read_release(ring, rticket);
-    assert(rc == RBIPC_OK);
+    /* No explicit release: the acquire self-released the poisoned claim
+     * (Phase 20.7); the slot is already recycled for the next wrap. */
 
     /* 2. Write and acquire a message, let lease expire and revoke */
     rc = rbipc_reserve_write(ring, 32, &wbuf, &wticket);

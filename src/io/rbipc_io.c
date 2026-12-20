@@ -846,12 +846,11 @@ int rbipc_abort_write(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
  * ============================================================================
  */
 
-RBIPC_LEAF
-int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
-                               uint64_t timeout_ns,
-                               const void **RBIPC_RESTRICT out_buf,
-                               uint32_t *RBIPC_RESTRICT out_len,
-                               uint64_t *RBIPC_RESTRICT ticket) {
+static int rbipc_read_acquire_timeout_core(rbipc_ring_t *RBIPC_RESTRICT ring,
+                                           uint64_t timeout_ns,
+                                           const void **RBIPC_RESTRICT out_buf,
+                                           uint32_t *RBIPC_RESTRICT out_len,
+                                           uint64_t *RBIPC_RESTRICT ticket) {
     if (RBIPC_UNLIKELY(!ring || !ring->hdr || !out_buf || !out_len ||
                        !ticket)) {
         return RBIPC_ERR_INVAL;
@@ -1002,6 +1001,38 @@ int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             rbipc_cpu_pause();
         }
     }
+}
+
+/**
+ * @brief Acquire the next committed message with self-releasing poison claims
+ * (Zero-Copy).
+ *
+ * @details Every @ref RBIPC_ERR_POISONED exit of the core carries a claimed
+ * read ticket, but the poisoner has already advanced the turn's sequence past
+ * it, so the ticket can never yield a message. The claim is released here so
+ * the slot recycles for the next capacity wrap even when the caller simply
+ * retries; @p ticket reports the skipped turn for telemetry.
+ */
+int rbipc_read_acquire_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
+                               uint64_t timeout_ns,
+                               const void **RBIPC_RESTRICT out_buf,
+                               uint32_t *RBIPC_RESTRICT out_len,
+                               uint64_t *RBIPC_RESTRICT ticket) {
+    int rc = rbipc_read_acquire_timeout_core(ring, timeout_ns, out_buf, out_len,
+                                             ticket);
+    if (RBIPC_UNLIKELY(rc == RBIPC_ERR_POISONED)) {
+        /* Phase 20.7 (untrusted 8P/8C sustained-load wedge): the contract
+         * previously required the caller to release a POISONED claim, and a
+         * single missed release left the slot POISONED forever — every
+         * producer crossing the slot on a later wrap failed its ownership
+         * mark (POISONED fails closed), abandoned the turn, and the consumer
+         * holding the slot's next turn then waited for a sequence that could
+         * never advance. Mirrors the self-release rbipc_read_timeout has
+         * always performed. A caller release after this point fails closed
+         * with RBIPC_ERR_TIMEOUT (double-release arbitration). */
+        (void)rbipc_read_release(ring, *ticket);
+    }
+    return rc;
 }
 
 RBIPC_LEAF
@@ -1203,12 +1234,7 @@ int rbipc_read_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
     int rc = rbipc_read_acquire_timeout(ring, timeout_ns, &slot_buf,
                                         &actual_len, &ticket);
     if (RBIPC_UNLIKELY(rc != RBIPC_OK)) {
-        if (rc == RBIPC_ERR_POISONED) {
-            int rel_rc = rbipc_read_release(ring, ticket);
-            if (RBIPC_UNLIKELY(rel_rc != RBIPC_OK)) {
-                return rel_rc;
-            }
-        }
+        /* RBIPC_ERR_POISONED exits are self-released by the acquire core. */
         return rc;
     }
 

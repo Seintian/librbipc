@@ -49,7 +49,7 @@ static void *rbipc_tput_worker(void *p) {
         idle_cpu_pause();
     const void *buf;
     uint32_t len;
-    uint64_t ticket;
+    uint64_t ticket = 0;
     for (uint64_t i = 0; i < g_tput_iters; i++) {
         while (rbipc_read_acquire(a->r, &buf, &len, &ticket) != RBIPC_OK)
             idle_cpu_pause();
@@ -154,7 +154,7 @@ static void *rbipc_wake_worker(void *p) {
     rbipc_wake_arg_t *a = (rbipc_wake_arg_t *)p;
     const void *buf;
     uint32_t len;
-    uint64_t ticket;
+    uint64_t ticket = 0;
     while (!atomic_load_explicit(a->stop, memory_order_acquire)) {
         if (rbipc_read_acquire(a->r, &buf, &len, &ticket) == RBIPC_OK) {
             uint64_t now = idle_get_ns();
@@ -217,7 +217,7 @@ static void *rbipc_idle_worker(void *p) {
     rbipc_idle_arg_t *a = (rbipc_idle_arg_t *)p;
     const void *buf;
     uint32_t len;
-    uint64_t ticket;
+    uint64_t ticket = 0;
     while (!atomic_load_explicit(a->start, memory_order_acquire))
         idle_cpu_pause();
     uint64_t cpu0 = idle_get_thread_cpu_ns();

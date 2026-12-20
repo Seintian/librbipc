@@ -81,7 +81,8 @@ int main(void) {
     rc = rbipc_read_acquire(ring, &r_buf, &r_len, &r_ticket);
     assert(rc == RBIPC_ERR_POISONED);
     assert(r_ticket == ticket1);
-    rbipc_read_release(ring, r_ticket);
+    /* No release: the acquire self-released the poisoned claim (Phase 20.7);
+     * an explicit release here would fail closed with RBIPC_ERR_TIMEOUT. */
 
     /* Read MSG_2 */
     rc = rbipc_read_acquire(ring, &r_buf, &r_len, &r_ticket);
@@ -109,7 +110,7 @@ int main(void) {
     pthread_join(th, nullptr);
     assert(waiter.rc == RBIPC_ERR_POISONED);
     assert(waiter.ticket == ticket3);
-    rbipc_read_release(ring, waiter.ticket);
+    /* No release: the acquire self-released the poisoned claim (Phase 20.7). */
 
     /* 5. Convenience read (rbipc_read) encountering aborted write & wrap-around
      * recycling */
@@ -158,6 +159,59 @@ int main(void) {
     assert(strcmp(r_msg, "M5_RECYCLED") == 0);
 
     rbipc_detach(wrap_ring);
+
+    /* 6. Raw acquire POISONED self-release recycles the slot across a wrap
+     * (Phase 20.7 regression: the isolated-bench untrusted 8P/8C wedge). The
+     * caller must NOT release: rbipc_read_acquire[_timeout] releases a claimed
+     * ticket internally when the turn was poisoned. */
+    rbipc_ring_t *selfrel_ring = nullptr;
+    assert(rbipc_create(nullptr, 4, 64, &selfrel_ring) == RBIPC_OK);
+
+    /* Poison turn 0 via owner abort — the same slot fingerprint the audit
+     * hole healer leaves: sequence = ticket + 1, state POISONED. */
+    uint64_t poison_t = 0;
+    void *poison_buf = nullptr;
+    assert(rbipc_reserve_write(selfrel_ring, 32, &poison_buf, &poison_t) ==
+           RBIPC_OK);
+    assert(rbipc_abort_write(selfrel_ring, poison_t) == RBIPC_OK);
+
+    const void *sr_buf = nullptr;
+    uint32_t sr_len = 0;
+    uint64_t sr_ticket = 0;
+    assert(rbipc_read_acquire(selfrel_ring, &sr_buf, &sr_len, &sr_ticket) ==
+           RBIPC_ERR_POISONED);
+    assert(sr_ticket == poison_t);
+    /* No rbipc_read_release here — the acquire self-released the claim. */
+
+    /* Turns 1..3, then drain so turn 4 can reserve (cap = 4). */
+    for (unsigned i = 1; i <= 3; i++) {
+        char name[8];
+        snprintf(name, sizeof(name), "S%u", i);
+        assert(rbipc_write(selfrel_ring, name, (uint32_t)(strlen(name) + 1)) ==
+               RBIPC_OK);
+    }
+    for (unsigned i = 1; i <= 3; i++) {
+        char expect[8];
+        snprintf(expect, sizeof(expect), "S%u", i);
+        assert(rbipc_read_acquire_timeout(selfrel_ring, 2000000000ULL, &sr_buf,
+                                          &sr_len, &sr_ticket) == RBIPC_OK);
+        assert(sr_len == (uint32_t)(strlen(expect) + 1));
+        assert(strcmp((const char *)sr_buf, expect) == 0);
+        assert(rbipc_read_release(selfrel_ring, sr_ticket) == RBIPC_OK);
+    }
+
+    /* Turn 4 lands on slot 0 — the poisoned, self-released slot. Pre-fix the
+     * unreleased poison kept slot 0's sequence frozen at 1: the turn-4
+     * reservation failed its ownership mark and the turn-4 acquisition below
+     * waited for a sequence that could never advance (timeout). */
+    assert(rbipc_write(selfrel_ring, "S4", 3) == RBIPC_OK);
+    assert(rbipc_read_acquire_timeout(selfrel_ring, 2000000000ULL, &sr_buf,
+                                      &sr_len, &sr_ticket) == RBIPC_OK);
+    assert(sr_len == 3);
+    assert(strcmp((const char *)sr_buf, "S4") == 0);
+    assert(rbipc_read_release(selfrel_ring, sr_ticket) == RBIPC_OK);
+
+    rbipc_detach(selfrel_ring);
 
     rbipc_detach(ring);
     printf("[test_io_abort] All tests passed successfully.\n");

@@ -189,9 +189,8 @@ static void test_ticket_hole_crash_recovery(void) {
     assert(rc == RBIPC_ERR_POISONED);
     assert(r_ticket == 0);
 
-    /* Release recovered poisoned ticket hole */
-    rc = rbipc_read_release(ring, r_ticket);
-    assert(rc == RBIPC_OK);
+    /* No explicit release: the acquire self-released the poisoned claim
+     * (Phase 20.7); the recovered ticket hole is already recycled. */
 
     /* Normal producer writes ticket 1 */
     void *w_buf = nullptr;
@@ -253,9 +252,8 @@ int main(void) {
     assert(rc == RBIPC_ERR_POISONED);
     assert(r_ticket == 0);
 
-    /* Release poisoned slot */
-    rc = rbipc_read_release(ring, r_ticket);
-    assert(rc == RBIPC_OK);
+    /* No explicit release: the acquire self-released the poisoned claim
+     * (Phase 20.7); the slot is already recycled for the next wrap. */
 
     /* Verify subsequent normal communication works */
     void *w_buf = nullptr;

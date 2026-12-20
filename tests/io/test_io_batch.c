@@ -414,7 +414,8 @@ static void test_batch_soa_all_tiers_and_stats(void) {
         uint64_t rt = 0;
         int rrc = rbipc_read_acquire(ring, &rbuf, &rlen, &rt);
         assert(rrc == RBIPC_ERR_POISONED);
-        assert(rbipc_read_release(ring, rt) == RBIPC_OK);
+        /* No explicit release: the acquire self-released the poisoned claim
+         * (Phase 20.7) across all modes. */
 
         assert(rbipc_detach(ring) == RBIPC_OK);
     }

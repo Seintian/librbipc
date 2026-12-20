@@ -142,7 +142,7 @@ static void *consumer_fn(void *arg) {
     } else {
         const void *buf;
         uint32_t len;
-        uint64_t ticket;
+        uint64_t ticket = 0;
         char sink[64];
 
         for (uint64_t i = 0; i < iters; i++) {
@@ -194,7 +194,7 @@ static void *producer_fn(void *arg) {
         }
     } else if (ctx->mode == BENCH_MODE_PTR) {
         void *buf;
-        uint64_t ticket;
+        uint64_t ticket = 0;
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_reserve_write(r, 8, &buf, &ticket) != RBIPC_OK) {
@@ -207,7 +207,7 @@ static void *producer_fn(void *arg) {
         char payload[64];
         memset(payload, 0x5A, sizeof(payload));
         void *buf;
-        uint64_t ticket;
+        uint64_t ticket = 0;
 
         for (uint64_t i = 0; i < iters; i++) {
             while (rbipc_reserve_write(r, 64, &buf, &ticket) != RBIPC_OK) {

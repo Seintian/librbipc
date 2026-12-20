@@ -1651,17 +1651,21 @@ RBIPC_API RBIPC_COLD RBIPC_LEAF int rbipc_abort_write(
  * is not yet committed, enters passive futex suspension until the producer
  * publishes the message. Audits the producer PID; if the producer crashes
  * before committing, marks the slot POISONED and returns @ref
- * RBIPC_ERR_POISONED so the caller can discard the slot and advance.
+ * RBIPC_ERR_POISONED. The claimed read ticket is released internally before
+ * the error is reported (a poisoned turn can never yield a message), so the
+ * caller only retries; @p ticket reports the skipped turn.
  *
  * @param[in,out] ring       Ring buffer handle.
  * @param[out]    out_buf    Direct read-only pointer to payload in shared
  * memory.
  * @param[out]    out_len    Pointer receiving committed payload byte length.
- * @param[out]    ticket     Assigned ticket number, required for subsequent
- * release.
+ * @param[out]    ticket     Assigned ticket number (informational on @ref
+ * RBIPC_ERR_POISONED; the poisoned claim is released internally).
  *
  * @return @ref RBIPC_OK on successful message acquisition.
- * @retval RBIPC_ERR_POISONED if producer crashed; slot skipped safely.
+ * @retval RBIPC_ERR_POISONED if producer crashed or the turn was poisoned by
+ *         the audit hole healer; the claimed ticket is released internally
+ *         and the slot recycles for the next wrap.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has been shut down and drained.
  * @retval RBIPC_ERR_INVAL    if arguments are null.
  * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
@@ -1694,7 +1698,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_HOT RBIPC_LEAF int rbipc_read_acquire(
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_TIMEOUT  if deadline expires before message is committed.
  * @retval RBIPC_ERR_EMPTY    if @p timeout_ns is 0 and no message is ready.
- * @retval RBIPC_ERR_POISONED if producer crashed.
+ * @retval RBIPC_ERR_POISONED if the turn was poisoned (producer crash or audit
+ *         hole heal); the claimed ticket is released internally.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer has shut down.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
  * @retval RBIPC_ERR_SYS      if an underlying futex syscall fails.
@@ -1719,7 +1724,8 @@ RBIPC_NODISCARD RBIPC_API RBIPC_LEAF int rbipc_read_acquire_timeout(
  *
  * @return @ref RBIPC_OK on success.
  * @retval RBIPC_ERR_EMPTY    if no message is ready.
- * @retval RBIPC_ERR_POISONED if producer crashed.
+ * @retval RBIPC_ERR_POISONED if the turn was poisoned (producer crash or audit
+ *         hole heal); the claimed ticket is released internally.
  * @retval RBIPC_ERR_SHUTDOWN if ring buffer is shut down and drained.
  * @retval RBIPC_ERR_INVAL    if arguments are invalid.
  *
