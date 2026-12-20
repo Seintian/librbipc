@@ -11,6 +11,8 @@
 -Isrc/platform/cstd
 -Isrc/platform/arch
 -Isrc/platform/hw
+-Itests/framework
+-Itests/vendor/unity
 -Ibenchmarks
 -D_GNU_SOURCE
 -Wall

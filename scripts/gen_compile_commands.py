@@ -31,11 +31,17 @@ def main():
             "file": os.path.abspath(s)
         })
 
-    # Test executables
+    # Test executables. Mirror the Makefile test-link rule (UNITY + framework
+    # include paths and the UNITY_SUPPORT_64 define) so clangd resolves
+    # rbipc_test.h and unity.h for every test translation unit.
     for t in sorted(glob.glob("tests/*/*.c")):
         rel = t[6:-2]  # strip 'tests/' and '.c'
         b = f"bin/{rel}"
-        cmd = f"{cc} {base_flags} {t} -Llib -lrbipc -pthread -lm -o {b}"
+        cmd = (
+            f"{cc} {base_flags} -DUNITY_SUPPORT_64 "
+            "-Itests/vendor/unity -Itests/framework "
+            f"{t} -Llib -lrbipc -pthread -lm -o {b}"
+        )
         entries.append({
             "directory": cwd,
             "command": cmd,
@@ -77,6 +83,22 @@ def main():
                     "command": sub_cmd,
                     "file": os.path.abspath(sub_src)
                 })
+
+    # Vendored Unity test framework (built separately by the Makefile with
+    # -O2 and its own defines; see the $(UNITY_OBJ) rule). Emit an explicit
+    # entry so clangd does not have to infer flags for tests/vendor/unity.
+    unity_src = "tests/vendor/unity/unity.c"
+    if os.path.exists(unity_src):
+        cmd = (
+            f"{cc} {cstd} -O2 {arch_flag} -fPIC -DUNITY_SUPPORT_64 "
+            "-DUNITY_INCLUDE_DOUBLE -Itests/vendor/unity "
+            f"-c {unity_src} -o build/tests/vendor/unity/unity.o"
+        )
+        entries.append({
+            "directory": cwd,
+            "command": cmd,
+            "file": os.path.abspath(unity_src)
+        })
 
     # Tool executables
     for t_src in sorted(glob.glob("tools/*.c")):

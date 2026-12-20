@@ -38,3 +38,14 @@ If:
 CompileFlags:
   Add:
     - -xc
+
+---
+# Vendored third-party code (the Unity test framework under
+# tests/vendor/unity) is not held to the repository clang-tidy policy —
+# the `make clang-tidy` gate ($(CLANG_TIDY_SRCS)) covers src/ only, so
+# the editor must not surface upstream-code findings either.
+If:
+  PathMatch: .*tests/vendor/.*
+Diagnostics:
+  ClangTidy:
+    Remove: '*'
