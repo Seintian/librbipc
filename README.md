@@ -266,6 +266,21 @@ python3 scripts/run_comprehensive_suite.py
 sudo make install PREFIX=/usr/local
 ```
 
+### Editor Tooling (clangd)
+
+clangd resolves every source and header through `compile_commands.json`
+(regenerated automatically as a dependency of `make all`, or explicitly via
+`make compile_commands`). Before the first build, `compile_flags.txt` serves
+as the fallback compile command; both mirror `Makefile INCLUDE_FLAGS`.
+`.clangd` holds only LSP configuration (database location, diagnostics policy,
+`-xc`/`-xc-header` language scoping) — include paths are deliberately not
+duplicated there. If the editor reports `file not found` errors for repository
+headers (e.g. after include-path changes), regenerate the database:
+
+```bash
+make compile_commands   # then restart the clangd language server
+```
+
 ---
 
 ## License
