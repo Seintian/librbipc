@@ -2,7 +2,7 @@
 # =============================================================================
 # librbipc — SLURM ADR-1 threading-study job (COMPUTE-NODE side)
 #
-# ROADMAP Phase 18.6 / TODO.md §1 / ARCHITECTURE.md §7.12 ADR-1:
+# ROADMAP Phase 18.6 / ARCHITECTURE.md §7.12 ADR-1:
 # multi-core empirical comparison of the two preserved experimental threading
 # branches:
 #   - exp/threads-c11          @ cfe412b  (ISO C11 <threads.h> thrd_create)

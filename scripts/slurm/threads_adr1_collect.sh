@@ -3,7 +3,7 @@
 # librbipc — SLURM ADR-1 threading-study frontend wrapper (LOGIN-NODE side)
 #
 # Submits/invokes scripts/slurm/threads_adr1_job.sh on the cluster (ROADMAP
-# Phase 18.6; TODO.md §1; ARCHITECTURE.md §7.12 ADR-1).
+# Phase 18.6; ARCHITECTURE.md §7.12 ADR-1).
 #
 # SECURITY — READ BEFORE EDITING:
 #   The cluster endpoint is supplied EXCLUSIVELY through the environment

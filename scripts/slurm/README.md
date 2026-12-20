@@ -142,7 +142,7 @@ Useful environment knobs (all optional, forwarded to the job):
 | `LIBRBIPC_ADR1_REMOTE_STAGE` | `${TMPDIR:-/tmp}/librbipc-adr1-stage` | Login-node staging dir (shared scratch if `/tmp` is node-local). |
 | `LIBRBIPC_ADR1_RESULTS` | `<remote-stage>/librbipc-adr1-results-<ts>.tar.gz` | Results tarball path (shared storage, **never `$HOME`**, never inside a repo). |
 
-## 7. Benchmark matrix (mapping to TODO.md §1 / ADR-1)
+## 7. Benchmark matrix (ADR-1 threading study)
 
 Per branch (`threads-c11` @ `cfe412b`, `clone-futex` @ `e197df1`), built with
 `make CC=gcc clean all` inside its own detached work tree:
@@ -155,7 +155,7 @@ Per branch (`threads-c11` @ `cfe412b`, `clone-futex` @ `e197df1`), built with
 - **Topologies**: `--mpmc P C` for `1x1, 2x2, 4x4, 8x8` (1P-1C … 8P-8C), i.e.
   uncontended through heavy MPMC contention.
 - **Affinity**: `--pin` (workers pinned over the SLURM-affinity CPU set) —
-  exercises the affinity-control dimension TODO.md §1 asks about.
+  exercises the affinity-control dimension of the ADR-1 study.
 - **Wait policy**: `--adaptive` by default (matches the published v3 matrix
   baselines); `LIBRBIPC_ADR1_POLICIES="adaptive zero-spin"` extends the sweep.
 - **Result**: throughput (Mops/s) + mean latency (ns/op) per config, in both
@@ -201,12 +201,12 @@ Protocol) on the compute node:
    `BENCHMARKS.md` tables; the tarball is the backing dataset and its path
    must be recorded with the results.
 
-Mapping to TODO.md §1 deliverables: **MPMC throughput under contention**
+ADR-1 deliverables covered: **MPMC throughput under contention**
 (modes × topologies), **CPU affinity control** (`--pin`), and **payload-size
 sensitivity** (8 B / 64 B / 32-item batch) are covered. Thread-**startup cost**
 and **wakeup-latency percentiles** (p50/p99/p99.9/max) are *not* emitted by
 `bench_librbipc_isolated`; if the study needs them, extend the matrix with
-`bench_deep_dive` / the latency tooling in a follow-up (record as a new TODO
+`bench_deep_dive` / the latency tooling in a follow-up (record as a new ROADMAP
 item — do not silently redefine this harness). **TSan compatibility** is
 already documented in ADR-1 (glibc `thrd_create` segfaults under TSan, exit
 66) and is intentionally not re-run on the cluster.
