@@ -151,7 +151,7 @@ static void test_cxl_validation_and_file_backed_lifecycle(void) {
     int fd =
         open(path, O_CREAT | O_RDWR | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
     TEST_ASSERT_TRUE(fd >= 0);
-    TEST_ASSERT_EQUAL_INT(0, ftruncate(fd, 1024 * 1024));
+    TEST_ASSERT_EQUAL_INT(0, ftruncate(fd, (off_t)1024 * 1024));
     close(fd);
 
     TEST_ASSERT_RC(

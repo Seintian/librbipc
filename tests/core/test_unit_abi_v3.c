@@ -275,6 +275,7 @@ typedef struct {
     uint64_t count;
     uint64_t id;
     RBIPC_ATOMIC(uint64_t) * sum;
+    int failed;
 } remap_mpmc_ctx_t;
 
 static void *remap_mpmc_producer(void *arg) {
@@ -283,7 +284,8 @@ static void *remap_mpmc_producer(void *arg) {
         uint64_t val = (ctx->id * ctx->count) + i + 1ULL;
         int rc = rbipc_write(ctx->ring, &val, sizeof(val));
         if (rc != RBIPC_OK) {
-            return (void *)(uintptr_t)1U;
+            ctx->failed = 1;
+            return nullptr;
         }
     }
     return nullptr;
@@ -297,7 +299,8 @@ static void *remap_mpmc_consumer(void *arg) {
         uint32_t len = 0;
         int rc = rbipc_read(ctx->ring, &val, sizeof(val), &len);
         if (rc != RBIPC_OK || len != sizeof(val)) {
-            return (void *)(uintptr_t)1U;
+            ctx->failed = 1;
+            return nullptr;
         }
         local_sum += val;
     }
@@ -342,6 +345,8 @@ static void test_cache_remap_mpmc_stress(void) {
         TEST_ASSERT_EQUAL_INT(0, pthread_join(cons[i], &cr));
         TEST_ASSERT_NULL(pr);
         TEST_ASSERT_NULL(cr);
+        TEST_ASSERT_FALSE(pctx[i].failed);
+        TEST_ASSERT_FALSE(cctx[i].failed);
     }
 
     uint64_t n = 2ULL * per_thread;

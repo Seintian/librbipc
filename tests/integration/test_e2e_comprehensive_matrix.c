@@ -140,7 +140,7 @@ static void test_e2e_fork_scm_rights_epoll_batch_shutdown(void) {
         TEST_ASSERT_RC(RBIPC_OK,
                        rbipc_reserve_write_batch(prod, req, iov, &got));
         for (uint32_t i = 0; i < got; ++i) {
-            uint64_t v = (uint64_t)(sent + i);
+            uint64_t v = (uint64_t)sent + i;
             memcpy(iov[i].buf, &v, sizeof(v));
             tickets[i] = iov[i].ticket;
             lens[i] = (uint32_t)sizeof(v);

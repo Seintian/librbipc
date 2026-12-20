@@ -258,7 +258,7 @@ static void test_shm_thp_dynamic_hugepages(void) {
 
     rbipc_stats_t stats;
     assert(rbipc_get_stats(ring, &stats) == RBIPC_OK);
-    assert(stats.data_size == 4 * 1024 * 1024);
+    assert(stats.data_size == 4ULL * 1024 * 1024);
     uint64_t data_offset = stats.total_shm_size - stats.data_size;
     size_t hps = rbipc_huge_page_size();
     if (stats.data_size >= hps) {
