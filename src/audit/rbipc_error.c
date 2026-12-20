@@ -15,6 +15,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <stdio.h>
 
 /**
  * @brief Maps an error code to a static description string.
@@ -52,8 +53,6 @@ rbipc_strerror(int err) {
             return "Unknown error";
     }
 }
-
-#include <stdio.h>
 
 /**
  * @brief Helper: thread-safely translate an errno value into a caller buffer.
