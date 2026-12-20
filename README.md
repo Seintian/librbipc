@@ -54,7 +54,7 @@ librbipc/
 │   │   ├── rbipc_predicate.h# Side-effect-free invariant validation predicates
 │   │   ├── rbipc_ring.c/.h  # Handle allocation, layout probe, and cooperative shutdown
 │   │   ├── rbipc_slot.c/.h  # Vyukov sequence state machine and consumer release
-│   │   └── rbipc_waitfree.c/.h # Nikolaev wCQ helping engine (dormant in v3.0.0: no production poster; wire-up v3.1)
+│   │   └── rbipc_waitfree.c/.h # Nikolaev wCQ helping engine (active since v3.1.0: production post side wired)
 │   ├── io/                  # High-throughput zero-copy I/O and vector scanning
 │   │   ├── rbipc_batch.c/.h # B-Queue scatter-gather vector batch reservation/commit
 │   │   ├── rbipc_dma.c/.h   # Intel DSA hardware DMA offload and vector streaming fallback

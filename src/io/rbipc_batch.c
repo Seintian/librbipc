@@ -255,8 +255,7 @@ static void rbipc_batch_populate_acquired(
             rbipc_slot_t *slot = &slots[idx];
             rovecs[i].ticket = ticket_i;
 
-            uint32_t state =
-                atomic_load_explicit(&slot->state, memory_order_acquire);
+            uint32_t state = rbipc_slot_heal_committed_state(slot);
             rbipc_slot_mark_acquired(slot, my_pid, lease_now_ts);
             if (RBIPC_LIKELY(rbipc_slot_state_is_committed(state))) {
                 uint32_t len =

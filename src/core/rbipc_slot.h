@@ -338,6 +338,44 @@ RBIPC_INTERNAL RBIPC_LEAF bool rbipc_slot_recover_expired_lease_ex(
     bool is_packed);
 
 /**
+ * @brief Heal a torn release claim observed at a committed sequence.
+ *
+ * @details Loads the slot lifecycle state and, when it reads EMPTY at a
+ *          committed sequence (the caller has loaded
+ *          @c sequence == ticket + 1 with acquire ordering), restores
+ *          COMMITTED via a single CAS and returns the authoritative state.
+ *          EMPTY at a committed sequence is provably a torn release claim
+ *          and never a legitimate lifecycle value: the poisoners are
+ *          sequence-gated to the vacant turn (sequence == ticket) and no
+ *          producer can mark the slot RESERVED (vacancy requires
+ *          sequence == ticket + capacity). A releaser that won the
+ *          vacate-claim state CAS against a recycled turn's COMMITTED and
+ *          then lost its own sequence CAS publishes exactly this state. The
+ *          commit's payload and length are intact and visible (release
+ *          -ordered by the commit's sequence CAS the caller already
+ *          observed), so COMMITTED is the unique correct value. Losing the
+ *          restore CAS means a concurrent healer won; the failed CAS writes
+ *          the observed value back and it is returned as authoritative.
+ *
+ * @param[in,out] slot Direct pointer to slot descriptor.
+ *
+ * @return The authoritative lifecycle state after the heal attempt.
+ */
+RBIPC_INLINE uint32_t rbipc_slot_heal_committed_state(rbipc_slot_t *slot) {
+    uint32_t state = atomic_load_explicit(&slot->state, memory_order_acquire);
+    if (RBIPC_LIKELY(state != RBIPC_SLOT_EMPTY)) {
+        return state;
+    }
+    uint32_t expected = RBIPC_SLOT_EMPTY;
+    if (atomic_compare_exchange_strong_explicit(
+            &slot->state, &expected, RBIPC_SLOT_COMMITTED, memory_order_acq_rel,
+            memory_order_acquire)) {
+        return RBIPC_SLOT_COMMITTED;
+    }
+    return expected;
+}
+
+/**
  * @brief Release a consumed slot back to the ring buffer with expected consumer
  * PID validation.
  *

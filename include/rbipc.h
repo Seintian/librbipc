@@ -582,13 +582,19 @@ extern "C" {
                buffers. Falls back cleanly if hugepages are unavailable on     \
                host. */
 #define RBIPC_FLAG_WAIT_FREE                                                   \
-    0x0200U /**< Nikolaev wCQ bounded wait-free helping mode. NOTE (v3.0.0):   \
-               the helping engine is implemented and unit-tested but dormant   \
-               in production — no path posts help requests yet, so the O(P)  \
-               step bound is a design goal for v3.1, not a shipped guarantee.  \
-               The flag still changes observable behavior: rings allocate the  \
+    0x0200U /**< Nikolaev wCQ bounded wait-free helping mode (active since     \
+               v3.1.0): every WRITE/READ turn on the ring announces itself in  \
+               the 64-peer help table while it is pending, and any peer        \
+               rendering cooperative assistance completes the turn of a        \
+               producer/consumer preempted mid-operation, delivering the       \
+               deterministic O(P) step bound that eliminates starvation and    \
+               p99.999 tail spikes under OS preemption. Rings allocate the     \
                64-peer help table and attach fails with RBIPC_ERR_FULL when    \
-               that table is exhausted. */
+               that table is exhausted. Caveats: helping assists               \
+               mid-operation stalls — it cannot conjure ring space for a     \
+               producer blocked on a FULL ring — and cross-process           \
+               READ-release help is not renderable on leased rings (the lease  \
+               CAS expects the poster's pid). */
 #define RBIPC_FLAG_ISOLATED                                                    \
     0x0400U /**< Tier 1 Zero-Trust isolated mode with hardware Intel MPK / PKU \
                domain protection and Linux 6.10+ mseal(2) memory sealing.      \

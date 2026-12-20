@@ -226,7 +226,21 @@ bool rbipc_slot_mark_reserved(rbipc_slot_t *slot, pid_t pid) {
         return false;
     atomic_store_explicit(&slot->producer_pid, (uint32_t)pid,
                           memory_order_relaxed);
-    uint32_t expected = RBIPC_SLOT_EMPTY;
+    /* EMPTY is the fresh-vacancy state. COMMITTED is accepted as a stale
+     * leftover: the caller has verified sequence == ticket (vacant), and a
+     * live commit always publishes sequence == ticket + 1 under release
+     * ordering, so any COMMITTED observed at a vacant sequence belongs to
+     * the turn one capacity-step back — its release published the vacancy
+     * without this lifecycle state having been reset (a losing release
+     * claim restored by the acquisition-side heal). Accepting it lets the
+     * recycled turn be claimed normally instead of deadlocking behind a
+     * state the hole healer cannot poison. POISONED (healer skip-mark)
+     * still fails closed so the caller retries with a fresh ticket. */
+    uint32_t expected =
+        atomic_load_explicit(&slot->state, memory_order_acquire);
+    if (expected != RBIPC_SLOT_EMPTY && expected != RBIPC_SLOT_COMMITTED) {
+        return false;
+    }
     return atomic_compare_exchange_strong_explicit(
         &slot->state, &expected, RBIPC_SLOT_RESERVED, memory_order_release,
         memory_order_relaxed);
@@ -252,6 +266,25 @@ bool rbipc_slot_commit(rbipc_slot_t *slot, uint64_t ticket, uint32_t len) {
          * never win the CAS. */
         if (expected != RBIPC_SLOT_EMPTY && expected != RBIPC_SLOT_RESERVED) {
             return false;
+        }
+        if (expected == RBIPC_SLOT_EMPTY) {
+            /* Help-path acceptance (write-ticket FAA'd but never marked
+             * reserved) requires the slot to still be vacant FOR THIS TURN:
+             * the sequence must read @p ticket. An EMPTY slot with a stale
+             * sequence is a turn whose release claim was already won and
+             * whose sequence advance is still mid-flight (the vacate claim
+             * clears the state before the sequence CAS); committing over it
+             * would publish a transient COMMITTED with a mismatched
+             * sequence, letting a concurrent release helper for the OLD turn
+             * win the claim CAS in between and corrupt the turn arbitration
+             * (observed as a release sequence-CAS failure against
+             * ticket + capacity followed by a spurious consumer
+             * RBIPC_ERR_POISONED). */
+            uint64_t seq_now =
+                atomic_load_explicit(&slot->sequence, memory_order_acquire);
+            if (seq_now != ticket) {
+                return false;
+            }
         }
         if (atomic_compare_exchange_strong_explicit(
                 &slot->state, &expected, RBIPC_SLOT_COMMITTED,
@@ -296,14 +329,25 @@ bool rbipc_slot_poison_ex(rbipc_slot_t *slot, uint64_t ticket,
     }
     if (unclaimed_only) {
         /* Arbitrate in the same domain as rbipc_slot_mark_reserved(): a
-         * single EMPTY -> POISONED state CAS makes the poison atomic with a
-         * concurrent mark, so a producer that claims and marks the turn
-         * between the healer's unclaimed snapshot and this poison keeps
-         * ownership and commits normally. */
-        uint32_t expected_state = RBIPC_SLOT_EMPTY;
+         * single state CAS makes the poison atomic with a concurrent mark,
+         * so a producer that claims and marks the turn between the healer's
+         * unclaimed snapshot and this poison keeps ownership and commits
+         * normally. COMMITTED is accepted alongside EMPTY as a stale
+         * leftover at a vacant sequence (see rbipc_slot_mark_reserved): no
+         * live commit can exist at sequence == ticket, so poisoning it is
+         * the skip-mark, not a clobber. After this CAS wins, no rival can
+         * advance the sequence (mark_reserved and the commit state CAS both
+         * fail against POISONED), so the sequence CAS below cannot fail for
+         * a recycled turn — the restore is defense in depth only. */
+        uint32_t expected_state =
+            atomic_load_explicit(&slot->state, memory_order_acquire);
+        if (expected_state != RBIPC_SLOT_EMPTY &&
+            expected_state != RBIPC_SLOT_COMMITTED) {
+            return false;
+        }
         if (!atomic_compare_exchange_strong_explicit(
                 &slot->state, &expected_state, RBIPC_SLOT_POISONED,
-                memory_order_release, memory_order_relaxed)) {
+                memory_order_release, memory_order_acquire)) {
             return false;
         }
         uint64_t expected_seq = ticket;
@@ -484,6 +528,44 @@ bool rbipc_slot_recover_expired_lease_ex(rbipc_slot_t *slot,
     return false;
 }
 
+/**
+ * @brief Undo a vacate claim whose turn was recycled mid-release.
+ *
+ * @details Called by @ref rbipc_slot_release_ex after the claim's state CAS
+ *          won but the turn provably left the releaser's hands (the
+ *          sequence word no longer reads ticket + 1). @p observed_seq is the
+ *          sequence value observed after the claim (the re-verification
+ *          load, or the value the failed sequence CAS wrote back). At
+ *          observed_seq == ticket + capacity + 1 the recycled turn
+ *          (ticket + capacity) is fully committed: its payload and length
+ *          are published release-ordered by its commit's sequence CAS, so
+ *          restoring COMMITTED is the unique correct lifecycle value. The
+ *          restore races only with the acquisition-side heal
+ *          (@ref rbipc_slot_heal_committed_state), which performs the
+ *          identical CAS — both converge on COMMITTED. At any other
+ *          sequence the slot has moved further and its current owner's
+ *          lifecycle state is authoritative; at a vacant sequence EMPTY (the
+ *          claim's own publication) is benign because
+ *          @ref rbipc_slot_mark_reserved accepts a stale COMMITTED and the
+ *          hole healer poisons vacant-sequence holes in either state.
+ *
+ * @param[in,out] slot         Direct pointer to slot descriptor.
+ * @param[in]     ticket       Ticket of the abandoned release.
+ * @param[in]     capacity     Ring capacity (turn step distance).
+ * @param[in]     observed_seq Sequence word observed after the claim.
+ */
+RBIPC_INLINE void rbipc_slot_release_claim_undo(rbipc_slot_t *slot,
+                                                uint64_t ticket,
+                                                uint32_t capacity,
+                                                uint64_t observed_seq) {
+    if (observed_seq == ticket + 1ULL + (uint64_t)capacity) {
+        uint32_t expected_state = RBIPC_SLOT_EMPTY;
+        (void)atomic_compare_exchange_strong_explicit(
+            &slot->state, &expected_state, RBIPC_SLOT_COMMITTED,
+            memory_order_acq_rel, memory_order_acquire);
+    }
+}
+
 RBIPC_LEAF
 bool rbipc_slot_release_ex(rbipc_slot_t *slot, uint64_t ticket,
                            uint32_t capacity, pid_t expected_pid) {
@@ -507,19 +589,63 @@ bool rbipc_slot_release_ex(rbipc_slot_t *slot, uint64_t ticket,
                 memory_order_relaxed)) {
             return false;
         }
-    } else {
+    }
+    /* Vacate claim (double-release arbitration): CAS the lifecycle state to
+     * EMPTY before any field clear. Only COMMITTED (a consumed turn) and
+     * POISONED (consumer skip-release of a poisoned turn) may transition. A
+     * concurrent double release (wait-free helper vs poster arbitration)
+     * loses this CAS against the winner's EMPTY and must write NOTHING
+     * further: a blind late store would land after the winner's sequence
+     * advance (ticket + 1 -> ticket + capacity) and corrupt the recycled
+     * turn — observed as RBIPC_ERR_POISONED with state=EMPTY while the next
+     * consumer's sequence read is already ticket + 1. With lease arbitration
+     * active (expected_pid > 0) the consumer_pid CAS above is the primary
+     * arbiter and the loser never reaches this claim. */
+    uint32_t st = atomic_load_explicit(&slot->state, memory_order_acquire);
+    if (st != RBIPC_SLOT_COMMITTED && st != RBIPC_SLOT_POISONED) {
+        return false;
+    }
+    uint32_t expected_state = st;
+    if (!atomic_compare_exchange_strong_explicit(
+            &slot->state, &expected_state, RBIPC_SLOT_EMPTY,
+            memory_order_acq_rel, memory_order_acquire)) {
+        return false;
+    }
+    /* Turn-recycling guard: the vacate claim arbitrates the lifecycle state,
+     * which is turn-agnostic. A releaser preempted between the sequence gate
+     * above and this claim can resume after its turn was released, recycled,
+     * and RE-COMMITTED — the recycled turn's COMMITTED state satisfies the
+     * claim CAS — and would then clear the recycled turn's ownership fields
+     * before failing its own sequence CAS, leaving state=EMPTY with
+     * sequence == ticket + 1 (observed as RBIPC_ERR_POISONED on the recycled
+     * turn's acquisition). Re-verify the turn before touching anything; on a
+     * mismatch the turn left our hands and the claim must be undone. */
+    if (atomic_load_explicit(&slot->sequence, memory_order_acquire) !=
+        expected_seq) {
+        rbipc_slot_release_claim_undo(slot, ticket, capacity, expected_seq);
+        return false;
+    }
+    if (cpid == 0) {
         atomic_store_explicit(&slot->consumer_pid, 0, memory_order_relaxed);
     }
     atomic_store_explicit(&slot->producer_pid, 0, memory_order_relaxed);
     atomic_store_explicit(&slot->acquire_timestamp_ns, 0, memory_order_relaxed);
-    atomic_store_explicit(&slot->state, RBIPC_SLOT_EMPTY, memory_order_release);
     /* The sequence CAS is the release linearization point and arbitrates
      * against the audit engine's lease-revocation / dead-consumer recovery
      * CAS on the same word; the release ordering publishes the field clears
-     * before vacancy becomes visible. */
+     * before vacancy becomes visible. This CAS is uncontended by
+     * construction: while the vacate claim is held (state == EMPTY) no
+     * commit can win (the help-path EMPTY acceptance is sequence-gated to
+     * the committed turn), no poisoner can win (its sequence gate reads
+     * ticket, not ticket + 1), and no rival release can win (the claim CAS
+     * already arbitrated). */
     if (!atomic_compare_exchange_strong_explicit(
             &slot->sequence, &expected_seq, ticket + (uint64_t)capacity,
             memory_order_release, memory_order_relaxed)) {
+        /* Preempted past the re-verification: the turn recycled under the
+         * claim anyway (the failed CAS wrote the observed sequence into
+         * expected_seq). Undo the claim identically. */
+        rbipc_slot_release_claim_undo(slot, ticket, capacity, expected_seq);
         return false;
     }
     return true;

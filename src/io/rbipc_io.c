@@ -140,12 +140,17 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
         return RBIPC_OK;
     }
 
-    uint32_t state = atomic_load_explicit(&slot->state, memory_order_acquire);
     uint64_t lease_timeout = atomic_load_explicit(&ring->hdr->lease_timeout_ns,
                                                   memory_order_relaxed);
     uint64_t acq_ts =
         RBIPC_UNLIKELY(lease_timeout > 0) ? rbipc_clock_monotonic_ns() : 0;
 
+    /* Release-acquire ordering on slot->sequence guarantees the commit's
+     * payload and length are visible once sequence == ticket + 1. The
+     * lifecycle state is a separate word: heal a torn release claim (EMPTY
+     * at a committed sequence — see rbipc_slot_heal_committed_state())
+     * instead of failing the acquisition. */
+    uint32_t state = rbipc_slot_heal_committed_state(slot);
     if (RBIPC_LIKELY(rbipc_slot_state_is_committed(state))) {
         uint32_t len = atomic_load_explicit(&slot->len, memory_order_acquire);
         rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
@@ -157,11 +162,9 @@ RBIPC_INLINE int rbipc_io_complete_read_acquisition(
         rbipc_io_finish_read(ring, ticket, len, out_buf, out_len);
         return RBIPC_OK;
     }
-    /* Release-acquire ordering on slot->sequence guarantees slot->state is
-     * already visible once sequence == ticket + 1. Any non-committed state
-     * (POISONED or corrupted) must still mark the slot acquired and return
-     * RBIPC_ERR_POISONED so the caller releases it instead of leaking the
-     * claimed read_ticket. */
+    /* POISONED (audit skip-mark) or an unrecognized state: mark the slot
+     * acquired and fail visible with RBIPC_ERR_POISONED so the caller
+     * releases it instead of leaking the claimed read_ticket. */
     rbipc_slot_mark_acquired(slot, ring->cached_pid, acq_ts);
     *out_buf = nullptr;
     *out_len = 0;
@@ -1085,6 +1088,10 @@ int rbipc_read_release(rbipc_ring_t *RBIPC_RESTRICT ring, uint64_t ticket) {
                                  : 0;
         released = rbipc_slot_release_ex(slot, ticket, cap, expected_pid);
         if (RBIPC_UNLIKELY(!released)) {
+            /* Lost the release arbitration (already released by a peer, or
+             * lease-revoked by the audit engine). The raw release contract
+             * reports RBIPC_ERR_TIMEOUT; the wait-free release wrapper
+             * maps an already-resolved turn to success for its callers. */
             return RBIPC_ERR_TIMEOUT;
         }
         if (RBIPC_UNLIKELY(ring->is_soa)) {
@@ -1146,10 +1153,19 @@ int rbipc_write_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
             return rc;
         }
 
-        if (len > 0) {
-            memcpy(slot_buf, buf, len);
+        if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+            /* v3.1 wCQ wire-up (ROADMAP 20.6): the payload is staged into
+             * the slot buffer, the pending WRITE turn is announced in the
+             * help table, and the commit is attempted by this producer; a
+             * peer rendering cooperative assistance completes the turn if
+             * this producer is preempted. */
+            rc = rbipc_waitfree_write_commit_help(ring, ticket, buf, len);
+        } else {
+            if (len > 0) {
+                memcpy(slot_buf, buf, len);
+            }
+            rc = rbipc_commit_write(ring, ticket, len);
         }
-        rc = rbipc_commit_write(ring, ticket, len);
         if (RBIPC_LIKELY(rc != RBIPC_ERR_BUSY)) {
             return rc;
         }
@@ -1204,7 +1220,16 @@ int rbipc_read_timeout(rbipc_ring_t *RBIPC_RESTRICT ring,
         *out_len = actual_len;
     }
 
-    int rel_rc = rbipc_read_release(ring, ticket);
+    int rel_rc;
+    if (RBIPC_UNLIKELY(ring->is_wait_free)) {
+        /* v3.1 wCQ wire-up (ROADMAP 20.6): the payload copy above is
+         * complete, so the pending release is announced in the help table
+         * and attempted by this consumer; a peer rendering cooperative
+         * assistance performs the release if this consumer is preempted. */
+        rel_rc = rbipc_waitfree_read_release_help(ring, ticket);
+    } else {
+        rel_rc = rbipc_read_release(ring, ticket);
+    }
     if (RBIPC_UNLIKELY(rel_rc != RBIPC_OK)) {
         return rel_rc;
     }

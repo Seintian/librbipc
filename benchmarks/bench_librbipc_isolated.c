@@ -229,6 +229,7 @@ int main(int argc, char **argv) {
     bool packed = false;
     bool soa = false;
     bool remap = false;
+    bool wait_free = false;
     bool pin_threads = false;
     uint64_t warmup_iters = UINT64_MAX; /* auto: 10k when iters >= 100k */
     int num_prods = 1;
@@ -255,6 +256,8 @@ int main(int argc, char **argv) {
             packed = true;
         } else if (strcmp(argv[i], "--soa") == 0) {
             soa = true;
+        } else if (strcmp(argv[i], "--waitfree") == 0) {
+            wait_free = true;
         } else if (strcmp(argv[i], "--remap") == 0) {
             remap = true;
         } else if (strcmp(argv[i], "--pin") == 0) {
@@ -278,6 +281,12 @@ int main(int argc, char **argv) {
             num_cons = parse_positive_int(argv[++i], 1);
             if (num_cons < 1)
                 num_cons = 1;
+        } else {
+            fprintf(stderr,
+                    "bench_librbipc_isolated: unknown or incomplete option "
+                    "'%s'\n",
+                    argv[i]);
+            return 1;
         }
     }
 
@@ -325,6 +334,8 @@ int main(int argc, char **argv) {
         flags |= RBIPC_FLAG_PACKED;
     if (soa)
         flags |= RBIPC_FLAG_SOA;
+    if (wait_free)
+        flags |= RBIPC_FLAG_WAIT_FREE;
     if (remap)
         flags |= RBIPC_FLAG_CACHE_REMAP;
     int rc1 = rbipc_create_ex(BENCH_SHM_NAME, RING_CAPACITY, 128, flags,
