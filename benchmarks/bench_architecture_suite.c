@@ -15,7 +15,8 @@ int main(void) {
     bench_get_hardware_info(&hw);
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
     printf("Hardware Profile: %s%s%s | Host: %s | CPU: %s (%d cores, %d "
            "threads)\n",
            COL_BOLD, hw.profile_name, COL_RESET, hw.hostname, hw.cpu_model,
@@ -54,9 +55,9 @@ int main(void) {
     char json_path[256];
     bench_get_result_path(json_path, sizeof(json_path),
                           "architecture_benchmark.json");
-    export_json_telemetry(json_path, &hw, m1_results, m2_results, m3_results,
-                          &m4_results, m5_results, m6_results, &m7_results,
-                          m8_results);
+    export_json_telemetry(json_path, &hw, &env_state, m1_results, m2_results,
+                          m3_results, &m4_results, m5_results, m6_results,
+                          &m7_results, m8_results);
 
     arch_print_banner(
         "Architectural Evaluation Benchmark Suite Verification Complete");

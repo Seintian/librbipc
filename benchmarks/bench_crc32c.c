@@ -127,7 +127,8 @@ int main(void) {
     bench_get_hardware_info(&hw_info);
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
 
     bool hw_supported = bench_has_hw_crc32c();
     const char *engine = bench_hw_engine_name();
@@ -291,6 +292,7 @@ int main(void) {
         fprintf(fp, "    \"hw_supported\": %s\n",
                 hw_supported ? "true" : "false");
         fprintf(fp, "  },\n");
+        bench_write_env_json(fp, &env_state);
         fprintf(fp, "  \"benchmarks\": [\n");
         for (size_t i = 0; i < num_configs; i++) {
             fprintf(fp, "    {\n");

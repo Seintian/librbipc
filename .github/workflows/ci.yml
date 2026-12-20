@@ -55,6 +55,9 @@ jobs:
           make CC=${{ matrix.cc }} clean all
           python3 scripts/inspect_codebase.py
 
+      - name: Benchmark Harness Python Helper Unit Tests
+        run: make test-python
+
       - name: Verify Installation & Pkg-Config
         run: |
           VERSION="$(make version)"

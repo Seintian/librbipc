@@ -66,6 +66,7 @@ void idle_print_table(const idle_bench_result_t *results, size_t n_res) {
 }
 
 void idle_export_json(const char *json_path, const bench_hardware_info_t *hw,
+                      const bench_env_state_t *env,
                       const idle_bench_result_t *results, size_t n_res) {
     FILE *fp = fopen(json_path, "w");
     if (!fp) {
@@ -84,6 +85,7 @@ void idle_export_json(const char *json_path, const bench_hardware_info_t *hw,
     fprintf(fp, "    \"hostname\": \"%s\",\n", hw->hostname);
     fprintf(fp, "    \"kernel\": \"%s\"\n", hw->kernel);
     fprintf(fp, "  },\n");
+    bench_write_env_json(fp, env);
     fprintf(fp, "  \"results\": [\n");
     for (size_t i = 0; i < n_res; i++) {
         const idle_bench_result_t *r = &results[i];

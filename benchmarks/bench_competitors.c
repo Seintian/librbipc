@@ -19,7 +19,8 @@ static const struct {
 int main(void) {
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
 
@@ -62,6 +63,7 @@ int main(void) {
                 hw.physical_cores, hw.logical_threads);
         fprintf(json_fp, "    \"hostname\": \"%s\",\n", hw.hostname);
         fprintf(json_fp, "    \"kernel\": \"%s\"\n  },\n", hw.kernel);
+        bench_write_env_json(json_fp, &env_state);
     }
 
     uint64_t bench_iters = bench_scale_iterations(BENCH_ITERATIONS, 100000ULL);

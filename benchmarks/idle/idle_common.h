@@ -159,6 +159,7 @@ void idle_record_res(idle_bench_result_t *results, size_t *n_res,
                      long invol);
 void idle_print_table(const idle_bench_result_t *results, size_t n_res);
 void idle_export_json(const char *json_path, const bench_hardware_info_t *hw,
+                      const bench_env_state_t *env,
                       const idle_bench_result_t *results, size_t n_res);
 
 #endif /* RBIPC_IDLE_COMMON_H */

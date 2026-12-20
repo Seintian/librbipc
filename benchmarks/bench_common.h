@@ -647,6 +647,37 @@ static inline void bench_print_env_line(const bench_env_state_t *st) {
  * @param out_state Optional destination for the post-warmup snapshot (may
  *                  be nullptr).
  */
+/**
+ * @brief Write the environment fingerprint as a top-level JSON object member.
+ *
+ * @details Emits the full BENCHMARKS.md §2.3 item 4 fingerprint (governor,
+ *          frequencies before/after warmup and the maximum, effective warmup
+ *          duration, load averages, battery state) as an "environment" object,
+ *          including the enclosing braces and the trailing comma, so callers
+ *          can insert it between two existing members of a JSON object.
+ *          Field semantics match the inline metadata block of
+ *          bench_librbipc_isolated; unavailable values are -1 / "unknown"
+ *          per the bench_read_env_state() contract.
+ *
+ * @param fp Output stream positioned inside a JSON object (must not be
+ *           nullptr); at least one member must follow the emitted block for
+ *           the document to stay valid.
+ * @param st Environment snapshot to serialize (must not be nullptr).
+ */
+static inline void bench_write_env_json(FILE *fp, const bench_env_state_t *st) {
+    fprintf(fp, "  \"environment\": {\n");
+    fprintf(fp, "    \"governor\": \"%s\",\n", st->governor);
+    fprintf(fp, "    \"freq_before_mhz\": %d,\n", st->freq_before_mhz);
+    fprintf(fp, "    \"freq_after_mhz\": %d,\n", st->freq_after_mhz);
+    fprintf(fp, "    \"freq_max_mhz\": %d,\n", st->freq_max_mhz);
+    fprintf(fp, "    \"warmup_ms\": %u,\n", st->warmup_ms);
+    fprintf(fp, "    \"loadavg1\": %.2f,\n", st->loadavg1);
+    fprintf(fp, "    \"loadavg5\": %.2f,\n", st->loadavg5);
+    fprintf(fp, "    \"loadavg15\": %.2f,\n", st->loadavg15);
+    fprintf(fp, "    \"on_battery\": %s\n", st->on_battery ? "true" : "false");
+    fprintf(fp, "  },\n");
+}
+
 static inline void bench_prepare_environment(bench_env_state_t *out_state) {
     bench_env_state_t st;
     bench_read_env_state(&st);

@@ -8,7 +8,8 @@
 int main(int argc, char **argv) {
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
     bool strict_regression = false;
     uint32_t custom_p99_9_us = 0;
     uint32_t custom_max_us = 0;
@@ -112,7 +113,7 @@ int main(int argc, char **argv) {
 
     export_suite_json(tag, &idle, &lat, &sla_res, &stream, batch_results,
                       num_batches, payload_results, num_payloads, mpmc_results,
-                      4);
+                      4, &env_state);
 
     printf("==================================================================="
            "=============\n");

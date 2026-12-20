@@ -137,6 +137,6 @@ void export_suite_json(const char *tag, const idle_metrics_t *idle,
                        const batch_result_t *batch_results, size_t num_batches,
                        const payload_result_t *payload_results,
                        size_t num_payloads, const mpmc_result_t *mpmc_results,
-                       size_t num_mpmc);
+                       size_t num_mpmc, const bench_env_state_t *env);
 
 #endif /* SUITE_COMMON_H */

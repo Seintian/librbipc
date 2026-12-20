@@ -13,7 +13,8 @@ void export_deep_dive_json(const backoff_bench_result_t *zero_spin,
                            size_t num_subs,
                            const reactor_bench_result_t *reactor_res,
                            const simd_scan_bench_t *simd_res,
-                           const lease_bench_result_t *lease_res) {
+                           const lease_bench_result_t *lease_res,
+                           const bench_env_state_t *env) {
     char json_path[256];
     bench_get_result_path(json_path, sizeof(json_path),
                           "deep_dive_features.json");
@@ -24,6 +25,7 @@ void export_deep_dive_json(const backoff_bench_result_t *zero_spin,
     }
 
     fprintf(fp, "{\n");
+    bench_write_env_json(fp, env);
     fprintf(fp, "  \"adaptive_vs_zerospin\": {\n");
     fprintf(fp,
             "    \"zerospin\": {\"msgs_per_sec\": %.2f, \"p50_ns\": %u, "

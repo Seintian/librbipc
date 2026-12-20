@@ -19,7 +19,8 @@ int main(void) {
     bench_get_hardware_info(&hw);
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
 
     g_tput_iters = bench_scale_iterations(100000ULL, 25000ULL);
     g_tput_warmup = bench_scale_iterations(1000ULL, 250ULL);
@@ -181,7 +182,7 @@ int main(void) {
     char json_path[256];
     bench_get_result_path(json_path, sizeof(json_path),
                           "idle_strategies_benchmark.json");
-    idle_export_json(json_path, &hw, results, n_res);
+    idle_export_json(json_path, &hw, &env_state, results, n_res);
 
     free(lat_buf);
     free(wake_buf);

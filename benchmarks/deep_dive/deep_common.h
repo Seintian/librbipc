@@ -110,6 +110,7 @@ void export_deep_dive_json(const backoff_bench_result_t *zero_spin,
                            size_t num_subs,
                            const reactor_bench_result_t *reactor_res,
                            const simd_scan_bench_t *simd_res,
-                           const lease_bench_result_t *lease_res);
+                           const lease_bench_result_t *lease_res,
+                           const bench_env_state_t *env);
 
 #endif /* DEEP_COMMON_H */

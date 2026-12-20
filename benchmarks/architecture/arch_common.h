@@ -224,10 +224,10 @@ void run_module8_dynamic_hugepages(
     uint64_t iterations, m8_dynamic_hugepages_result_t out_results[4]);
 void export_json_telemetry(
     const char *json_path, const bench_hardware_info_t *hw,
-    const m1_latency_result_t m1[4], const m2_streaming_result_t m2[8],
-    const m3_batch_result_t m3[6], const m4_lifecycle_result_t *m4,
-    const m5_pubsub_result_t m5[16], const m6_simd_result_t m6[4],
-    const m7_primitives_result_t *m7,
+    const bench_env_state_t *env, const m1_latency_result_t m1[4],
+    const m2_streaming_result_t m2[8], const m3_batch_result_t m3[6],
+    const m4_lifecycle_result_t *m4, const m5_pubsub_result_t m5[16],
+    const m6_simd_result_t m6[4], const m7_primitives_result_t *m7,
     const m8_dynamic_hugepages_result_t m8[4]);
 
 #endif /* RBIPC_ARCH_COMMON_H */

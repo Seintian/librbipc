@@ -128,7 +128,7 @@ TOOLDIR = tools
 TOOL_SRCS = $(wildcard $(TOOLDIR)/*.c)
 TOOL_BINS = $(patsubst $(TOOLDIR)/%.c, $(BINDIR)/%, $(TOOL_SRCS))
 
-.PHONY: all clean test test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc bench-env-check bench-env-prepare slurm-adr1 slurm-ladder monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan sanitize-all install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
+.PHONY: all clean test test-python test-cstd-matrix test-abi-geometry bench bench-laptop bench-laptop-powersave bench-home-pc bench-env-check bench-env-prepare slurm-adr1 slurm-ladder monitor monitor-live coverage valgrind clang-tidy compile_commands docs tsan asan sanitize-all install uninstall format format-check docker-image docker-build docker-test docker-matrix docker-musl-image docker-musl docker-fedora-image docker-fedora docker-asan docker-tsan docker-clang-tidy docker-cpp-compat docker-shell qemu-image qemu-x86-avx512 qemu-arm64 qemu-arm64-128b version dist release changelog
 
 all: $(STATIC_LIB) $(SHARED_LIB) librbipc.pc $(TEST_BINS) $(TOOL_BINS) compile_commands.json
 
@@ -159,7 +159,7 @@ $(UNITY_LIB): $(UNITY_OBJ)
 
 $(BINDIR)/%: $(TESTDIR)/%.c $(wildcard $(TESTDIR)/framework/*.h) $(UNITY_LIB) $(STATIC_LIB) | $(BINDIR)
 	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -DUNITY_SUPPORT_64 -I$(UNITY_DIR) -I$(TESTDIR)/framework $< $(UNITY_LIB) $(STATIC_LIB) $(LDFLAGS) -o $@
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -DUNITY_SUPPORT_64 -I$(UNITY_DIR) -I$(TESTDIR)/framework -I$(BENCHDIR) $< $(UNITY_LIB) $(STATIC_LIB) $(LDFLAGS) -o $@
 
 $(BINDIR)/bench_architecture_suite: $(BENCHDIR)/bench_architecture_suite.c $(wildcard $(BENCHDIR)/architecture/*.c) $(wildcard $(BENCHDIR)/architecture/*.h) $(BENCHDIR)/bench_common.h $(STATIC_LIB) | $(BINDIR)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -I$(BENCHDIR)/architecture $(filter %.c,$^) $(STATIC_LIB) $(LDFLAGS) -o $@
@@ -194,6 +194,9 @@ test: $(STATIC_LIB) $(TEST_BINS)
 	@echo "=================================================="
 	@echo "           All Tests Passed Successfully         "
 	@echo "=================================================="
+
+test-python:
+	@python3 scripts/test_bench_helpers.py
 
 test-cstd-matrix:
 	@STDS="-std=c99 -std=c11 -std=c17"; \

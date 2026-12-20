@@ -9,7 +9,8 @@
 int main(void) {
     /* Warm all allowed CPUs and print the environment fingerprint
      * (determinism protocol). */
-    bench_prepare_environment(nullptr);
+    bench_env_state_t env_state;
+    bench_prepare_environment(&env_state);
     printf("==================================================================="
            "=============\n");
     printf("     LIBRBIPC PHASE 1-5 DEEP DIVE ARCHITECTURAL BENCHMARK SUITE\n");
@@ -87,7 +88,7 @@ int main(void) {
 
     export_deep_dive_json(&zero_spin_res, &adaptive_res, stream_results, num_sp,
                           pubsub_results, 3, &reactor_res, &simd_res,
-                          &lease_res);
+                          &lease_res, &env_state);
 
     printf("==================================================================="
            "=============\n");

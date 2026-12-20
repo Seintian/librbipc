@@ -12,7 +12,7 @@ void export_suite_json(const char *tag, const idle_metrics_t *idle,
                        const batch_result_t *batch_results, size_t num_batches,
                        const payload_result_t *payload_results,
                        size_t num_payloads, const mpmc_result_t *mpmc_results,
-                       size_t num_mpmc) {
+                       size_t num_mpmc, const bench_env_state_t *env) {
     char json_filename[256];
     char leaf_name[128];
     snprintf(leaf_name, sizeof(leaf_name), "%s.json", tag);
@@ -36,6 +36,7 @@ void export_suite_json(const char *tag, const idle_metrics_t *idle,
             hw.logical_threads);
     fprintf(fp, "    \"hostname\": \"%s\",\n", hw.hostname);
     fprintf(fp, "    \"kernel\": \"%s\"\n  },\n", hw.kernel);
+    bench_write_env_json(fp, env);
     fprintf(fp, "  \"idle\": {\n");
     fprintf(fp, "    \"user_sec\": %.6f,\n", idle->user_sec);
     fprintf(fp, "    \"sys_sec\": %.6f,\n", idle->sys_sec);
