@@ -427,3 +427,38 @@ Under native compiler code generation:
 1. **B-Queue Vector Batching Throughput**: Scaled from 45.07 Mops/s to **55.53 Mops/s (7,626.96 MB/s)** under GCC and **60.20 Mops/s (8,268.07 MB/s)** under Clang for 32-slot batches—a **90.9% to 106.8% speedup** over the 29.10 Mops/s baseline.
 2. **Batch Transfer Latency**: Dropped from 34.36 ns/msg down to **18.01 ns/msg (GCC)** and **16.61 ns/msg (Clang)**.
 3. **Streaming Single-Slot IPC**: Sustained **24.42 Mops/s (1,490.38 MB/sec)** at **40.95 ns/msg**, operating at the physical hardware cache coherence transfer limit.
+
+---
+
+## 11. v3.1.0 wCQ Wire-Up Benchmark (Post Side Activation, ROADMAP 20.6)
+
+**Dataset provenance**: node `dijkstra01.labinfo.educ.di.unito.it` (Intel Core i9-14900, 8-CPU SLURM allocation slice, kernel `6.1.195-1.el9.elrepo.x86_64`, gcc `11.5.0`, `powersave` governor, `--exclusive` allocation, `bin/bench_librbipc_isolated` built `-O3` with the repo default flags, 5,000,000 iterations per run, 128 B slots). Old (pre-wire-up) reference: commit `4b60193` (v3.0.0 line, `--waitfree` silently ignored by the bench CLI — see the harness-gap note below). New: commit `cb5739a` (v3.1.0). Raw logs: session records `/tmp/opencode/cluster_bench/baseline.extract/` and `/tmp/opencode/cluster_bench/v31.extract/` (matrix v2: 3 reps × 4 modes × {1P-1C, 4P-4C, 4P-4C adaptive} + mpmc88 probes) and `/tmp/opencode/cluster_bench/ovh.extract/` (focused interleaved overhead run: 5 reps × 4 modes × {1P-1C, 4P-4C} × {non-WF, WF}, WF/non-WF alternated per configuration).
+
+### 11.1 Harness Gap Fixed
+
+The pre-3.1.0 bench binary silently ignored unknown CLI flags, so every `wf_*` row in the old reference dataset measured the **non-WF path** and is invalid as a wait-free measurement. `bench_librbipc_isolated` now rejects unknown/incomplete options with a usage error; in the v3.1.0 runs `--waitfree` is accepted (`WF_SUPPORTED=1` recorded in `host_context.txt`) and sets `RBIPC_FLAG_WAIT_FREE` on the harness ring, engaging the production wire-up.
+
+### 11.2 Cross-Run old/new Comparison Is Environment Noise — Do Not Interpret as Code Effects
+
+The non-WAIT_FREE code paths are byte-identical between `4b60193` and `cb5739a`, yet the cross-run median deltas of the matrix v2 span **−41.5% … +61.4%** (e.g. `base_mpmc44` −37.8% vs `trusted_mpmc44` +61.4%). The v3.1.0 matrix started under a 1-minute load average of **2.25** vs **0.76** for the baseline run (both `powersave`, shared login/node burst), which fully explains swings of this magnitude. Accordingly, **no old/new cross-run number is published as a wire-up effect**; the wire-up cost is measured intra-run (§11.3).
+
+### 11.3 WF Announcement Overhead (Intra-Run, Interleaved)
+
+5 repetitions per configuration, WF and non-WF alternated back-to-back so node-load drift cancels (all 80 runs `rc=0`):
+
+| Mode | Shape | non-WF median | WF median | Δ (median) | Δ (mean) | Δ (min-of-5) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| base | 1P-1C | 8.22 | 8.48 | +3.2% | +4.6% | +5.8% |
+| trusted | 1P-1C | 9.11 | 9.84 | +8.0% | +1.3% | +7.1% |
+| packed | 1P-1C | 8.94 | 9.32 | +4.3% | +3.2% | +1.6% |
+| tps | 1P-1C | 14.82 | 14.56 | −1.8% | +1.6% | −2.6% |
+| base | 4P-4C | 3.65 | 4.17 | +14.2% | +1.4% | −3.0% |
+| trusted | 4P-4C | 3.30 | 3.26 | −1.2% | +9.4% | −9.4% |
+| packed | 4P-4C | 3.35 | 3.82 | +14.0% | +29.2% | +4.7% |
+| tps | 4P-4C | 3.35 | 3.61 | +7.8% | +1.6% | +2.5% |
+
+**Reading**: per-rep throughput variance on this node is ±30%+ (individual repetitions of the *same* configuration span e.g. 8.58–19.08 Mops/s), which swamps the announcement cost at 4P-4C; several WF repetitions are *faster* than their non-WF counterparts. The defensible statements are: (1) on the uncontended 1P-1C shapes the announcement overhead is bounded by roughly **0–8%** (mean +1.3–4.6%) and is at the edge of resolvability on this node; (2) at 4P-4C the overhead is **not statistically resolvable** at 5 repetitions (estimator spread −9.4%…+29.2% is dominated by rep variance, not by a systematic cost); (3) there is **no catastrophic regression** — consistent with the design bound of one help-slot claim/retire pair plus one `active_help_requests` acquire-load fast-path skip per operation on the poster side, and the `active_help_requests == 0` one-load exit on the peer side.
+
+### 11.4 mpmc88 Sustained-Load Probes (ROADMAP 20.7 Status)
+
+Unchanged by the wire-up: at 8P-8C × 1,000,000 iterations (90 s timeout) both old (`4b60193`) and new (`cb5739a`) hang identically in `base` (default untrusted) and `packed` modes (rc=124) and complete in `trusted` and `trusted --packed --soa` (rc=0); the `--waitfree` variants show the same pattern. This pins 20.7 to the untrusted slot-ownership path, **not** to the helping engine. Diagnostics: `/tmp/opencode/cluster_bench/mpmc_diag/` (session record).
