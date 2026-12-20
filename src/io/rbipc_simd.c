@@ -595,8 +595,7 @@ __attribute__((target("avx2"))) static uint32_t rbipc_simd_scan_soa_avx2(
 #else
         /* Single 256-bit vector load: naturally aligned 64-bit lanes are
          * hardware-atomic on x86-64 (Intel SDM Vol. 3A §8.1.1). */
-        __m256i vseq =
-            _mm256_loadu_si256((const __m256i *)(const void *)&seqs[idx]);
+        __m256i vseq = _mm256_loadu_si256((const void *)&seqs[idx]);
 #endif
         if (is_packed) {
             vseq = _mm256_srli_epi64(vseq, RBIPC_PACKED_SEQ_SHIFT);
