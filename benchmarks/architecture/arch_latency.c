@@ -122,12 +122,12 @@ void run_module1_ping_pong(uint64_t iterations, uint64_t warmup,
               arch_compare_uint32);
 
         results[m].min_ns = samples[0];
-        results[m].p25_ns = samples[(size_t)(iterations * 0.25)];
-        results[m].p50_ns = samples[(size_t)(iterations * 0.50)];
-        results[m].p75_ns = samples[(size_t)(iterations * 0.75)];
-        results[m].p90_ns = samples[(size_t)(iterations * 0.90)];
-        results[m].p99_ns = samples[(size_t)(iterations * 0.99)];
-        results[m].p99_9_ns = samples[(size_t)(iterations * 0.999)];
+        results[m].p25_ns = samples[(size_t)((double)iterations * 0.25)];
+        results[m].p50_ns = samples[(size_t)((double)iterations * 0.50)];
+        results[m].p75_ns = samples[(size_t)((double)iterations * 0.75)];
+        results[m].p90_ns = samples[(size_t)((double)iterations * 0.90)];
+        results[m].p99_ns = samples[(size_t)((double)iterations * 0.99)];
+        results[m].p99_9_ns = samples[(size_t)((double)iterations * 0.999)];
         results[m].max_ns = samples[iterations - 1];
         results[m].mean_ns = sum / (double)iterations;
 

@@ -421,9 +421,9 @@ int main(int argc, char **argv) {
         iters = total_msgs;
 
         rbipc_ring_t **p_rings =
-            malloc((size_t)num_prods * sizeof(rbipc_ring_t *));
+            (rbipc_ring_t **)malloc((size_t)num_prods * sizeof(rbipc_ring_t *));
         rbipc_ring_t **c_rings =
-            malloc((size_t)num_cons * sizeof(rbipc_ring_t *));
+            (rbipc_ring_t **)malloc((size_t)num_cons * sizeof(rbipc_ring_t *));
         assert(p_rings && c_rings);
 
         for (int i = 0; i < num_prods; i++) {
@@ -481,8 +481,8 @@ int main(int argc, char **argv) {
         for (int i = 1; i < num_cons; i++) {
             rbipc_detach(c_rings[i]);
         }
-        free(p_rings);
-        free(c_rings);
+        free((void *)p_rings);
+        free((void *)c_rings);
 
         free(prod_ths);
         free(cons_ths);

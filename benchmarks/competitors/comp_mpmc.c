@@ -46,7 +46,12 @@ static void *rte_cons_th(void *a) {
 
     while (n < tgt) {
         if (rte_mc_dequeue(c->ring, &v) == 0) {
+            /* rte_ring elements are uintptr_t by API fidelity (DPDK carries
+             * one-word objects; integer sentinels in comp_latency.c rely on
+             * the same element type), so the pointer round-trip here is
+             * intentional and well-defined (C23 7.20.1.4). */
             if (c->msgsz > 0 && v) {
+                // NOLINTNEXTLINE(performance-no-int-to-ptr)
                 memcpy(sink, (const void *)v,
                        c->msgsz > sizeof(sink) ? sizeof(sink) : c->msgsz);
             }
@@ -135,6 +140,7 @@ static void *disr_cons_th(void *a) {
     char sink[64];
     while (disruptor_consume_wp(c->ring, c->total_msgs, &v)) {
         if (c->msgsz > 0 && v) {
+            // NOLINTNEXTLINE(performance-no-int-to-ptr)
             memcpy(sink, (const void *)v,
                    c->msgsz > sizeof(sink) ? sizeof(sink) : c->msgsz);
         }
