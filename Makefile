@@ -49,7 +49,11 @@ ARCH_FLAGS ?= $(if $(MARCH),-march=$(MARCH),)
 # diagnostic; -Werror escalates it into a build failure on such runners even
 # though the compilation itself is correct (clang performs the promotion).
 # Keep the warning visible but non-fatal, clang-only: GCC rejects the flag.
-CLANG_WFLAGS ?= $(if $(findstring clang,$(CC)),-Wno-error=invalid-feature-combination,)
+# Probe before applying: clang versions that predate the diagnostic (e.g. 17)
+# fail '-Wno-error=invalid-feature-combination' with -Wunknown-warning-option,
+# which -Werror escalates into a hard error — so the flag must only be passed
+# to compilers that actually recognize the option.
+CLANG_WFLAGS ?= $(if $(findstring clang,$(CC)),$(if $(shell printf 'int rbipc_clang_wflag_probe(void){return 0;}\n' | $(CC) -Werror -Wno-error=invalid-feature-combination -fsyntax-only -x c - >/dev/null 2>&1 && echo y),-Wno-error=invalid-feature-combination,),)
 
 # Production security & reliability hardening flags (auto-probed per compiler/arch;
 # skipped automatically in sanitizer/coverage builds that override CFLAGS).
