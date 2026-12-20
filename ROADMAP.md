@@ -6,7 +6,7 @@
 
 ## Session Resume State
 
-- **Last Landed Commit**: 20.7 `fix(io)` acquire-side poison self-release (`7e94f27`, + docs commit, see Phase 20.7); previously the 20.8 clangd/tooling & lint remediation series (`c5310d1`, `d5f8810`, `412ec4b`, `f0f84ce`, `bd21dda`, `e1a09a0`, `098fa54`)
+- **Last Landed Commit**: released as **v3.2.0** (tag on the 20.7 `fix(io)` acquire-side poison self-release `7e94f27` + docs commits `39196e6`/`35d0aa5`, see Phase 20.7); previously the 20.8 clangd/tooling & lint remediation series (`c5310d1`, `d5f8810`, `412ec4b`, `f0f84ce`, `bd21dda`, `e1a09a0`, `098fa54`)
 - **Active Phase**: Phases `0`–`17` complete on `v3.0.0`; Phase 18 remediation complete; Phase 19 triage complete except 19.10; **Phase 20 per-public-API remediation: 20.5a–20.8 and 20.7 complete**
 - **Next Uncompleted Iteration**: Phase **19.10** (harness environment-fingerprint embedding + unit tests for the new env helpers — first `[ ]` item below; cluster confirmation of the 20.7 fix at 8P/8C 1M is a follow-up on the original observation host)
 - **Pre-Phase-5 Baseline (WSL2 i5-10400F 5C/10T, GCC 14.2.0, 500k iters, `bench_librbipc_isolated`)**:
